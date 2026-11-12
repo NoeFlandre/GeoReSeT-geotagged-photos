@@ -211,3 +211,36 @@ def test_main_fetches_only_what_is_missing(tmp_path, monkeypatch, hub_root):
 def test_main_rejects_an_unknown_source():
     with pytest.raises(SystemExit):
         fetch.main(["--source", "unknown"])
+
+
+class _RecordingBuffer(CommitBuffer):
+    """A CommitBuffer that records when each shard is staged, to order it against the downloads."""
+
+    def __init__(self, hub, events):
+        super().__init__(hub, "recording")
+        self.events = events
+
+    def add(self, local, repo_path):
+        self.events.append(("staged", repo_path))
+        super().add(local, repo_path)
+
+
+def test_run_source_stages_each_shard_as_soon_as_it_is_full(tmp_path, monkeypatch, hub_root):
+    monkeypatch.setattr(fetch, "CHUNK_ROWS", 2)
+    monkeypatch.setattr(fetch, "SHARD_IMAGE_BYTES", 10)  # one 10-byte image fills a shard
+    events = []
+
+    def download(item, tmp_dir):
+        events.append(("downloaded", item["photo_id"]))
+        return {**item, "status": "ok", "content": b"x" * 10, "ext": "jpg"}
+
+    rows = [_row("flickr", str(i)) for i in range(4)]
+    publish = _RecordingBuffer(FakeHub(hub_root), events)
+    assert (
+        fetch.run_source(
+            "flickr", rows, first_shard=0, workers=1, work=tmp_path, download=download, publish=publish
+        )
+        == 4
+    )
+    # the first shard is staged before the last photo is downloaded: nothing waits for the whole source
+    assert events.index(("staged", "data/flickr/shard-00000.parquet")) < events.index(("downloaded", "3"))

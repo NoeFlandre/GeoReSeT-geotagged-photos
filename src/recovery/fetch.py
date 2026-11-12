@@ -82,6 +82,15 @@ def cut_shards(
     return shards, current
 
 
+def _store(
+    results: list[dict[str, Any]], source: str, number: int, shard_dir: Path, publish: CommitBuffer
+) -> None:
+    """Write one shard to disk and stage it for the next commit."""
+    local = shard_dir / shard_name(number)
+    write_shard([to_row(r) for r in results], local)
+    publish.add(local, hub.repo_path(source, number))
+
+
 def run_source(
     source: str,
     rows: list[dict[str, Any]],
@@ -92,32 +101,30 @@ def run_source(
     download: Downloader,
     publish: CommitBuffer,
 ) -> int:
-    """Fetch `rows`, store them in shards of SHARD_IMAGE_BYTES and stage each shard for upload.
+    """Fetch `rows` and store them in shards of SHARD_IMAGE_BYTES, as the photos arrive.
 
-    Returns the number of shards written. The staged shards are committed in batches, and the last batch is
-    flushed before returning.
+    A shard is written and staged as soon as it is full, so memory holds one chunk of downloads at a time.
+    Returns the number of shards written. The last batch is committed before returning.
     """
     shard_dir = work / "shards" / source
     tmp_dir = work / "tmp" / source
     shard_dir.mkdir(parents=True, exist_ok=True)
     buffer: list[dict[str, Any]] = []
-    written: list[list[dict[str, Any]]] = []
+    written = 0
     for offset in range(0, len(rows), CHUNK_ROWS):
         shutil.rmtree(tmp_dir, ignore_errors=True)
         tmp_dir.mkdir(parents=True)
         buffer.extend(_fetch_chunk(rows[offset : offset + CHUNK_ROWS], source, tmp_dir, workers, download))
         full, buffer = cut_shards(buffer, SHARD_IMAGE_BYTES)
-        written.extend(full)
+        for results in full:
+            _store(results, source, first_shard + written, shard_dir, publish)
+            written += 1
     if buffer:
-        written.append(buffer)
-    for count, results in enumerate(written):
-        number = first_shard + count
-        local = shard_dir / shard_name(number)
-        write_shard([to_row(r) for r in results], local)
-        publish.add(local, hub.repo_path(source, number))
+        _store(buffer, source, first_shard + written, shard_dir, publish)
+        written += 1
     publish.flush()
     shutil.rmtree(tmp_dir, ignore_errors=True)
-    return len(written)
+    return written
 
 
 def _parser() -> argparse.ArgumentParser:
