@@ -137,3 +137,55 @@ def test_main_reshards_the_source_with_the_hub_clients(tmp_path, monkeypatch, hu
 def test_main_rejects_an_unknown_source():
     with pytest.raises(SystemExit):
         reshard.main(["--source", "unknown"])
+
+
+def test_split_offsets_resets_the_budget_after_each_piece():
+    # after the cut at index 2 the next piece must start from zero, so the tail is one piece of three
+    assert reshard.split_offsets([10, 10, 10, 12, 12, 1], 25) == [(0, 3), (3, 3)]
+
+
+def test_stage_file_creates_the_staging_folder_when_the_work_folder_is_new(tmp_path, hub_root):
+    big = _shard(tmp_path / "big.parquet", [10] * 2)
+    fake = FakeHub(hub_root, {"data/flickr/shard-00000.parquet": big})
+    work = tmp_path / "deep" / "work"
+    entry = reshard.stage_file(fake, "data/flickr/shard-00000.parquet", itertools.count(1), work, budget=100)
+    assert entry.pieces[0][0] == work / "reshard" / "shard-00001.parquet"
+    assert entry.pieces[0][0].exists()
+
+
+def test_publish_commits_with_a_message_that_names_the_source(tmp_path, hub_root):
+    big = _shard(tmp_path / "big.parquet", [10] * 3)
+    fake = FakeHub(hub_root, {"data/kartaview/shard-00000.parquet": big})
+    local = _shard(tmp_path / "piece.parquet", [10] * 3)
+    entry = reshard.Staged(
+        "data/kartaview/shard-00000.parquet", 3, ((local, "data/kartaview/shard-00001.parquet"),)
+    )
+    reshard.publish(fake, "kartaview", [entry])
+    assert fake.uploads == [
+        ("data/kartaview/shard-00001.parquet", "reshard kartaview: replace 1 big files by smaller ones")
+    ]
+
+
+def test_reshard_source_ignores_the_big_files_of_other_sources(tmp_path, hub_root):
+    other = _shard(tmp_path / "other.parquet", [10] * 5)
+    fake = FakeHub(hub_root, {"data/flickr/shard-00000.parquet": other})
+    assert reshard.reshard_source(fake, fake, "kartaview", tmp_path, max_bytes=1, budget=25) == []
+    assert fake.deletes == [] and (hub_root / "data/flickr/shard-00000.parquet").exists()
+
+
+def test_publish_discards_the_staged_pieces_when_the_commit_fails(tmp_path, hub_root, monkeypatch):
+    big = _shard(tmp_path / "big.parquet", [10] * 3)
+    fake = FakeHub(hub_root, {"data/kartaview/shard-00000.parquet": big})
+    local = _shard(tmp_path / "piece.parquet", [10] * 3)
+    entry = reshard.Staged(
+        "data/kartaview/shard-00000.parquet", 3, ((local, "data/kartaview/shard-00001.parquet"),)
+    )
+
+    def rate_limited(*args, **kwargs):
+        raise ConnectionError("429 Too Many Requests")
+
+    monkeypatch.setattr(reshard.hub, "commit", rate_limited)
+    with pytest.raises(ConnectionError):
+        reshard.publish(fake, "kartaview", [entry])
+    assert not local.exists()
+    assert (hub_root / "data/kartaview/shard-00000.parquet").exists()

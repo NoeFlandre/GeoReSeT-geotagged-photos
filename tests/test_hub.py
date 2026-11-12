@@ -140,3 +140,37 @@ def test_stored_photos_without_shards_is_empty(hub_root):
 def test_fake_lists_what_it_stores(hub_root, names):
     fake = _seed(hub_root, names)
     assert fake.list_repo_files(REPO, repo_type="dataset") == names
+
+
+def test_commit_buffer_starts_counting_again_after_a_flush(tmp_path, hub_root):
+    fake = FakeHub(hub_root)
+    buffer = hub.CommitBuffer(fake, "batch", limit=10)
+    big = tmp_path / "big.parquet"
+    big.write_bytes(b"x" * 10)
+    buffer.add(big, "data/a/big.parquet")  # reaches the limit: committed
+    small = tmp_path / "small.parquet"
+    small.write_bytes(b"x" * 9)  # 9 + a stale counter of 1 would reach the limit of 10
+    buffer.add(small, "data/a/small.parquet")  # below the limit: must wait
+    assert [p for p, _ in fake.uploads] == ["data/a/big.parquet"]
+
+
+def test_stored_photos_only_counts_the_asked_source(hub_root, write_table, tmp_path):
+    flickr = write_table(
+        tmp_path / "f.parquet", {"platform": ["flickr"], "photo_id": ["1"], "status": ["ok"]}
+    )
+    kartaview = write_table(
+        tmp_path / "k.parquet", {"platform": ["kartaview"], "photo_id": ["9"], "status": ["ok"]}
+    )
+    fake = FakeHub(
+        hub_root, {"data/flickr/shard-00000.parquet": flickr, "data/kartaview/shard-00000.parquet": kartaview}
+    )
+    done, paths = hub.stored_photos(fake, fake, "flickr")
+    assert done == {("flickr", "1")} and paths == ["data/flickr/shard-00000.parquet"]
+
+
+def test_commit_message_is_passed_through(tmp_path, hub_root):
+    fake = FakeHub(hub_root)
+    local = tmp_path / "x.parquet"
+    local.write_bytes(b"x")
+    hub.commit(fake, [(local, "data/a/x.parquet")], [], "exact message")
+    assert fake.uploads == [("data/a/x.parquet", "exact message")]

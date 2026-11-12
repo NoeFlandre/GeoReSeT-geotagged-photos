@@ -76,9 +76,13 @@ def publish(api: HubApi, source: str, group: list[Staged]) -> list[str]:
     check_staged(group)
     adds = [piece for entry in group for piece in entry.pieces]
     originals = [entry.original for entry in group]
-    hub.commit(api, adds, originals, f"reshard {source}: replace {len(originals)} big files by smaller ones")
-    for local, _ in adds:
-        local.unlink()
+    try:
+        hub.commit(
+            api, adds, originals, f"reshard {source}: replace {len(originals)} big files by smaller ones"
+        )
+    finally:  # on success the pieces are on the Hub; on failure they are discarded and the originals stay
+        for local, _ in adds:
+            local.unlink(missing_ok=True)
     return originals
 
 
