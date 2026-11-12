@@ -1,0 +1,107 @@
+"""Dataset card: prose from TEMPLATE.md, statistics computed from the photo index.
+
+Run:  RECOVERY_ROOT=... HF_TOKEN=... python -m recovery.card   (writes and uploads dataset/README.md)
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import polars as pl
+from huggingface_hub import HfApi
+
+from recovery import hub
+from recovery.config import hf_token, work_root
+
+CARD_DIR = Path("dataset")
+TOP_LICENSES = 8
+
+
+def _markdown(headers: list[str], rows: list[list[str]]) -> str:
+    """A GitHub-flavoured Markdown table."""
+    head = "| " + " | ".join(headers) + " |"
+    rule = "|" + "|".join("---:" if i else "---" for i in range(len(headers))) + "|"
+    body = ["| " + " | ".join(row) + " |" for row in rows]
+    return "\n".join([head, rule, *body])
+
+
+def totals(index: pl.DataFrame) -> dict[str, int]:
+    """Photos in the index and how many have a stored image."""
+    stored = int((index["status"] == "ok").sum())
+    return {"photos": index.height, "stored": stored}
+
+
+def platform_table(index: pl.DataFrame) -> str:
+    """Per platform: photos, stored, share stored and median size of the stored images."""
+    per = (
+        index.group_by("platform")
+        .agg(
+            photos=pl.len(),
+            stored=(pl.col("status") == "ok").sum(),
+            median_kb=pl.col("bytes").filter(pl.col("status") == "ok").median() / 1000,
+        )
+        .sort("photos", descending=True)
+    )
+    rows = [
+        [
+            r["platform"],
+            f"{r['photos']:,}",
+            f"{r['stored']:,}",
+            f"{r['stored'] / r['photos']:.1%}",
+            "n/a" if r["median_kb"] is None else f"{r['median_kb']:.0f} KB",
+        ]
+        for r in per.iter_rows(named=True)
+    ]
+    return _markdown(["platform", "photos", "stored", "share", "median size"], rows)
+
+
+def status_table(index: pl.DataFrame) -> str:
+    """Every status and the number of photos with it."""
+    counts = index.group_by("status").len().sort("len", descending=True)
+    rows = [[r["status"], f"{r['len']:,}"] for r in counts.iter_rows(named=True)]
+    return _markdown(["status", "photos"], rows)
+
+
+def license_table(index: pl.DataFrame) -> str:
+    """Licenses of the stored photos, most common first."""
+    stored = index.filter(pl.col("status") == "ok")
+    counts = stored.group_by("license").len().sort("len", descending=True).head(TOP_LICENSES)
+    rows = [[r["license"] or "n/a", f"{r['len']:,}"] for r in counts.iter_rows(named=True)]
+    return _markdown(["license", "stored photos"], rows)
+
+
+def render(index: pl.DataFrame, template: str, generated: date) -> str:
+    """The card: template text with every statistic filled from the index."""
+    counts = totals(index)
+    share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
+    return template.format(
+        generated=generated.isoformat(),
+        index_rows=f"{index.height:,}",
+        stored=f"{counts['stored']:,}",
+        photos=f"{counts['photos']:,}",
+        share=f"{share:.1%}",
+        platform_table=platform_table(index),
+        status_table=status_table(index),
+        license_table=license_table(index),
+    )
+
+
+def write_card(index_folder: Path, card_dir: Path) -> Path:
+    """Write dataset/README.md from the index parts found in `index_folder`."""
+    parts = sorted(index_folder.glob("part-*.parquet"))
+    index = pl.read_parquet(parts, columns=["platform", "status", "bytes", "license"])
+    template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
+    target = card_dir / "README.md"
+    target.write_text(render(index, template, date.today()), encoding="utf-8")
+    return target
+
+
+def main() -> None:
+    token = hf_token()
+    card = write_card(work_root() / "index", CARD_DIR)
+    hub.commit(HfApi(token=token), [(card, "README.md")], [], "Update the dataset card")
+
+
+if __name__ == "__main__":
+    main()

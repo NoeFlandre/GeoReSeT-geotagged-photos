@@ -1,0 +1,142 @@
+import pyarrow as pa
+import pytest
+from fakes import FakeHub
+
+from recovery import hub
+from recovery.hub import REPO
+
+
+def _seed(hub_root, names):
+    fake = FakeHub(hub_root)
+    for name in names:
+        fake._store(name, b"x")
+    return fake
+
+
+def test_list_shards_keeps_only_parquet_of_one_source(hub_root):
+    fake = _seed(
+        hub_root,
+        [
+            "data/mapillary/shard-00001.parquet",
+            "data/flickr/shard-00000.parquet",
+            "index/a.parquet",
+            "data/mapillary/notes.txt",
+            "data/mapillary/shard-00000.parquet",
+        ],
+    )
+    assert hub.list_shards(fake, "mapillary") == [
+        "data/mapillary/shard-00000.parquet",
+        "data/mapillary/shard-00001.parquet",
+    ]
+
+
+def test_list_shards_without_source_lists_every_data_shard(hub_root):
+    fake = _seed(hub_root, ["data/flickr/shard-00000.parquet", "index/part-00000.parquet", "README.md"])
+    assert hub.list_shards(fake) == ["data/flickr/shard-00000.parquet"]
+
+
+def test_list_files_matches_a_prefix(hub_root):
+    fake = _seed(hub_root, ["index/part-00000.parquet", "index/part-00001.parquet", "data/x/shard-0.parquet"])
+    assert hub.list_files(fake, "index/part-") == ["index/part-00000.parquet", "index/part-00001.parquet"]
+
+
+def test_read_columns_reads_only_the_asked_columns(hub_root, write_table):
+    local = write_table(hub_root.parent / "s.parquet", {"a": [1], "b": ["x"], "c": [2.0]})
+    fake = FakeHub(hub_root, {"data/x/s.parquet": local})
+    table = hub.read_columns(fake, "data/x/s.parquet", ["b"])
+    assert table.column_names == ["b"]
+    assert table["b"].to_pylist() == ["x"]
+
+
+def test_read_table_row_count_and_size(hub_root, write_table):
+    local = write_table(hub_root.parent / "s.parquet", {"a": [1, 2, 3]})
+    fake = FakeHub(hub_root, {"data/x/s.parquet": local})
+    assert hub.read_table(fake, "data/x/s.parquet")["a"].to_pylist() == [1, 2, 3]
+    assert hub.row_count(fake, "data/x/s.parquet") == 3
+    assert hub.file_size(fake, "data/x/s.parquet") == local.stat().st_size
+
+
+def test_read_table_keeps_the_schema_metadata(hub_root, write_table):
+    local = write_table(
+        hub_root.parent / "m.parquet", pa.table({"a": [1]}).replace_schema_metadata({b"k": b"v"})
+    )
+    fake = FakeHub(hub_root, {"data/x/m.parquet": local})
+    assert hub.read_table(fake, "data/x/m.parquet").schema.metadata[b"k"] == b"v"
+
+
+def test_commit_adds_and_deletes_in_one_call(tmp_path, hub_root):
+    fake = _seed(hub_root, ["data/a/old.parquet"])
+    local = tmp_path / "new.parquet"
+    local.write_bytes(b"new")
+    hub.commit(fake, [(local, "data/a/new.parquet")], ["data/a/old.parquet"], "swap")
+    assert fake.uploads == [("data/a/new.parquet", "swap")]
+    assert fake.deletes == ["data/a/old.parquet"]
+
+
+def test_commit_with_nothing_to_do_sends_nothing(hub_root):
+    fake = FakeHub(hub_root)
+    hub.commit(fake, [], [], "nothing")
+    assert fake.uploads == [] and fake.deletes == []
+
+
+def test_commit_buffer_waits_for_the_limit_then_commits(tmp_path, hub_root):
+    fake = FakeHub(hub_root)
+    buffer = hub.CommitBuffer(fake, "batch", limit=10)
+    first = tmp_path / "a.parquet"
+    first.write_bytes(b"x" * 4)
+    second = tmp_path / "b.parquet"
+    second.write_bytes(b"x" * 6)
+    buffer.add(first, "data/a/a.parquet")
+    assert fake.uploads == []
+    buffer.add(second, "data/a/b.parquet")
+    assert [p for p, _ in fake.uploads] == ["data/a/a.parquet", "data/a/b.parquet"]
+    assert not first.exists() and not second.exists()
+
+
+def test_commit_buffer_flush_sends_the_rest_and_can_keep_local_files(tmp_path, hub_root):
+    fake = FakeHub(hub_root)
+    buffer = hub.CommitBuffer(fake, "batch", keep_local=True)
+    local = tmp_path / "a.parquet"
+    local.write_bytes(b"x")
+    buffer.add(local, "index/part-00000.parquet")
+    buffer.flush()
+    buffer.flush()  # a second flush with nothing staged sends nothing
+    assert fake.uploads == [("index/part-00000.parquet", "batch")]
+    assert local.exists()
+
+
+def test_repo_path_builds_the_shard_path():
+    assert hub.repo_path("flickr", 12) == "data/flickr/shard-00012.parquet"
+    assert REPO == "NoeFlandre/GeoReSeT-geotagged-photos"
+
+
+def test_next_shard_number_never_reuses_a_number():
+    assert hub.next_shard_number([]) == 0
+    assert hub.next_shard_number(["data/a/shard-00002.parquet", "data/a/shard-00000.parquet"]) == 3
+
+
+def test_stored_photos_returns_ok_photos_and_the_paths(hub_root, write_table):
+    shard = write_table(
+        hub_root.parent / "shard.parquet",
+        {
+            "platform": ["flickr", "flickr", "flickr"],
+            "photo_id": ["1", "2", "3"],
+            "status": ["ok", "http_404", "ok"],
+        },
+    )
+    path = "data/flickr/shard-00000.parquet"
+    fake = FakeHub(hub_root, {path: shard})
+    done, paths = hub.stored_photos(fake, fake, "flickr")
+    assert done == {("flickr", "1"), ("flickr", "3")}
+    assert paths == [path]
+
+
+def test_stored_photos_without_shards_is_empty(hub_root):
+    fake = FakeHub(hub_root)
+    assert hub.stored_photos(fake, fake, "flickr") == (set(), [])
+
+
+@pytest.mark.parametrize("names", [["data/a/shard-00000.parquet"]])
+def test_fake_lists_what_it_stores(hub_root, names):
+    fake = _seed(hub_root, names)
+    assert fake.list_repo_files(REPO, repo_type="dataset") == names

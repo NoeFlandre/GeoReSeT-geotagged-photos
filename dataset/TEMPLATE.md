@@ -1,0 +1,85 @@
+---
+pretty_name: GeoReSeT geotagged photos
+license: other
+tags:
+- geospatial
+- street-level-imagery
+- openstreetmap
+- land-use
+- photos
+configs:
+- config_name: mapillary
+  data_files: "data/mapillary/*.parquet"
+- config_name: inaturalist
+  data_files: "data/inaturalist/*.parquet"
+- config_name: flickr
+  data_files: "data/flickr/*.parquet"
+- config_name: kartaview
+  data_files: "data/kartaview/*.parquet"
+- config_name: index
+  data_files: "index/*.parquet"
+---
+
+# GeoReSeT geotagged photos
+
+Photos recovered from the public links of the geotagged photo table behind
+[GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused).
+Private, work in progress. Generated {generated} from {index_rows} index rows.
+
+## Stats
+
+**{stored} of {photos} photos stored** ({share}).
+
+{platform_table}
+
+Status of every photo:
+
+{status_table}
+
+Most common licenses among stored photos:
+
+{license_table}
+
+## Configs
+
+| config | content |
+|---|---|
+| `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
+| `index` | every photo of the source table, one row each, no image bytes |
+
+## Use
+
+```python
+from datasets import load_dataset
+
+ds = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inaturalist", split="train")
+ds[0]["image"]  # the photo (Hugging Face Image feature)
+ds[0]["lat"]  # coordinates as in the source table
+```
+
+Filter the index to find what is missing and why: `status` tells the reason.
+
+## Schema
+
+| column | meaning |
+|---|---|
+| `image` | photo bytes and file name. Null when the download failed |
+| `origin` | `raw` (source table) or `cluster_sample` (cluster viewer data) |
+| `platform`, `photo_id` | id of the photo on its platform |
+| `status` | `ok`, or the failure (`http_404`, ...). In the index: the reason no image is stored |
+| `url`, `fetch_url` | link in the source, and the link downloaded (iNaturalist: medium size) |
+| `bytes` | size of the image |
+| `lat`, `lon`, `captured_at`, `license`, `country`, `continent` | as in the source table, not corrected |
+| `scene_id`, `cluster_id` | scene of the GeoReSeT corpus, cluster of the source, when known |
+| `url_expires` | signed links only: expiry as hex Unix time |
+| `shard` | index only: file that holds the stored image |
+
+## Licenses and limits
+
+Each photo keeps its own license (`license`). This card does not change any license. Reuse each photo under its
+license and credit its author. Some photos show people.
+
+Links rot: a stored photo stays here, a `not_attempted` one may be gone at the source. Mapillary CDN links expire
+on 2026-11-16. Coordinates are copied as they are; some are known to be wrong (see the audit repository).
+
+Code: https://github.com/NoeFlandre/GeoReSeT-geotagged-photos

@@ -1,38 +1,73 @@
 # GeoReSeT geotagged photos
 
-Code that recovers photos from the links of the geotagged photo table behind the GeoReSeT corpus, and stores them as
-Parquet on Hugging Face.
+Recovers the photos behind the public links of the geotagged photo table of the GeoReSeT corpus, and stores them as
+Parquet on the Hugging Face Hub.
 
-- Dataset (private for now): https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos
-- Photos source table (read only): https://huggingface.co/datasets/NoeFlandre/geo-rag-scenes-raw
-- Cluster viewer data (read only): bucket https://huggingface.co/buckets/NoeFlandre/ananthu-data
+- Dataset (private, work in progress): https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos
+- Source table (read only): https://huggingface.co/datasets/NoeFlandre/geo-rag-scenes-raw
+- Cluster viewer data (read only): https://huggingface.co/buckets/NoeFlandre/ananthu-data
 - Audit of the scene photos (findings, subset, viewer): https://github.com/NoeFlandre/GeoReSeT-Corpus-Fused-audit
+
+## Pipeline
+
+```
+manifest   every photo with a public https link                 -> manifest.parquet (local)
+fetch      download per source, shards of about 40 MB of images -> data/<source>/shard-NNNNN.parquet
+reshard    split any Parquet file above 50 MB, same rows         -> replaces the big files, one commit per group
+index      status of every photo of the source table             -> index/part-NNNNN.parquet
+card       dataset card, statistics computed from the index       -> README.md of the dataset
+verify     every file under 50 MB, every photo stored once        -> report, exit status 1 on failure
+```
+
+Each step is `python -m recovery.<step>`. Inputs and work files come from the environment: `AUDIT_ROOT` (folder with
+`raw/`, `ananthu/`, `data/photos/`), `RECOVERY_ROOT` (work folder), `HF_TOKEN` (write token, never committed).
+
+Every Parquet file on the Hub stays under 50 MB so the Hub can preview it. The Hub allows 128 commits per hour, so
+writes are batched: `CommitBuffer` sends about 1 GB per commit, and a re-shard group commits its new files and its
+deletions together, atomically.
+
+## Quick start
+
+```bash
+uv sync
+export AUDIT_ROOT=/path/to/inputs RECOVERY_ROOT=/path/to/work HF_TOKEN=...
+PYTHONPATH=src uv run python -m recovery.manifest
+PYTHONPATH=src uv run python -m recovery.fetch --source mapillary --workers 16
+PYTHONPATH=src uv run python -m recovery.fetch --source inaturalist --workers 8
+PYTHONPATH=src uv run python -m recovery.fetch --source flickr --workers 4
+PYTHONPATH=src uv run python -m recovery.fetch --source kartaview --workers 4
+PYTHONPATH=src uv run python -m recovery.reshard --source kartaview      # once per source, after its fetch
+PYTHONPATH=src uv run python -m recovery.index
+PYTHONPATH=src uv run python -m recovery.card
+PYTHONPATH=src uv run python -m recovery.verify
+```
+
+`fetch` resumes: photos already stored with status `ok` on the Hub are skipped. `reshard` is idempotent: a file is
+only touched while it is above the limit.
 
 ## Layout
 
 | path | what |
 |---|---|
-| `recovery/common.py` | the Parquet schema (`Image` feature), the Hub repo id, helpers that read what is already stored |
-| `recovery/build_manifest.py` | lists every photo that has a public https link (manifest) |
-| `recovery/fetch_photos.py` | downloads photos for one source and uploads one Parquet shard per 1,000 photos |
-| `recovery/build_index.py` | builds `index/photos_all.parquet`: status of every photo of the source table |
-| `dataset/README.md` | the dataset card (uploaded as the dataset README) |
+| `src/recovery/config.py` | input and work folders and the token, from the environment |
+| `src/recovery/schema.py` | Parquet columns, Hugging Face features (`Image` for the photo bytes), size limits |
+| `src/recovery/hub.py` | every read and write on the dataset repo; batched commits |
+| `src/recovery/manifest.py` | the photos with a public link |
+| `src/recovery/download.py` | one download with curl, retries and back-off |
+| `src/recovery/fetch.py` | shards of images: download, write Parquet, stage for commit |
+| `src/recovery/reshard.py` | split the Parquet files above the limit, atomically |
+| `src/recovery/index.py` | status of every photo of the source table, in parts |
+| `src/recovery/card.py` | the dataset card, statistics computed from the index |
+| `src/recovery/verify.py` | checks on the Hub: file sizes and duplicate photos |
+| `dataset/TEMPLATE.md` | prose of the dataset card |
+| `tests/` | tests, no network (an in-memory hub in `tests/fakes.py`) |
+| `tools/crap.py` | CRAP score per function |
 
-See [recovery/README.md](recovery/README.md) for the steps and [dataset/README.md](dataset/README.md) for the schema.
-
-## Run
+## Quality
 
 ```bash
-pip install polars pyarrow numpy huggingface_hub
-export AUDIT_ROOT=/path/with/raw/and/ananthu     # raw/geo_space_cleaned.parquet, ananthu/cluster_samples_k_40000_data.js, data/photos
-export RECOVERY_ROOT=/path/to/work               # manifest, shards, index
-export HF_TOKEN=...                              # a write token. Never commit it
-python recovery/build_manifest.py
-python recovery/fetch_photos.py --source mapillary --workers 16
-python recovery/fetch_photos.py --source inaturalist --workers 8
-python recovery/fetch_photos.py --source flickr --workers 4
-python recovery/fetch_photos.py --source kartaview --workers 4
-python recovery/build_index.py
+make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 6
+make mutate    # mutation testing with mutmut
 ```
 
-Every output is Parquet. Nothing is stored as tar, JSON or CSV.
+See [docs/development.md](docs/development.md).

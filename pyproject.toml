@@ -1,0 +1,50 @@
+[project]
+name = "georeset-geotagged-photos"
+version = "1.0.0"
+description = "Recover the photos behind the GeoReSeT geotagged photo table and store them as Parquet on the Hub."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "huggingface-hub>=2.3.0",
+    "polars>=2.0.0",
+    "pyarrow>=26.0.0",
+]
+
+[tool.uv]
+package = false  # an application run with `python -m recovery.<step>`, not a library to install
+
+[dependency-groups]
+dev = [
+    "mutmut>=3.8.0",
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "radon>=6.0.1",
+    "ruff>=0.17.2",
+    "ty>=0.0.91",
+]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "src", "tests"]
+testpaths = ["tests"]
+norecursedirs = [".*", "__pycache__"]
+
+[tool.mutmut]
+source_paths = ["src/recovery/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+also_copy = ["tools/"]
+# polars' thread pool does not survive fork(): fork workers from a clean server instead.
+process_isolation = "forkserver"
+forkserver_warmup = "none"
+
+[tool.coverage.run]
+branch = true
+source = ["recovery", "tools"]
+
+[tool.coverage.report]
+exclude_also = ["if __name__ == .__main__.:"]

@@ -22,99 +22,92 @@ configs:
 
 # GeoReSeT geotagged photos
 
-Photos recovered from the URLs of the geotagged photo table behind
-[NoeFlandre/GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused)
-(scene photos, 7.24 million photos in total).
+Photos recovered from the public links of the geotagged photo table behind
+[GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused).
+Private, work in progress. Generated 2026-11-12 from 7,237,969 index rows.
 
-Only the photos whose link is still public were downloaded. The index config lists every photo of the source table,
-with its recovery status, so you can see what is missing and why.
+## Stats
 
-**Status: private, work in progress.** The numbers below are updated when a recovery run finishes.
+**38,151 of 7,237,969 photos stored** (0.5%).
+
+| platform | photos | stored | share | median size |
+|---|---:|---:|---:|---:|
+| mapillary | 3,684,835 | 14,000 | 0.4% | 82 KB |
+| flickr | 2,546,251 | 6,977 | 0.3% | 67 KB |
+| wikimedia | 836,052 | 0 | 0.0% | n/a |
+| inaturalist | 106,206 | 16,174 | 15.2% | 139 KB |
+| kartaview | 50,459 | 1,000 | 2.0% | 287 KB |
+| snapshotusa | 8,271 | 0 | 0.0% | n/a |
+| wildobs | 4,542 | 0 | 0.0% | n/a |
+| wildlife_insights | 696 | 0 | 0.0% | n/a |
+| iwildcam | 657 | 0 | 0.0% | n/a |
+
+Status of every photo:
+
+| status | photos |
+|---|---:|
+| no_public_link_mapillary_key | 3,670,835 |
+| not_attempted | 2,625,457 |
+| no_public_link_local_path | 850,218 |
+| no_public_link_kartaview_key | 49,459 |
+| ok | 38,151 |
+| http_404 | 2,846 |
+| http_403 | 988 |
+| http_410 | 15 |
+
+Most common licenses among stored photos:
+
+| license | stored photos |
+|---|---:|
+| CC BY-NC 4.0 | 16,188 |
+| CC BY-SA 4.0 | 15,022 |
+| All Rights Reserved | 5,823 |
+| CC BY-NC-SA 2.0 | 252 |
+| CC BY-NC-ND 2.0 | 248 |
+| CC BY-SA 2.0 | 164 |
+| CC BY-NC 2.0 | 141 |
+| CC BY 2.0 | 136 |
 
 ## Configs
 
-| config | content | photos stored |
-|---|---|---:|
-| `mapillary` | Mapillary street photos, CDN thumbnails (about 1024 px wide) | TBD |
-| `inaturalist` | iNaturalist photos, medium size (about 500 px) | TBD |
-| `flickr` | Flickr photos (500 px size) | TBD |
-| `kartaview` | OpenStreetCam (KartaView) photos | TBD |
-| `index` | every photo of the source table, one row each, no image bytes | 7.24 M rows |
+| config | content |
+|---|---|
+| `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
+| `index` | every photo of the source table, one row each, no image bytes |
+
+## Use
 
 ```python
 from datasets import load_dataset
 
 ds = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inaturalist", split="train")
-img = ds[0]["image"]          # PIL image (Hugging Face Image feature)
-meta = ds[0]                   # platform, photo_id, lat, lon, captured_at, license, ...
+ds[0]["image"]  # the photo (Hugging Face Image feature)
+ds[0]["lat"]  # coordinates as in the source table
 ```
 
-## Schema of the photo configs
+Filter the index to find what is missing and why: `status` tells the reason.
 
-| column | type | meaning |
-|---|---|---|
-| `image` | Image | image bytes and file name (`<platform>__<photo_id>.<ext>`); null when the download failed |
-| `origin` | string | `raw` (in the source table) or `cluster_sample` (in the source's cluster viewer data) |
-| `platform` | string | source platform |
-| `photo_id` | string | id on the platform |
-| `status` | string | `ok`, or the failure (`http_404`, `http_403`, ...) |
-| `url` | string | link as stored in the source table |
-| `fetch_url` | string | link actually downloaded (iNaturalist: medium size) |
-| `bytes` | int64 | size of the image |
-| `lat`, `lon` | float64 | coordinates as in the source table (not corrected; see the audit) |
-| `captured_at` | string | capture time as in the source (may be non-ISO) |
-| `license` | string | license of the photo. Keep it when you reuse the photo |
-| `country`, `continent` | string | as in the source table |
-| `scene_id` | int32 | scene of the GeoReSeT corpus, when the photo is in it |
-| `cluster_id` | int64 | cluster of the source, when known |
-| `url_expires` | string | for signed links only: expiry as a hex Unix time |
+## Schema
 
-Each shard is one Parquet file of 1,000 attempts. Failed attempts are kept in the shard with `image` null.
-If a photo was attempted more than once, the `index` config keeps the ok row.
-
-## Index config
-
-`index/photos_all.parquet` has one row per photo of the source table (7,237,969 rows), plus photos found only in the
-cluster viewer data. It has the same metadata columns, the `status` of each photo and the shard that holds it.
-
-`status` values:
-
-| status | meaning |
+| column | meaning |
 |---|---|
-| `ok` | image stored in the shard named in `shard` |
-| `http_<code>` | the download failed with this HTTP code |
-| `not_attempted` | public link, not downloaded yet |
-| `no_public_link_mapillary_key` | Mapillary key, the image needs a Mapillary access token |
-| `no_public_link_kartaview_key` | OpenStreetCam key, the image needs the OpenStreetCam API |
-| `no_public_link_local_path` | path on the author's machine, not reachable |
+| `image` | photo bytes and file name. Null when the download failed |
+| `origin` | `raw` (source table) or `cluster_sample` (cluster viewer data) |
+| `platform`, `photo_id` | id of the photo on its platform |
+| `status` | `ok`, or the failure (`http_404`, ...). In the index: the reason no image is stored |
+| `url`, `fetch_url` | link in the source, and the link downloaded (iNaturalist: medium size) |
+| `bytes` | size of the image |
+| `lat`, `lon`, `captured_at`, `license`, `country`, `continent` | as in the source table, not corrected |
+| `scene_id`, `cluster_id` | scene of the GeoReSeT corpus, cluster of the source, when known |
+| `url_expires` | signed links only: expiry as hex Unix time |
+| `shard` | index only: file that holds the stored image |
 
-## What is not here, and why
+## Licenses and limits
 
-- **Mapillary, outside the cluster viewer data:** about 3.6 million photos are stored as `mapillary://<id>` keys.
-  Their images need a Mapillary access token. Not included.
-- **Wikimedia, snapshotusa, wildobs, wildlife_insights, iwildcam:** the source table stores paths on the author's
-  machine (`/home/...`). Not reachable.
-- **KartaView, outside the cluster viewer data:** stored as `kartaview://<id>` keys.
-- **Photos with a rights-reserved license** have no public link in the source table, so they are not here.
+Each photo keeps its own license (`license`). This card does not change any license. Reuse each photo under its
+license and credit its author. Some photos show people.
 
-## Licenses
+Links rot: a stored photo stays here, a `not_attempted` one may be gone at the source. Mapillary CDN links expire
+on 2026-11-16. Coordinates are copied as they are; some are known to be wrong (see the audit repository).
 
-Each photo keeps the license of its platform record, in the `license` column (for example CC BY-NC 4.0,
-CC BY-SA 4.0, CC BY-NC-ND 2.0, All Rights Reserved). This dataset card does not change any photo's license.
-Reuse each photo under its own license and attribute its author. Some photos show people; check the source link
-before you publish a derived work.
-
-## Provenance
-
-- Source table: `NoeFlandre/geo-rag-scenes-raw`, file `geo_space_cleaned.parquet` (7,237,969 rows), read 2026-11-12.
-- Cluster viewer data: `NoeFlandre/ananthu-data`, file `cluster_samples_k_40000_data.js` (sample photos with links).
-- Download: the link in the source table, unchanged, except iNaturalist (medium size instead of the 1.3 MB original).
-  Downloads ran from a single client with a generic user agent, with retries and back-off on rate limits.
-- Code: https://github.com/NoeFlandre/GeoReSeT-geotagged-photos (folder `recovery/`).
-
-## Limitations
-
-- Links rot. A photo that is `ok` today may disappear, and a `not_attempted` photo may have been removed since.
-- Signed Mapillary CDN links expire on 2026-11-16. Photos fetched after that date are only those already stored.
-- Coordinates are copied from the source as they are. Some are known to be wrong (see the audit in
-  https://github.com/NoeFlandre/GeoReSeT-Corpus-Fused-audit). Do not treat `lat`/`lon` as ground truth.
+Code: https://github.com/NoeFlandre/GeoReSeT-geotagged-photos
