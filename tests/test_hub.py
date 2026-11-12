@@ -174,3 +174,56 @@ def test_commit_message_is_passed_through(tmp_path, hub_root):
     local.write_bytes(b"x")
     hub.commit(fake, [(local, "data/a/x.parquet")], [], "exact message")
     assert fake.uploads == [("data/a/x.parquet", "exact message")]
+
+
+class _RateLimit(Exception):
+    """Stands in for the Hub's 429 error: it carries the HTTP response with its status code."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(f"{status}")
+        self.response = type("Response", (), {"status_code": status})()
+
+
+class _FlakyHub(FakeHub):
+    """Refuses the first `refusals` commits with the given error."""
+
+    def __init__(self, root, refusals: int, error: Exception) -> None:
+        super().__init__(root)
+        self.refusals = refusals
+        self.error = error
+        self.attempts = 0
+
+    def create_commit(self, repo_id, operations, *, commit_message, repo_type=None):
+        self.attempts += 1
+        if self.attempts <= self.refusals:
+            raise self.error
+        return super().create_commit(repo_id, operations, commit_message=commit_message, repo_type=repo_type)
+
+
+def test_commit_waits_out_a_rate_limit_and_then_succeeds(tmp_path, hub_root):
+    local = tmp_path / "x.parquet"
+    local.write_bytes(b"x")
+    waits = []
+    fake = _FlakyHub(hub_root, refusals=2, error=_RateLimit(429))
+    hub.commit(fake, [(local, "data/a/x.parquet")], [], "retried", sleep=waits.append)
+    assert fake.attempts == 3 and waits == [hub.COMMIT_RETRY_S, hub.COMMIT_RETRY_S]
+    assert fake.uploads == [("data/a/x.parquet", "retried")]
+
+
+def test_commit_gives_up_after_all_attempts(tmp_path, hub_root):
+    local = tmp_path / "x.parquet"
+    local.write_bytes(b"x")
+    fake = _FlakyHub(hub_root, refusals=10**6, error=_RateLimit(429))
+    with pytest.raises(_RateLimit):
+        hub.commit(fake, [(local, "data/a/x.parquet")], [], "never", sleep=lambda s: None)
+    assert fake.attempts == hub.COMMIT_ATTEMPTS and fake.uploads == []
+
+
+def test_commit_raises_other_errors_at_once(tmp_path, hub_root):
+    local = tmp_path / "x.parquet"
+    local.write_bytes(b"x")
+    waits = []
+    fake = _FlakyHub(hub_root, refusals=1, error=_RateLimit(500))
+    with pytest.raises(_RateLimit):
+        hub.commit(fake, [(local, "data/a/x.parquet")], [], "broken", sleep=waits.append)
+    assert fake.attempts == 1 and waits == []

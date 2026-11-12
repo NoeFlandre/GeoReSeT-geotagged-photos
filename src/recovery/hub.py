@@ -6,6 +6,8 @@ write goes through `commit`, and `CommitBuffer` groups many files into one commi
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -17,6 +19,8 @@ from recovery.schema import shard_name, shard_number
 
 REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
 COMMIT_BYTES = 1_000_000_000  # staged bytes that trigger a commit (local disk stays bounded by this)
+COMMIT_ATTEMPTS = 24  # 24 x 10 minutes: the Hub's commit limit resets within the hour
+COMMIT_RETRY_S = 600
 
 
 class HubApi(Protocol):
@@ -37,12 +41,48 @@ class HubFs(Protocol):
     def info(self, path: str) -> dict[str, Any]: ...
 
 
-def commit(api: HubApi, adds: list[tuple[Path, str]], deletes: list[str], message: str) -> None:
-    """Add local files and delete repo files in one atomic commit. Nothing is sent if both lists are empty."""
+def _rate_limited(error: Exception) -> bool:
+    """True for the Hub's 429 Too Many Requests (too many commits in the hour)."""
+    return getattr(getattr(error, "response", None), "status_code", None) == 429
+
+
+def _retry_later(error: Exception, attempt: int) -> bool:
+    """Retry only a rate-limited commit, and only while attempts remain."""
+    return _rate_limited(error) and attempt < COMMIT_ATTEMPTS
+
+
+def _operations(adds: list[tuple[Path, str]], deletes: list[str]) -> list[Any]:
+    """The commit operations for local files to add and repo files to delete."""
     operations: list[Any] = [CommitOperationAdd(path_in_repo=p, path_or_fileobj=str(f)) for f, p in adds]
-    operations += [CommitOperationDelete(path_in_repo=p) for p in deletes]
-    if operations:
-        api.create_commit(REPO, operations, commit_message=message, repo_type="dataset")
+    return operations + [CommitOperationDelete(path_in_repo=p) for p in deletes]
+
+
+def commit(
+    api: HubApi,
+    adds: list[tuple[Path, str]],
+    deletes: list[str],
+    message: str,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Add local files and delete repo files in one atomic commit. Nothing is sent if both lists are empty.
+
+    A rate-limited commit (429) is retried every COMMIT_RETRY_S seconds, so a run waits for the
+    hourly limit to reset instead of failing. Any other error is raised at once.
+    """
+    operations = _operations(adds, deletes)
+    if not operations:
+        return
+    attempt = 1
+    while True:
+        try:
+            api.create_commit(REPO, operations, commit_message=message, repo_type="dataset")
+            return
+        except Exception as error:
+            if not _retry_later(error, attempt):
+                raise
+            attempt += 1
+            sleep(COMMIT_RETRY_S)
 
 
 class CommitBuffer:
