@@ -13,7 +13,21 @@ dependencies = [
 [tool.uv]
 package = false  # an application run with `python -m recovery.<step>`, not a library to install
 
+# CPU-only PyTorch: this VM has no GPU, and the CUDA wheels are several GB.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
 [dependency-groups]
+embed = [
+    "pillow>=11.0.0",
+    "torch>=2.5.0",
+    "transformers>=4.49.0",
+]
 dev = [
     "mutmut>=3.8.0",
     "pytest>=9.1.1",

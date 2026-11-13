@@ -5,6 +5,8 @@ from fakes import FakeHub
 
 from recovery import index, manifest
 
+NO_EMBEDDINGS = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, "embedded": pl.Boolean})
+
 
 def _status(url, status):
     frame = pl.DataFrame(
@@ -103,7 +105,7 @@ def test_build_index_lists_every_photo_once_with_its_status():
             "shard": ["flickr/shard-00000.parquet"],
         }
     )
-    out = index.build_index(raw, man, ours, attempts)
+    out = index.build_index(raw, man, ours, attempts, NO_EMBEDDINGS)
     assert out.height == 4
     assert out.select("platform", "photo_id").is_unique().all()
     by_key = {(r["platform"], r["photo_id"]): r for r in out.iter_rows(named=True)}
@@ -159,3 +161,40 @@ def test_main_builds_the_index_with_the_hub_clients(tmp_path, monkeypatch):
     monkeypatch.setattr(index, "HfFileSystem", lambda token: ("fs", token))
     index.main()
     assert calls == [(("api", "hf_test"), ("fs", "hf_test"), tmp_path, tmp_path / "work")]
+
+
+def test_read_embedded_lists_the_photos_with_an_embedding(hub_root, write_table, tmp_path):
+    shard = write_table(
+        tmp_path / "e.parquet",
+        {
+            "platform": ["flickr", "flickr", "mapillary"],
+            "photo_id": ["1", "2", "9"],
+            "embedding": [[0.0], [0.0], [0.0]],
+        },
+    )
+    fake = FakeHub(hub_root, {"embeddings/flickr/shard-00000.parquet": shard})
+    out = index.read_embedded(fake, fake).sort("photo_id")
+    assert out.rows() == [("flickr", "1", True), ("flickr", "2", True), ("mapillary", "9", True)]
+
+
+def test_read_embedded_without_embeddings_is_empty(hub_root):
+    fake = FakeHub(hub_root)
+    out = index.read_embedded(fake, fake)
+    assert out.height == 0 and out.columns == ["platform", "photo_id", "embedded"]
+
+
+def test_build_index_marks_the_photos_that_have_an_embedding():
+    raw, man, ours = _inputs()
+    attempts = pl.DataFrame(
+        {
+            "platform": ["flickr"],
+            "photo_id": ["1"],
+            "status": ["ok"],
+            "bytes": [9],
+            "shard": ["flickr/shard-00000.parquet"],
+        }
+    )
+    embedded = pl.DataFrame({"platform": ["flickr"], "photo_id": ["1"], "embedded": [True]})
+    out = index.build_index(raw, man, ours, attempts, embedded)
+    flags = {(r["platform"], r["photo_id"]): r["embedded"] for r in out.iter_rows(named=True)}
+    assert flags[("flickr", "1")] is True and flags[("flickr", "2")] is False

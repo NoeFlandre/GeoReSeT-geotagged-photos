@@ -11,10 +11,12 @@ INDEX = pl.DataFrame(
         "status": ["ok", "http_404", "not_attempted", "no_public_link_mapillary_key", "ok"],
         "bytes": [2000, 0, 0, 0, 4000],
         "license": ["CC BY 2.0", None, "CC BY 2.0", "CC BY 4.0", "CC BY 2.0"],
+        "embedded": [True, False, False, False, False],
     }
 )
 TEMPLATE = (
-    "{generated} {index_rows} {stored} {photos} {share}\n{platform_table}\n{status_table}\n{license_table}\n"
+    "{generated} {index_rows} {stored} {photos} {share} {embedded}\n"
+    "{platform_table}\n{status_table}\n{license_table}\n"
 )
 
 
@@ -49,7 +51,7 @@ def test_license_table_shows_missing_licenses_as_a_dash():
 
 def test_render_fills_every_placeholder_from_the_index():
     text = card.render(INDEX, TEMPLATE, date(2026, 11, 13))
-    assert text.startswith("2026-11-13 5 2 5 40.0%")
+    assert text.startswith("2026-11-13 5 2 5 40.0% 1")
     assert "| flickr | 3 | 1 | 33.3% | 2 KB |" in text
 
 

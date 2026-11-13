@@ -75,12 +75,14 @@ def render(index: pl.DataFrame, template: str, generated: date) -> str:
     """The card: template text with every statistic filled from the index."""
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
+    embedded = int((index["embedded"] & (index["status"] == "ok")).sum())
     return template.format(
         generated=generated.isoformat(),
         index_rows=f"{index.height:,}",
         stored=f"{counts['stored']:,}",
         photos=f"{counts['photos']:,}",
         share=f"{share:.1%}",
+        embedded=f"{embedded:,}",
         platform_table=platform_table(index),
         status_table=status_table(index),
         license_table=license_table(index),
@@ -90,7 +92,7 @@ def render(index: pl.DataFrame, template: str, generated: date) -> str:
 def write_card(index_folder: Path, card_dir: Path) -> Path:
     """Write dataset/README.md from the index parts found in `index_folder`."""
     parts = sorted(index_folder.glob("part-*.parquet"))
-    index = pl.read_parquet(parts, columns=["platform", "status", "bytes", "license"])
+    index = pl.read_parquet(parts, columns=["platform", "status", "bytes", "license", "embedded"])
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
     target.write_text(render(index, template, date.today()), encoding="utf-8")

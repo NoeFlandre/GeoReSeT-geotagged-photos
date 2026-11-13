@@ -68,8 +68,24 @@ def read_attempts(fs: HubFs, paths: list[str]) -> pl.DataFrame:
     return pl.concat(frames, how="vertical_relaxed")
 
 
+def read_embedded(api: HubApi, fs: HubFs) -> pl.DataFrame:
+    """(platform, photo_id) of every photo that has a SigLIP2 embedding, with embedded=True."""
+    frames = [
+        pl.DataFrame(hub.read_columns(fs, path, ["platform", "photo_id"]))
+        for path in hub.list_files(api, "embeddings/")
+    ]
+    if not frames:
+        return pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, "embedded": pl.Boolean})
+    keys = pl.concat(frames).unique(["platform", "photo_id"])
+    return keys.with_columns(embedded=pl.lit(True))
+
+
 def build_index(
-    raw: pl.DataFrame, manifest: pl.DataFrame, ours: pl.DataFrame, attempts: pl.DataFrame
+    raw: pl.DataFrame,
+    manifest: pl.DataFrame,
+    ours: pl.DataFrame,
+    attempts: pl.DataFrame,
+    embedded: pl.DataFrame,
 ) -> pl.DataFrame:
     """Every photo of the source table, plus cluster-sample photos missing from it, with their status."""
     columns = [
@@ -95,9 +111,12 @@ def build_index(
     )
     best = best_attempts(attempts).select("platform", "photo_id", "status", "bytes", "shard")
     photos = photos.join(best, on=["platform", "photo_id"], how="left")
-    return photos.with_columns(status=status_expr(), bytes=pl.col("bytes").fill_null(0)).sort(
-        ["platform", "photo_id"]
-    )
+    photos = photos.join(embedded, on=["platform", "photo_id"], how="left")
+    return photos.with_columns(
+        status=status_expr(),
+        bytes=pl.col("bytes").fill_null(0),
+        embedded=pl.col("embedded").fill_null(False),
+    ).sort(["platform", "photo_id"])
 
 
 def write_parts(index: pl.DataFrame, folder: Path) -> list[Path]:
@@ -120,7 +139,7 @@ def run(api: HubApi, fs: HubFs, audit: Path, work: Path) -> pl.DataFrame:
     raw = normalize_raw(pl.read_parquet(audit / "raw" / "geo_space_cleaned.parquet"))
     manifest = pl.read_parquet(work / "manifest.parquet")
     attempts = read_attempts(fs, hub.list_shards(api))
-    index = build_index(raw, manifest, read_scene_ids(audit), attempts)
+    index = build_index(raw, manifest, read_scene_ids(audit), attempts, read_embedded(api, fs))
     parts = write_parts(index, work / "index")
     names = {f"index/{part.name}" for part in parts}
     stale = [path for path in hub.list_files(api, INDEX_PREFIX) if path not in names]

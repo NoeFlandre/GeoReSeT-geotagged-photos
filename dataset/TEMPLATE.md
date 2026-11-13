@@ -16,6 +16,8 @@ configs:
   data_files: "data/flickr/*.parquet"
 - config_name: kartaview
   data_files: "data/kartaview/*.parquet"
+- config_name: embeddings
+  data_files: "embeddings/*/*.parquet"
 - config_name: index
   data_files: "index/*.parquet"
 ---
@@ -28,7 +30,7 @@ Work in progress. Generated {generated} from {index_rows} index rows.
 
 ## Stats
 
-**{stored} of {photos} photos stored** ({share}).
+**{stored} of {photos} photos stored** ({share}). SigLIP2 embeddings computed for {embedded} of them.
 
 {platform_table}
 
@@ -45,7 +47,8 @@ Most common licenses among stored photos:
 | config | content |
 |---|---|
 | `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
-| `index` | every photo of the source table, one row each, no image bytes |
+| `embeddings` | SigLIP2 image embedding (768 values, unit length) of each stored photo, with its platform and photo_id |
+| `index` | every photo of the source table, one row each, no image bytes; `embedded` tells whether it has an embedding |
 
 ## Use
 
@@ -58,6 +61,18 @@ ds[0]["lat"]  # coordinates as in the source table
 ```
 
 Filter the index to find what is missing and why: `status` tells the reason.
+
+## Embeddings
+
+Model `google/siglip2-base-patch16-224`, run on CPU in bfloat16, normalised to unit length. Join an embedding to its
+photo with `platform` and `photo_id`. Similar photos have high cosine similarity (a dot product here).
+
+```python
+from datasets import load_dataset
+
+emb = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "embeddings", split="train")
+emb[0]["embedding"]  # 768 floats
+```
 
 ## Schema
 
