@@ -28,12 +28,12 @@ Private, work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 
 ## Stats
 
-**205,679 of 7,237,969 photos stored** (2.8%).
+**460,060 of 7,237,969 photos stored** (6.4%).
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
-| flickr | 2,546,251 | 6,977 | 0.3% | 67 KB |
+| flickr | 2,546,251 | 261,358 | 10.3% | 67 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -47,26 +47,26 @@ Status of every photo:
 | status | photos |
 |---|---:|
 | no_public_link_mapillary_key | 3,573,883 |
-| not_attempted | 2,539,251 |
+| not_attempted | 2,283,426 |
 | no_public_link_local_path | 850,218 |
-| ok | 205,679 |
+| ok | 460,060 |
 | no_public_link_kartaview_key | 48,619 |
-| http_404 | 15,197 |
+| http_404 | 16,086 |
 | http_403 | 5,107 |
-| http_410 | 15 |
+| http_410 | 570 |
 
 Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| CC BY-SA 4.0 | 112,812 |
-| CC BY-NC 4.0 | 85,926 |
-| All Rights Reserved | 5,823 |
-| CC BY-NC-SA 2.0 | 252 |
-| CC BY-NC-ND 2.0 | 248 |
-| CC BY-SA 2.0 | 164 |
-| CC BY-NC 2.0 | 141 |
-| CC BY 2.0 | 136 |
+| All Rights Reserved | 218,622 |
+| CC BY-SA 4.0 | 113,638 |
+| CC BY-NC 4.0 | 86,720 |
+| CC BY-NC-SA 2.0 | 9,250 |
+| CC BY-NC-ND 2.0 | 7,917 |
+| CC BY 2.0 | 7,193 |
+| CC BY-SA 2.0 | 5,494 |
+| CC BY-NC 2.0 | 5,195 |
 
 ## Configs
 
