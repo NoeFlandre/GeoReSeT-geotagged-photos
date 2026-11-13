@@ -118,6 +118,11 @@ def copy_files(
         if not remaining:
             break
         with open_file(path) as handle:
+            photo_ids = pq.read_table(handle, columns=["photo_id"])["photo_id"].to_pylist()
+        if not remaining.intersection(photo_ids):  # most files hold nothing left: skip their embeddings
+            print(f"{Path(path).name}: 0 copied, {len(remaining)} left", flush=True)
+            continue
+        with open_file(path) as handle:
             table = pq.read_table(handle, columns=["photo_id", "embedding"])
         ids, vectors = copy_source_file(table, remaining)
         parts.add(ids, vectors)

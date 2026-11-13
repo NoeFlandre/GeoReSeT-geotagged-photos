@@ -103,8 +103,27 @@ def test_copy_files_reads_files_in_order_and_stops_once_all_are_copied(tmp_path,
     parts = le._Parts(tmp_path / "work", CommitBuffer(api, "test"), first=0)
     le.copy_files(["a.parquet", "b.parquet", "c.parquet"], open_file, {1, 2, 3}, parts)
     parts.close()
-    assert opened == ["a.parquet", "b.parquet"]
+    assert opened == ["a.parquet", "a.parquet", "b.parquet", "b.parquet"]  # ids first, then the copy
     assert parts.count == 3
+
+
+def test_copy_files_skips_the_embeddings_of_a_file_with_nothing_left(tmp_path, hub_root):
+    source = tmp_path / "source"
+    source.mkdir()
+    pq.write_table(_source([1, 2], [1.0, 2.0]), source / "a.parquet")
+    pq.write_table(_source([9], [9.0]), source / "b.parquet")
+    opened: list[str] = []
+
+    def open_file(path: str):
+        opened.append(path)
+        return (source / path).open("rb")
+
+    api = FakeHub(hub_root)
+    parts = le._Parts(tmp_path / "work", CommitBuffer(api, "test"), first=0)
+    le.copy_files(["b.parquet", "a.parquet"], open_file, {1, 2}, parts)
+    parts.close()
+    assert opened == ["b.parquet", "a.parquet", "a.parquet"]  # b is read for its ids only
+    assert parts.count == 2
 
 
 def test_copied_photos_reads_the_ids_already_in_the_hub(tmp_path, hub_root):
