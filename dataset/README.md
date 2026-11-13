@@ -28,16 +28,17 @@ configs:
 
 Photos recovered from the public links of the geotagged photo table behind
 [GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused).
-Work in progress. Generated 2026-11-13 from 7,237,969 index rows.
+Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 
 ## Stats
 
-**669,523 of 7,237,969 photos stored** (9.3%). SigLIP2 embeddings computed for 13,877 of them.
+**1,076,492 of 9,428,689 photos stored** (11.4%). SigLIP2 embeddings computed for 141,953 of them.
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
-| flickr | 2,546,251 | 470,821 | 18.5% | 67 KB |
+| flickr | 2,546,251 | 694,690 | 27.3% | 67 KB |
+| inat_landscape | 2,190,720 | 183,100 | 8.4% | 124 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -46,34 +47,34 @@ Work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
 | iwildcam | 657 | 0 | 0.0% | n/a |
 
-iNaturalist landscape subset (`inat_landscape`): 0 of 0 photos stored, and
-0 with an embedding. Its photos are also in `inaturalist` for 0 of them.
+iNaturalist landscape subset (`inat_landscape`): 183,100 of 2,190,720 photos stored, and
+100,227 with an embedding. Its photos are also in `inaturalist` for 298 of them.
 
 Status of every photo:
 
 | status | photos |
 |---|---:|
+| not_attempted | 3,855,240 |
 | no_public_link_mapillary_key | 3,573,883 |
-| not_attempted | 2,072,815 |
+| ok | 1,076,492 |
 | no_public_link_local_path | 850,218 |
-| ok | 669,523 |
 | no_public_link_kartaview_key | 48,619 |
-| http_404 | 16,810 |
+| http_404 | 17,631 |
 | http_403 | 5,107 |
-| http_410 | 994 |
+| http_410 | 1,499 |
 
 Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| All Rights Reserved | 394,480 |
-| CC BY-SA 4.0 | 114,273 |
-| CC BY-NC 4.0 | 87,310 |
-| CC BY-NC-SA 2.0 | 16,833 |
-| CC BY-NC-ND 2.0 | 14,208 |
-| CC BY 2.0 | 12,846 |
-| CC BY-SA 2.0 | 9,962 |
-| CC BY-NC 2.0 | 9,089 |
+| All Rights Reserved | 582,432 |
+| CC-BY-NC | 154,056 |
+| CC BY-SA 4.0 | 115,125 |
+| CC BY-NC 4.0 | 88,024 |
+| CC BY-NC-SA 2.0 | 24,897 |
+| CC-BY | 24,874 |
+| CC BY-NC-ND 2.0 | 21,105 |
+| CC BY 2.0 | 18,673 |
 
 ## Configs
 
