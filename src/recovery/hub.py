@@ -22,7 +22,7 @@ REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
 COMMIT_BYTES = 1_000_000_000  # staged bytes that trigger a commit (local disk stays bounded by this)
 COMMIT_ATTEMPTS = 24  # 24 x 10 minutes: the Hub's commit limit resets within the hour
 COMMIT_RETRY_S = 600
-READ_WORKERS = 16  # reads are network-bound: many files at once, in threads
+READ_WORKERS = 4  # reads are network-bound, but the Hub rate-limits (429) many at once
 READ_BATCH = 8  # whole files read at once: each shard is about 40 MB in memory
 
 
