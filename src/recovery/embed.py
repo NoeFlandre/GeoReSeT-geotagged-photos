@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import io
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Protocol
 
@@ -31,6 +32,7 @@ from recovery.schema import LANDSCAPE, SOURCES
 MODEL = "google/siglip2-base-patch16-224"
 DIM = 768
 BATCH = 32
+DECODE_WORKERS = 4  # threads that decode the images of a batch
 EMBED_COMMIT_BYTES = 50_000_000  # about 30 shards: at most ~30 minutes of work is lost on a crash
 SCHEMA = pa.schema(
     [
@@ -94,13 +96,17 @@ def ok_photos(table: pa.Table) -> list[tuple[str, str, bytes]]:
 
 
 def encode_photos(encoder: Encoder, photos: list[tuple[str, str, bytes]]) -> np.ndarray:
-    """Unit-length features of the photos, computed BATCH images at a time. Shape (len(photos), DIM)."""
+    """Unit-length features of the photos, computed BATCH images at a time. Shape (len(photos), DIM).
+
+    The images of a batch are decoded in parallel threads; the features are the same as decoding one by one.
+    """
     if not photos:
         return np.zeros((0, DIM), dtype=np.float32)
-    batches = [
-        normalise(encoder([decode(data) for _, _, data in photos[start : start + BATCH]]).astype(np.float32))
-        for start in range(0, len(photos), BATCH)
-    ]
+    batches = []
+    with ThreadPoolExecutor(max_workers=DECODE_WORKERS) as pool:
+        for start in range(0, len(photos), BATCH):
+            images = list(pool.map(decode, [data for _, _, data in photos[start : start + BATCH]]))
+            batches.append(normalise(encoder(images).astype(np.float32)))
     return np.concatenate(batches)
 
 

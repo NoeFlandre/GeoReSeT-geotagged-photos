@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -21,6 +22,8 @@ REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
 COMMIT_BYTES = 1_000_000_000  # staged bytes that trigger a commit (local disk stays bounded by this)
 COMMIT_ATTEMPTS = 24  # 24 x 10 minutes: the Hub's commit limit resets within the hour
 COMMIT_RETRY_S = 600
+READ_WORKERS = 16  # reads are network-bound: many files at once, in threads
+READ_BATCH = 8  # whole files read at once: each shard is about 40 MB in memory
 
 
 class HubApi(Protocol):
@@ -144,6 +147,19 @@ def read_columns(fs: HubFs, path: str, columns: list[str]) -> pa.Table:
         return pq.read_table(handle, columns=columns)
 
 
+def read_each(fs: HubFs, paths: list[str], columns: list[str] | None = None) -> list[pa.Table]:
+    """Read many files at once, in the order of `paths`: only `columns` of each, or whole files when None.
+
+    Use it for small reads. For whole files, pass a few paths at a time: each table is held in memory.
+    """
+
+    def read(path: str) -> pa.Table:
+        return read_table(fs, path) if columns is None else read_columns(fs, path, columns)
+
+    with ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+        return list(pool.map(read, paths))
+
+
 def read_table(fs: HubFs, path: str) -> pa.Table:
     """Read a whole Parquet file on the Hub, metadata included."""
     with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
@@ -165,8 +181,7 @@ def stored_photos(api: HubApi, fs: HubFs, source: str) -> tuple[set[tuple[str, s
     """Photos already stored with status ok for one source, and the shard paths found."""
     paths = list_shards(api, source)
     done: set[tuple[str, str]] = set()
-    for path in paths:
-        table = read_columns(fs, path, ["platform", "photo_id", "status"])
+    for table in read_each(fs, paths, ["platform", "photo_id", "status"]):
         done.update(
             (p, i)
             for p, i, s in zip(

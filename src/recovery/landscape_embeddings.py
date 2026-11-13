@@ -131,10 +131,8 @@ def copy_files(
 
 def copied_photos(api: Any, fs: Any) -> set[int]:
     """Photo ids of the landscape embeddings already in the Hub."""
-    done: set[int] = set()
-    for path in hub.list_files(api, OUT_PREFIX):
-        done.update(int(p) for p in hub.read_columns(fs, path, ["photo_id"])["photo_id"].to_pylist())
-    return done
+    tables = hub.read_each(fs, hub.list_files(api, OUT_PREFIX), ["photo_id"])
+    return {int(p) for table in tables for p in table["photo_id"].to_pylist()}
 
 
 def run(

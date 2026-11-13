@@ -215,8 +215,10 @@ def cell_means(api: Any, fs: Any, ranked: pl.DataFrame) -> tuple[np.ndarray, np.
     slot = dict(zip(ranked["photo_id"].to_list(), np.searchsorted(cells, cell_of).tolist(), strict=True))
     sums = np.zeros((len(cells), DIM), dtype=np.float64)
     counts = np.zeros(len(cells))
-    for path in hub.list_files(api, OUT_PREFIX):
-        _add_part(sums, counts, hub.read_columns(fs, path, ["photo_id", "embedding"]), slot)
+    paths = hub.list_files(api, OUT_PREFIX)
+    for start in range(0, len(paths), hub.READ_BATCH):
+        for table in hub.read_each(fs, paths[start : start + hub.READ_BATCH], ["photo_id", "embedding"]):
+            _add_part(sums, counts, table, slot)
     return cells, sums / np.maximum(counts, 1)[:, None]
 
 

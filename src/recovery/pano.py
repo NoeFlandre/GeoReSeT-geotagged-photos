@@ -114,7 +114,13 @@ def _checkpoint(
     api: Any, fs: Any, flags: pl.DataFrame, shards: list[str], work: Path, publish: CommitBuffer
 ) -> pl.DataFrame:
     """Check `shards`, add them to the flags table, and commit the subset files and the table."""
-    frames = [check_shard(hub.read_table(fs, shard), shard, work, publish) for shard in shards]
+    frames = []
+    for start in range(0, len(shards), hub.READ_BATCH):
+        batch = shards[start : start + hub.READ_BATCH]
+        frames += [
+            check_shard(table, shard, work, publish)
+            for table, shard in zip(hub.read_each(fs, batch), batch, strict=True)
+        ]
     merged = pl.concat([flags, *frames], how="vertical")
     publish.flush()
     _commit_flags(api, merged, work)

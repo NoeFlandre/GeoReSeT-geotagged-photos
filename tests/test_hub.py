@@ -1,4 +1,5 @@
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 
@@ -227,3 +228,18 @@ def test_commit_raises_other_errors_at_once(tmp_path, hub_root):
     with pytest.raises(_RateLimit):
         hub.commit(fake, [(local, "data/a/x.parquet")], [], "broken", sleep=waits.append)
     assert fake.attempts == 1 and waits == []
+
+
+def test_read_each_returns_every_file_in_order_with_only_the_columns_asked(tmp_path, hub_root):
+    files = {}
+    for number in range(20):
+        local = tmp_path / f"f{number}.parquet"
+        pq.write_table(pa.table({"a": [number], "b": [number * 10]}), local)
+        files[f"data/x/shard-{number:05d}.parquet"] = local
+    api = FakeHub(hub_root, files)
+    paths = sorted(files)
+    small = hub.read_each(api, paths, ["b"])
+    assert [t.column_names for t in small] == [["b"]] * 20
+    assert [t["b"][0].as_py() for t in small] == [number * 10 for number in range(20)]
+    whole = hub.read_each(api, paths[:2])
+    assert [t.column_names for t in whole] == [["a", "b"], ["a", "b"]]

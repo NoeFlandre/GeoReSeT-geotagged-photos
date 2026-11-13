@@ -63,10 +63,8 @@ def best_attempts(attempts: pl.DataFrame) -> pl.DataFrame:
 def read_attempts(fs: HubFs, paths: list[str]) -> pl.DataFrame:
     """Attempts of every shard, with the shard that holds each one (`shard` = source/file name)."""
     frames = [
-        pl.DataFrame(hub.read_columns(fs, path, ATTEMPT_COLUMNS)).with_columns(
-            shard=pl.lit(path.removeprefix("data/"))
-        )
-        for path in paths
+        pl.DataFrame(table).with_columns(shard=pl.lit(path.removeprefix("data/")))
+        for table, path in zip(hub.read_each(fs, paths, ATTEMPT_COLUMNS), paths, strict=True)
     ]
     if not frames:
         return pl.DataFrame(
@@ -78,8 +76,8 @@ def read_attempts(fs: HubFs, paths: list[str]) -> pl.DataFrame:
 def read_embedded(api: HubApi, fs: HubFs) -> pl.DataFrame:
     """(platform, photo_id) of every photo that has a SigLIP2 embedding, with embedded=True."""
     frames = [
-        pl.DataFrame(hub.read_columns(fs, path, ["platform", "photo_id"]))
-        for path in hub.list_files(api, "embeddings/")
+        pl.DataFrame(table)
+        for table in hub.read_each(fs, hub.list_files(api, "embeddings/"), ["platform", "photo_id"])
     ]
     if not frames:
         return pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, "embedded": pl.Boolean})
