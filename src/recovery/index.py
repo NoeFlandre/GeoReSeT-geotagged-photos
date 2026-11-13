@@ -22,7 +22,7 @@ from huggingface_hub import HfApi, HfFileSystem
 from recovery import hub
 from recovery.config import audit_root, hf_token, work_root
 from recovery.hub import HubApi, HubFs
-from recovery.manifest import normalize_raw, read_scene_ids
+from recovery.manifest import RAW_COLUMNS, normalize_raw, read_scene_ids
 
 ATTEMPT_COLUMNS = ["platform", "photo_id", "status", "bytes"]
 INDEX_PREFIX = "index/part-"
@@ -135,7 +135,7 @@ def run(api: HubApi, fs: HubFs, audit: Path, work: Path) -> pl.DataFrame:
     The new parts and the deletion of the old parts the new index replaces go in ONE commit, so the Hub
     never shows a mix of the two indexes.
     """
-    raw = normalize_raw(pl.read_parquet(audit / "raw" / "geo_space_cleaned.parquet"))
+    raw = normalize_raw(pl.read_parquet(audit / "raw" / "geo_space_cleaned.parquet", columns=RAW_COLUMNS))
     manifest = pl.read_parquet(work / "manifest.parquet")
     attempts = read_attempts(fs, hub.list_shards(api))
     index = build_index(raw, manifest, read_scene_ids(audit), attempts, read_embedded(api, fs))

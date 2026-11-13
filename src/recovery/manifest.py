@@ -27,6 +27,8 @@ RAW_RENAME = {
     "Captured_At": "captured_at",
     "License": "license",
 }
+# The columns of the source table that the manifest and the index read (the table has more, unused here).
+RAW_COLUMNS = [*RAW_RENAME, "country", "continent"]
 ROW_COLUMNS = [
     "origin",
     "platform",
@@ -113,7 +115,7 @@ def build_manifest(raw: pl.DataFrame, samples: pl.DataFrame, ours: pl.DataFrame)
 
 def main() -> None:
     audit = audit_root()
-    raw = normalize_raw(pl.read_parquet(audit / "raw" / "geo_space_cleaned.parquet"))
+    raw = normalize_raw(pl.read_parquet(audit / "raw" / "geo_space_cleaned.parquet", columns=RAW_COLUMNS))
     text = (audit / "ananthu" / "cluster_samples_k_40000_data.js").read_text(encoding="utf-8")
     manifest = build_manifest(raw, parse_cluster_samples(text), read_scene_ids(audit))
     work = work_root()
