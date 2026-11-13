@@ -18,6 +18,8 @@ configs:
   data_files: "data/kartaview/*.parquet"
 - config_name: inat_landscape
   data_files: "data/inat_landscape/*.parquet"
+- config_name: pano360
+  data_files: "pano360/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
 - config_name: index
@@ -106,6 +108,14 @@ length, in `embeddings/inat_landscape/`. Scores and licenses as in that dataset.
 ![Photos per H3 cell of the landscape subset](assets/inat_landscape_counts.png)
 
 ![What the photos of each H3 cell show, as a colour (PCA of the embeddings)](assets/inat_landscape_pca.png)
+
+## 360° photos
+
+Check 1, the panorama tag: photos whose image carries XMP `GPano:ProjectionType`. {pano_flagged} of
+{pano_checked} stored photos carry it. Most platforms remove this metadata, so a low count does not mean few 360°
+photos. The config `pano360` holds the flagged photos, whole rows, with their `projection`.
+
+{pano_table}
 
 ## Licenses and limits
 

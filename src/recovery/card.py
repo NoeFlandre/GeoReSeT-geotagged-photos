@@ -17,6 +17,7 @@ from recovery.schema import LANDSCAPE
 
 CARD_DIR = Path("dataset")
 TOP_LICENSES = 8
+NO_FLAGS = pl.DataFrame(schema={"platform": pl.String, "projection": pl.String})
 
 
 def _markdown(headers: list[str], rows: list[list[str]]) -> str:
@@ -85,8 +86,30 @@ def landscape_stats(index: pl.DataFrame) -> dict[str, str]:
     }
 
 
-def render(index: pl.DataFrame, template: str, generated: date) -> str:
-    """The card: template text with every statistic filled from the index."""
+def pano_totals(flags: pl.DataFrame) -> dict[str, str]:
+    """Stored photos checked for a panorama tag, and how many carry one."""
+    return {
+        "pano_checked": f"{flags.height:,}",
+        "pano_flagged": f"{int(flags['projection'].is_not_null().sum()):,}",
+    }
+
+
+def pano_table(flags: pl.DataFrame) -> str:
+    """Per platform: stored photos checked, photos with a panorama tag, and their share."""
+    per = (
+        flags.group_by("platform")
+        .agg(checked=pl.len(), flagged=pl.col("projection").is_not_null().sum())
+        .sort("checked", descending=True)
+    )
+    rows = [
+        [r["platform"], f"{r['checked']:,}", f"{r['flagged']:,}", f"{r['flagged'] / r['checked']:.2%}"]
+        for r in per.iter_rows(named=True)
+    ]
+    return _markdown(["platform", "stored photos checked", "panorama tag", "share"], rows)
+
+
+def render(index: pl.DataFrame, template: str, generated: date, flags: pl.DataFrame = NO_FLAGS) -> str:
+    """The card: template text with every statistic filled from the index and the flags."""
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
     embedded = int((index["embedded"] & (index["status"] == "ok")).sum())
@@ -101,16 +124,20 @@ def render(index: pl.DataFrame, template: str, generated: date) -> str:
         status_table=status_table(index),
         license_table=license_table(index),
         **landscape_stats(index),
+        **pano_totals(flags),
+        pano_table=pano_table(flags),
     )
 
 
 def write_card(index_folder: Path, card_dir: Path) -> Path:
-    """Write dataset/README.md from the index parts found in `index_folder`."""
+    """Write dataset/README.md from the index parts in `index_folder` and the flags beside it (if any)."""
     parts = sorted(index_folder.glob("part-*.parquet"))
     index = pl.read_parquet(parts, columns=["platform", "photo_id", "status", "bytes", "license", "embedded"])
+    flags_file = index_folder.parent / "pano" / "flags.parquet"
+    flags = pl.read_parquet(flags_file) if flags_file.exists() else NO_FLAGS
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
-    target.write_text(render(index, template, date.today()), encoding="utf-8")
+    target.write_text(render(index, template, date.today(), flags), encoding="utf-8")
     return target
 
 

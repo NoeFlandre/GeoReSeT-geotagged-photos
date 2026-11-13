@@ -110,3 +110,41 @@ def test_main_writes_and_uploads_the_card(tmp_path, monkeypatch, hub_root):
     card.main()
     assert "5 2 5 40.0%" in (dataset / "README.md").read_text(encoding="utf-8")
     assert hub.uploads == [("README.md", "Update the dataset card")]
+
+
+FLAGS = pl.DataFrame(
+    {
+        "platform": ["flickr", "flickr", "mapillary"],
+        "photo_id": ["1", "2", "3"],
+        "shard": ["data/flickr/a", "data/flickr/a", "data/mapillary/b"],
+        "projection": ["equirectangular", None, None],
+    }
+)
+
+
+def test_pano_totals_count_the_checked_photos_and_the_tagged_ones():
+    assert card.pano_totals(FLAGS) == {"pano_checked": "3", "pano_flagged": "1"}
+
+
+def test_pano_table_shows_each_platform_with_its_share():
+    table = card.pano_table(FLAGS)
+    assert "| flickr | 2 | 1 | 50.00% |" in table
+    assert "| mapillary | 1 | 0 | 0.00% |" in table
+
+
+def test_render_fills_the_panorama_placeholders_from_the_flags():
+    template = "{pano_checked} {pano_flagged}\n{pano_table}"
+    text = card.render(INDEX, template, date(2026, 1, 1), FLAGS)
+    assert text.startswith("3 1\n")
+
+
+def test_write_card_reads_the_flags_beside_the_index(tmp_path):
+    work = tmp_path / "work"
+    (work / "index").mkdir(parents=True)
+    (work / "pano").mkdir()
+    INDEX.write_parquet(work / "index" / "part-00000.parquet")
+    FLAGS.write_parquet(work / "pano" / "flags.parquet")
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "TEMPLATE.md").write_text("{pano_checked} {pano_flagged}", encoding="utf-8")
+    assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 1"

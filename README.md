@@ -18,6 +18,7 @@ embed      SigLIP2 embedding of each stored photo (CPU)          -> embeddings/<
 landscape_embeddings  copy the subset's embeddings, read only    -> embeddings/inat_landscape/part-NNNNN.parquet
 reshard    split any Parquet file above 50 MB, same rows         -> replaces the big files, one commit per group
 index      status of every photo of the source table             -> index/part-NNNNN.parquet
+pano       360-degree tag check of every stored image (resumable) -> flags/pano360.parquet, pano360/
 maps       the two maps of the landscape subset                  -> dataset/assets/*.png
 card       dataset card, statistics computed from the index       -> README.md of the dataset
 verify     every file under 50 MB, every photo stored once        -> report, exit status 1 on failure
@@ -46,6 +47,7 @@ PYTHONPATH=src uv run python -m recovery.embed --source mapillary        # one r
 PYTHONPATH=src uv run python -m recovery.landscape_embeddings
 PYTHONPATH=src uv run python -m recovery.reshard --source kartaview      # once per source, after its fetch
 PYTHONPATH=src uv run python -m recovery.index
+PYTHONPATH=src uv run python -m recovery.pano
 PYTHONPATH=src uv run python -m recovery.maps
 PYTHONPATH=src uv run python -m recovery.card
 PYTHONPATH=src uv run python -m recovery.verify
