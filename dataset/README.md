@@ -18,6 +18,8 @@ configs:
   data_files: "data/kartaview/*.parquet"
 - config_name: inat_landscape
   data_files: "data/inat_landscape/*.parquet"
+- config_name: pano360
+  data_files: "pano360/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
 - config_name: index
@@ -32,13 +34,13 @@ Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 
 ## Stats
 
-**1,076,492 of 9,428,689 photos stored** (11.4%). SigLIP2 embeddings computed for 141,953 of them.
+**1,552,208 of 9,428,689 photos stored** (16.5%). SigLIP2 embeddings computed for 350,090 of them.
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
-| flickr | 2,546,251 | 694,690 | 27.3% | 67 KB |
-| inat_landscape | 2,190,720 | 183,100 | 8.4% | 124 KB |
+| flickr | 2,546,251 | 924,805 | 36.3% | 67 KB |
+| inat_landscape | 2,190,720 | 428,701 | 19.6% | 126 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -47,34 +49,34 @@ Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
 | iwildcam | 657 | 0 | 0.0% | n/a |
 
-iNaturalist landscape subset (`inat_landscape`): 183,100 of 2,190,720 photos stored, and
-100,227 with an embedding. Its photos are also in `inaturalist` for 298 of them.
+iNaturalist landscape subset (`inat_landscape`): 428,701 of 2,190,720 photos stored, and
+294,608 with an embedding. Its photos are also in `inaturalist` for 298 of them.
 
 Status of every photo:
 
 | status | photos |
 |---|---:|
-| not_attempted | 3,855,240 |
 | no_public_link_mapillary_key | 3,573,883 |
-| ok | 1,076,492 |
+| not_attempted | 3,378,095 |
+| ok | 1,552,208 |
 | no_public_link_local_path | 850,218 |
 | no_public_link_kartaview_key | 48,619 |
-| http_404 | 17,631 |
+| http_404 | 18,466 |
 | http_403 | 5,107 |
-| http_410 | 1,499 |
+| http_410 | 2,093 |
 
 Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| All Rights Reserved | 582,432 |
-| CC-BY-NC | 154,056 |
-| CC BY-SA 4.0 | 115,125 |
-| CC BY-NC 4.0 | 88,024 |
-| CC BY-NC-SA 2.0 | 24,897 |
-| CC-BY | 24,874 |
-| CC BY-NC-ND 2.0 | 21,105 |
-| CC BY 2.0 | 18,673 |
+| All Rights Reserved | 775,509 |
+| CC-BY-NC | 357,855 |
+| CC BY-SA 4.0 | 115,844 |
+| CC BY-NC 4.0 | 88,693 |
+| CC-BY | 60,715 |
+| CC BY-NC-SA 2.0 | 33,300 |
+| CC BY-NC-ND 2.0 | 28,289 |
+| CC BY 2.0 | 24,736 |
 
 ## Configs
 
@@ -135,6 +137,17 @@ length, in `embeddings/inat_landscape/`. Scores and licenses as in that dataset.
 ![Photos per H3 cell of the landscape subset](assets/inat_landscape_counts.png)
 
 ![What the photos of each H3 cell show, as a colour (PCA of the embeddings)](assets/inat_landscape_pca.png)
+
+## 360° photos
+
+Check 1, the panorama tag: photos whose image carries XMP `GPano:ProjectionType`. 1 of
+848,081 stored photos carry it. Most platforms remove this metadata, so a low count does not mean few 360°
+photos. The config `pano360` holds the flagged photos, whole rows, with their `projection`.
+
+| platform | stored photos checked | panorama tag | share |
+|---|---:|---:|---:|
+| flickr | 775,515 | 1 | 0.00% |
+| inat_landscape | 72,566 | 0 | 0.00% |
 
 ## Licenses and limits
 
