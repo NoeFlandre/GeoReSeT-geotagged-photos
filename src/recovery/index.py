@@ -26,7 +26,14 @@ from recovery.manifest import RAW_COLUMNS, normalize_raw, read_scene_ids
 
 ATTEMPT_COLUMNS = ["platform", "photo_id", "status", "bytes"]
 INDEX_PREFIX = "index/part-"
-INDEX_ROWS_PER_PART = 150_000  # keeps every part under the Hub preview limit (see schema.MAX_FILE_BYTES)
+INDEX_ROWS_PER_PART = 150_000
+# Columns with few distinct values, held as categories while the index is built (see build_index).
+REPEATED = [
+    "origin",
+    "license",
+    "country",
+    "continent",
+]  # keeps every part under the Hub preview limit (see schema.MAX_FILE_BYTES)
 
 
 def status_expr() -> pl.Expr:
@@ -104,12 +111,14 @@ def build_index(
     from_raw = raw.with_columns(origin=pl.lit("raw"), url_expires=pl.lit(None, dtype=pl.String))
     extra = manifest.join(raw.select("platform", "photo_id"), on=["platform", "photo_id"], how="anti")
     photos = pl.concat([from_raw.select(columns), extra.select(columns)], how="vertical_relaxed")
+    photos = photos.with_columns(pl.col(REPEATED).cast(pl.Categorical))  # repeated text: far less memory
     photos = photos.join(ours, on=["platform", "photo_id"], how="left")
     photos = photos.join(
         manifest.select("platform", "photo_id", "cluster_id"), on=["platform", "photo_id"], how="left"
     )
     best = best_attempts(attempts).select("platform", "photo_id", "status", "bytes", "shard")
     photos = photos.join(best, on=["platform", "photo_id"], how="left")
+    photos = photos.with_columns(pl.col("shard").cast(pl.Categorical))
     photos = photos.join(embedded, on=["platform", "photo_id"], how="left")
     return photos.with_columns(
         status=status_expr(),
@@ -124,7 +133,8 @@ def write_parts(index: pl.DataFrame, folder: Path) -> list[Path]:
     parts = []
     for number, start in enumerate(range(0, index.height, INDEX_ROWS_PER_PART)):
         part = folder / f"part-{number:05d}.parquet"
-        index.slice(start, INDEX_ROWS_PER_PART).write_parquet(part, compression="zstd")
+        rows = index.slice(start, INDEX_ROWS_PER_PART)
+        rows.with_columns(pl.selectors.categorical().cast(pl.String)).write_parquet(part, compression="zstd")
         parts.append(part)
     return parts
 
