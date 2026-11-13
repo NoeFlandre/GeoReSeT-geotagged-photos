@@ -24,7 +24,7 @@ configs:
 
 Photos recovered from the public links of the geotagged photo table behind
 [GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused).
-Private, work in progress. Generated {generated} from {index_rows} index rows.
+Work in progress. Generated {generated} from {index_rows} index rows.
 
 ## Stats
 
