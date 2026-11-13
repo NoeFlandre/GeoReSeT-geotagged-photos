@@ -28,7 +28,7 @@ Private, work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 
 ## Stats
 
-**204,839 of 7,237,969 photos stored** (2.8%).
+**205,679 of 7,237,969 photos stored** (2.8%).
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
@@ -36,7 +36,7 @@ Private, work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 | flickr | 2,546,251 | 6,977 | 0.3% | 67 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
-| kartaview | 50,459 | 1,000 | 2.0% | 287 KB |
+| kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
 | snapshotusa | 8,271 | 0 | 0.0% | n/a |
 | wildobs | 4,542 | 0 | 0.0% | n/a |
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
@@ -49,8 +49,8 @@ Status of every photo:
 | no_public_link_mapillary_key | 3,573,883 |
 | not_attempted | 2,539,251 |
 | no_public_link_local_path | 850,218 |
-| ok | 204,839 |
-| no_public_link_kartaview_key | 49,459 |
+| ok | 205,679 |
+| no_public_link_kartaview_key | 48,619 |
 | http_404 | 15,197 |
 | http_403 | 5,107 |
 | http_410 | 15 |
@@ -59,7 +59,7 @@ Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| CC BY-SA 4.0 | 111,972 |
+| CC BY-SA 4.0 | 112,812 |
 | CC BY-NC 4.0 | 85,926 |
 | All Rights Reserved | 5,823 |
 | CC BY-NC-SA 2.0 | 252 |
