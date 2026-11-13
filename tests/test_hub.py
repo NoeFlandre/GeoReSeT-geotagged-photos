@@ -243,3 +243,34 @@ def test_read_each_returns_every_file_in_order_with_only_the_columns_asked(tmp_p
     assert [t["b"][0].as_py() for t in small] == [number * 10 for number in range(20)]
     whole = hub.read_each(api, paths[:2])
     assert [t.column_names for t in whole] == [["a", "b"], ["a", "b"]]
+
+
+def test_read_each_waits_and_retries_a_rate_limited_read(monkeypatch, tmp_path, hub_root):
+    class RateLimited(Exception):
+        response = type("Response", (), {"status_code": 429})()
+
+    local = tmp_path / "f.parquet"
+    pq.write_table(pa.table({"a": [1]}), local)
+    api = FakeHub(hub_root, {"data/x/shard-00000.parquet": local})
+    calls, waits = [], []
+    real = hub.read_columns
+
+    def flaky(fs, path, columns):
+        calls.append(path)
+        if len(calls) == 1:
+            raise RateLimited()
+        return real(fs, path, columns)
+
+    monkeypatch.setattr(hub, "read_columns", flaky)
+    monkeypatch.setattr(hub.time, "sleep", waits.append)
+    assert hub.read_each(api, ["data/x/shard-00000.parquet"], ["a"])[0]["a"][0].as_py() == 1
+    assert len(calls) == 2 and waits == [hub.READ_RETRY_S]
+
+
+def test_read_each_raises_other_read_errors_at_once(monkeypatch, tmp_path, hub_root):
+    def broken(fs, path, columns):
+        raise OSError("disk")
+
+    monkeypatch.setattr(hub, "read_columns", broken)
+    with pytest.raises(OSError):
+        hub.read_each(FakeHub(hub_root), ["data/x/shard-00000.parquet"], ["a"])

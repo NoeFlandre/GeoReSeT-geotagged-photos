@@ -23,6 +23,8 @@ COMMIT_BYTES = 1_000_000_000  # staged bytes that trigger a commit (local disk s
 COMMIT_ATTEMPTS = 24  # 24 x 10 minutes: the Hub's commit limit resets within the hour
 COMMIT_RETRY_S = 600
 READ_WORKERS = 4  # reads are network-bound, but the Hub rate-limits (429) many at once
+READ_ATTEMPTS = 12  # a read rate-limited by the Hub (429) waits and retries this many times
+READ_RETRY_S = 30
 READ_BATCH = 8  # whole files read at once: each shard is about 40 MB in memory
 
 
@@ -157,7 +159,20 @@ def read_each(fs: HubFs, paths: list[str], columns: list[str] | None = None) -> 
         return read_table(fs, path) if columns is None else read_columns(fs, path, columns)
 
     with ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
-        return list(pool.map(read, paths))
+        return list(pool.map(lambda path: _retry_reads(lambda: read(path)), paths))
+
+
+def _retry_reads(read_once: Callable[[], pa.Table]) -> pa.Table:
+    """Run a read again, after a wait, when the Hub rate-limits it (429). Other errors are raised at once."""
+    attempt = 1
+    while True:
+        try:
+            return read_once()
+        except Exception as error:
+            if not _rate_limited(error) or attempt >= READ_ATTEMPTS:
+                raise
+            attempt += 1
+            time.sleep(READ_RETRY_S)
 
 
 def read_table(fs: HubFs, path: str) -> pa.Table:
