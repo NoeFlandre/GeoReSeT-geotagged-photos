@@ -142,8 +142,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     token = hf_token()
     api = HfApi(token=token)
     done, paths = hub.stored_photos(api, HfFileSystem(token=token), args.source)
-    manifest = pl.read_parquet(work_root() / "manifest.parquet")
-    rows = manifest.filter(pl.col("platform") == args.source)
+    rows = (
+        pl.scan_parquet(work_root() / "manifest.parquet").filter(pl.col("platform") == args.source).collect()
+    )
     print(f"{args.source}: {len(done)} stored, {len(rows) - len(done)} to fetch at most", flush=True)
     publish = CommitBuffer(api, f"{args.source}: new shards")
     first = hub.next_shard_number(paths)
