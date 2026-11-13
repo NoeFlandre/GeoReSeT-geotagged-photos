@@ -34,13 +34,13 @@ Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 
 ## Stats
 
-**1,552,208 of 9,428,689 photos stored** (16.5%). SigLIP2 embeddings computed for 350,090 of them.
+**2,091,250 of 9,428,689 photos stored** (22.2%). SigLIP2 embeddings computed for 788,768 of them.
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
-| flickr | 2,546,251 | 924,805 | 36.3% | 67 KB |
-| inat_landscape | 2,190,720 | 428,701 | 19.6% | 126 KB |
+| flickr | 2,546,251 | 1,173,410 | 46.1% | 67 KB |
+| inat_landscape | 2,190,720 | 719,138 | 32.8% | 127 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -49,34 +49,34 @@ Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
 | iwildcam | 657 | 0 | 0.0% | n/a |
 
-iNaturalist landscape subset (`inat_landscape`): 428,701 of 2,190,720 photos stored, and
-294,608 with an embedding. Its photos are also in `inaturalist` for 298 of them.
+iNaturalist landscape subset (`inat_landscape`): 719,138 of 2,190,720 photos stored, and
+719,138 with an embedding. Its photos are also in `inaturalist` for 298 of them.
 
 Status of every photo:
 
 | status | photos |
 |---|---:|
 | no_public_link_mapillary_key | 3,573,883 |
-| not_attempted | 3,378,095 |
-| ok | 1,552,208 |
+| not_attempted | 2,837,792 |
+| ok | 2,091,250 |
 | no_public_link_local_path | 850,218 |
 | no_public_link_kartaview_key | 48,619 |
-| http_404 | 18,466 |
+| http_404 | 19,209 |
 | http_403 | 5,107 |
-| http_410 | 2,093 |
+| http_410 | 2,611 |
 
 Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| All Rights Reserved | 775,509 |
-| CC-BY-NC | 357,855 |
-| CC BY-SA 4.0 | 115,844 |
-| CC BY-NC 4.0 | 88,693 |
-| CC-BY | 60,715 |
-| CC BY-NC-SA 2.0 | 33,300 |
-| CC BY-NC-ND 2.0 | 28,289 |
-| CC BY 2.0 | 24,736 |
+| All Rights Reserved | 983,920 |
+| CC-BY-NC | 597,897 |
+| CC BY-SA 4.0 | 116,667 |
+| CC-BY | 103,837 |
+| CC BY-NC 4.0 | 89,472 |
+| CC BY-NC-SA 2.0 | 42,385 |
+| CC BY-NC-ND 2.0 | 35,889 |
+| CC BY 2.0 | 31,231 |
 
 ## Configs
 
@@ -134,20 +134,27 @@ The photos with `score_contrast` at least 0.04 in
 from that dataset: the same model, stored there as float16 and not scaled, kept here as float32 scaled to unit
 length, in `embeddings/inat_landscape/`. Scores and licenses as in that dataset.
 
-![Photos per H3 cell of the landscape subset](assets/inat_landscape_counts.png)
+**Both maps below use only the iNaturalist landscape photos with `score_contrast` at least 0.04 (the subset above).
+No other photo of this dataset is used.** Source: [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering),
+config `contrast_ge_0_04`, read only.
 
-![What the photos of each H3 cell show, as a colour (PCA of the embeddings)](assets/inat_landscape_pca.png)
+![Photos per H3 cell, iNaturalist landscape photos with score_contrast at least 0.04](assets/inat_landscape_counts.png)
+
+![What the photos of each H3 cell show, as a colour (PCA of the embeddings of the same photos)](assets/inat_landscape_pca.png)
 
 ## 360° photos
 
 Check 1, the panorama tag: photos whose image carries XMP `GPano:ProjectionType`. 1 of
-848,081 stored photos carry it. Most platforms remove this metadata, so a low count does not mean few 360°
+1,231,471 stored photos carry it. Most platforms remove this metadata, so a low count does not mean few 360°
 photos. The config `pano360` holds the flagged photos, whole rows, with their `projection`.
 
 | platform | stored photos checked | panorama tag | share |
 |---|---:|---:|---:|
 | flickr | 775,515 | 1 | 0.00% |
-| inat_landscape | 72,566 | 0 | 0.00% |
+| inat_landscape | 257,254 | 0 | 0.00% |
+| mapillary | 110,950 | 0 | 0.00% |
+| inaturalist | 85,912 | 0 | 0.00% |
+| kartaview | 1,840 | 0 | 0.00% |
 
 ## Licenses and limits
 
