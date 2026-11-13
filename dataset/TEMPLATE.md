@@ -105,9 +105,13 @@ The photos with `score_contrast` at least 0.04 in
 from that dataset: the same model, stored there as float16 and not scaled, kept here as float32 scaled to unit
 length, in `embeddings/inat_landscape/`. Scores and licenses as in that dataset.
 
-![Photos per H3 cell of the landscape subset](assets/inat_landscape_counts.png)
+**Both maps below use only the iNaturalist landscape photos with `score_contrast` at least 0.04 (the subset above).
+No other photo of this dataset is used.** Source: [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering),
+config `contrast_ge_0_04`, read only.
 
-![What the photos of each H3 cell show, as a colour (PCA of the embeddings)](assets/inat_landscape_pca.png)
+![Photos per H3 cell, iNaturalist landscape photos with score_contrast at least 0.04](assets/inat_landscape_counts.png)
+
+![What the photos of each H3 cell show, as a colour (PCA of the embeddings of the same photos)](assets/inat_landscape_pca.png)
 
 ## 360° photos
 
