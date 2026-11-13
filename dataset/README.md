@@ -24,18 +24,18 @@ configs:
 
 Photos recovered from the public links of the geotagged photo table behind
 [GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused).
-Private, work in progress. Generated 2026-11-12 from 7,237,969 index rows.
+Private, work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 
 ## Stats
 
-**135,101 of 7,237,969 photos stored** (1.9%).
+**204,839 of 7,237,969 photos stored** (2.8%).
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
 | flickr | 2,546,251 | 6,977 | 0.3% | 67 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
-| inaturalist | 106,206 | 16,174 | 15.2% | 139 KB |
+| inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,000 | 2.0% | 287 KB |
 | snapshotusa | 8,271 | 0 | 0.0% | n/a |
 | wildobs | 4,542 | 0 | 0.0% | n/a |
@@ -47,12 +47,12 @@ Status of every photo:
 | status | photos |
 |---|---:|
 | no_public_link_mapillary_key | 3,573,883 |
-| not_attempted | 2,625,457 |
+| not_attempted | 2,539,251 |
 | no_public_link_local_path | 850,218 |
-| ok | 135,101 |
+| ok | 204,839 |
 | no_public_link_kartaview_key | 49,459 |
-| http_404 | 2,848 |
-| http_403 | 988 |
+| http_404 | 15,197 |
+| http_403 | 5,107 |
 | http_410 | 15 |
 
 Most common licenses among stored photos:
@@ -60,7 +60,7 @@ Most common licenses among stored photos:
 | license | stored photos |
 |---|---:|
 | CC BY-SA 4.0 | 111,972 |
-| CC BY-NC 4.0 | 16,188 |
+| CC BY-NC 4.0 | 85,926 |
 | All Rights Reserved | 5,823 |
 | CC BY-NC-SA 2.0 | 252 |
 | CC BY-NC-ND 2.0 | 248 |
