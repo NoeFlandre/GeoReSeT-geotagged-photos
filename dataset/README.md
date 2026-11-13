@@ -34,13 +34,13 @@ Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 
 ## Stats
 
-**2,091,250 of 9,428,689 photos stored** (22.2%). SigLIP2 embeddings computed for 788,768 of them.
+**3,596,670 of 9,428,689 photos stored** (38.1%). SigLIP2 embeddings computed for 1,589,403 of them.
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
-| flickr | 2,546,251 | 1,173,410 | 46.1% | 67 KB |
-| inat_landscape | 2,190,720 | 719,138 | 32.8% | 127 KB |
+| flickr | 2,546,251 | 1,919,515 | 75.4% | 67 KB |
+| inat_landscape | 2,190,720 | 1,478,453 | 67.5% | 129 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -49,34 +49,34 @@ Work in progress. Generated 2026-11-13 from 9,428,689 index rows.
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
 | iwildcam | 657 | 0 | 0.0% | n/a |
 
-iNaturalist landscape subset (`inat_landscape`): 719,138 of 2,190,720 photos stored, and
-719,138 with an embedding. Its photos are also in `inaturalist` for 298 of them.
+iNaturalist landscape subset (`inat_landscape`): 1,478,453 of 2,190,720 photos stored, and
+1,478,453 with an embedding. Its photos are also in `inaturalist` for 298 of them.
 
 Status of every photo:
 
 | status | photos |
 |---|---:|
+| ok | 3,596,670 |
 | no_public_link_mapillary_key | 3,573,883 |
-| not_attempted | 2,837,792 |
-| ok | 2,091,250 |
+| not_attempted | 1,327,705 |
 | no_public_link_local_path | 850,218 |
 | no_public_link_kartaview_key | 48,619 |
-| http_404 | 19,209 |
+| http_404 | 22,035 |
 | http_403 | 5,107 |
-| http_410 | 2,611 |
+| http_410 | 4,452 |
 
 Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| All Rights Reserved | 983,920 |
-| CC-BY-NC | 597,897 |
-| CC BY-SA 4.0 | 116,667 |
-| CC-BY | 103,837 |
-| CC BY-NC 4.0 | 89,472 |
-| CC BY-NC-SA 2.0 | 42,385 |
-| CC BY-NC-ND 2.0 | 35,889 |
-| CC BY 2.0 | 31,231 |
+| All Rights Reserved | 1,609,281 |
+| CC-BY-NC | 1,221,050 |
+| CC-BY | 220,122 |
+| CC BY-SA 4.0 | 119,450 |
+| CC BY-NC 4.0 | 91,800 |
+| CC BY-NC-SA 2.0 | 69,771 |
+| CC BY-NC-ND 2.0 | 58,245 |
+| CC BY 2.0 | 51,309 |
 
 ## Configs
 
