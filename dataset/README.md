@@ -16,6 +16,8 @@ configs:
   data_files: "data/flickr/*.parquet"
 - config_name: kartaview
   data_files: "data/kartaview/*.parquet"
+- config_name: embeddings
+  data_files: "embeddings/*/*.parquet"
 - config_name: index
   data_files: "index/*.parquet"
 ---
@@ -24,16 +26,16 @@ configs:
 
 Photos recovered from the public links of the geotagged photo table behind
 [GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused).
-Private, work in progress. Generated 2026-11-13 from 7,237,969 index rows.
+Work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 
 ## Stats
 
-**460,060 of 7,237,969 photos stored** (6.4%).
+**669,523 of 7,237,969 photos stored** (9.3%). SigLIP2 embeddings computed for 13,877 of them.
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
-| flickr | 2,546,251 | 261,358 | 10.3% | 67 KB |
+| flickr | 2,546,251 | 470,821 | 18.5% | 67 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -47,33 +49,34 @@ Status of every photo:
 | status | photos |
 |---|---:|
 | no_public_link_mapillary_key | 3,573,883 |
-| not_attempted | 2,283,426 |
+| not_attempted | 2,072,815 |
 | no_public_link_local_path | 850,218 |
-| ok | 460,060 |
+| ok | 669,523 |
 | no_public_link_kartaview_key | 48,619 |
-| http_404 | 16,086 |
+| http_404 | 16,810 |
 | http_403 | 5,107 |
-| http_410 | 570 |
+| http_410 | 994 |
 
 Most common licenses among stored photos:
 
 | license | stored photos |
 |---|---:|
-| All Rights Reserved | 218,622 |
-| CC BY-SA 4.0 | 113,638 |
-| CC BY-NC 4.0 | 86,720 |
-| CC BY-NC-SA 2.0 | 9,250 |
-| CC BY-NC-ND 2.0 | 7,917 |
-| CC BY 2.0 | 7,193 |
-| CC BY-SA 2.0 | 5,494 |
-| CC BY-NC 2.0 | 5,195 |
+| All Rights Reserved | 394,480 |
+| CC BY-SA 4.0 | 114,273 |
+| CC BY-NC 4.0 | 87,310 |
+| CC BY-NC-SA 2.0 | 16,833 |
+| CC BY-NC-ND 2.0 | 14,208 |
+| CC BY 2.0 | 12,846 |
+| CC BY-SA 2.0 | 9,962 |
+| CC BY-NC 2.0 | 9,089 |
 
 ## Configs
 
 | config | content |
 |---|---|
 | `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
-| `index` | every photo of the source table, one row each, no image bytes |
+| `embeddings` | SigLIP2 image embedding (768 values, unit length) of each stored photo, with its platform and photo_id |
+| `index` | every photo of the source table, one row each, no image bytes; `embedded` tells whether it has an embedding |
 
 ## Use
 
@@ -86,6 +89,18 @@ ds[0]["lat"]  # coordinates as in the source table
 ```
 
 Filter the index to find what is missing and why: `status` tells the reason.
+
+## Embeddings
+
+Model `google/siglip2-base-patch16-224`, run on CPU in bfloat16, normalised to unit length. Join an embedding to its
+photo with `platform` and `photo_id`. Similar photos have high cosine similarity (a dot product here).
+
+```python
+from datasets import load_dataset
+
+emb = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "embeddings", split="train")
+emb[0]["embedding"]  # 768 floats
+```
 
 ## Schema
 
