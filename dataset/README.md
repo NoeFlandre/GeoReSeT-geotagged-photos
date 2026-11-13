@@ -16,6 +16,8 @@ configs:
   data_files: "data/flickr/*.parquet"
 - config_name: kartaview
   data_files: "data/kartaview/*.parquet"
+- config_name: inat_landscape
+  data_files: "data/inat_landscape/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
 - config_name: index
@@ -43,6 +45,9 @@ Work in progress. Generated 2026-11-13 from 7,237,969 index rows.
 | wildobs | 4,542 | 0 | 0.0% | n/a |
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
 | iwildcam | 657 | 0 | 0.0% | n/a |
+
+iNaturalist landscape subset (`inat_landscape`): 0 of 0 photos stored, and
+0 with an embedding. Its photos are also in `inaturalist` for 0 of them.
 
 Status of every photo:
 
@@ -75,6 +80,7 @@ Most common licenses among stored photos:
 | config | content |
 |---|---|
 | `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
+| `inat_landscape` | the iNaturalist landscape subset, see below. Same layout as the platforms above |
 | `embeddings` | SigLIP2 image embedding (768 values, unit length) of each stored photo, with its platform and photo_id |
 | `index` | every photo of the source table, one row each, no image bytes; `embedded` tells whether it has an embedding |
 
@@ -107,7 +113,7 @@ emb[0]["embedding"]  # 768 floats
 | column | meaning |
 |---|---|
 | `image` | photo bytes and file name. Null when the download failed |
-| `origin` | `raw` (source table) or `cluster_sample` (cluster viewer data) |
+| `origin` | `raw` (source table), `cluster_sample` (cluster viewer data) or `inat_landscape` (landscape subset). Empty in the shards written before 2026-11-13: the index has the origin of every photo |
 | `platform`, `photo_id` | id of the photo on its platform |
 | `status` | `ok`, or the failure (`http_404`, ...). In the index: the reason no image is stored |
 | `url`, `fetch_url` | link in the source, and the link downloaded (iNaturalist: medium size) |
@@ -116,6 +122,18 @@ emb[0]["embedding"]  # 768 floats
 | `scene_id`, `cluster_id` | scene of the GeoReSeT corpus, cluster of the source, when known |
 | `url_expires` | signed links only: expiry as hex Unix time |
 | `shard` | index only: file that holds the stored image |
+
+## iNaturalist landscape subset
+
+The photos with `score_contrast` at least 0.04 in
+[NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering)
+(config `contrast_ge_0_04`), read only. One row per photo, at its 500 px image. Its SigLIP2 embeddings are copied
+from that dataset: the same model, stored there as float16 and not scaled, kept here as float32 scaled to unit
+length, in `embeddings/inat_landscape/`. Scores and licenses as in that dataset.
+
+![Photos per H3 cell of the landscape subset](assets/inat_landscape_counts.png)
+
+![What the photos of each H3 cell show, as a colour (PCA of the embeddings)](assets/inat_landscape_pca.png)
 
 ## Licenses and limits
 
