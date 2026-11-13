@@ -13,6 +13,7 @@ from huggingface_hub import HfApi
 
 from recovery import hub
 from recovery.config import hf_token, work_root
+from recovery.schema import LANDSCAPE
 
 CARD_DIR = Path("dataset")
 TOP_LICENSES = 8
@@ -71,6 +72,19 @@ def license_table(index: pl.DataFrame) -> str:
     return _markdown(["license", "stored photos"], rows)
 
 
+def landscape_stats(index: pl.DataFrame) -> dict[str, str]:
+    """The landscape subset: photos, stored, embedded, and how many are also in the iNaturalist source."""
+    landscape = index.filter(pl.col("platform") == LANDSCAPE)
+    inat = index.filter(pl.col("platform") == "inaturalist").select("photo_id")
+    stored = landscape["status"] == "ok"
+    return {
+        "landscape_photos": f"{landscape.height:,}",
+        "landscape_stored": f"{int(stored.sum()):,}",
+        "landscape_embedded": f"{int((stored & landscape['embedded']).sum()):,}",
+        "landscape_shared": f"{landscape.join(inat, on='photo_id', how='semi').height:,}",
+    }
+
+
 def render(index: pl.DataFrame, template: str, generated: date) -> str:
     """The card: template text with every statistic filled from the index."""
     counts = totals(index)
@@ -86,13 +100,14 @@ def render(index: pl.DataFrame, template: str, generated: date) -> str:
         platform_table=platform_table(index),
         status_table=status_table(index),
         license_table=license_table(index),
+        **landscape_stats(index),
     )
 
 
 def write_card(index_folder: Path, card_dir: Path) -> Path:
     """Write dataset/README.md from the index parts found in `index_folder`."""
     parts = sorted(index_folder.glob("part-*.parquet"))
-    index = pl.read_parquet(parts, columns=["platform", "status", "bytes", "license", "embedded"])
+    index = pl.read_parquet(parts, columns=["platform", "photo_id", "status", "bytes", "license", "embedded"])
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
     target.write_text(render(index, template, date.today()), encoding="utf-8")

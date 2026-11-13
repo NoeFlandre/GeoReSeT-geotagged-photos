@@ -12,9 +12,13 @@ Parquet on the Hugging Face Hub.
 
 ```
 manifest   every photo with a public https link                 -> manifest.parquet (local)
+landscape  the iNaturalist landscape subset, read only, as manifest rows (source inat_landscape)
 fetch      download per source, shards of about 40 MB of images -> data/<source>/shard-NNNNN.parquet
+embed      SigLIP2 embedding of each stored photo (CPU)          -> embeddings/<source>/shard-NNNNN.parquet
+landscape_embeddings  copy the subset's embeddings, read only    -> embeddings/inat_landscape/part-NNNNN.parquet
 reshard    split any Parquet file above 50 MB, same rows         -> replaces the big files, one commit per group
 index      status of every photo of the source table             -> index/part-NNNNN.parquet
+maps       the two maps of the landscape subset                  -> dataset/assets/*.png
 card       dataset card, statistics computed from the index       -> README.md of the dataset
 verify     every file under 50 MB, every photo stored once        -> report, exit status 1 on failure
 ```
@@ -32,12 +36,17 @@ deletions together, atomically.
 uv sync
 export AUDIT_ROOT=/path/to/inputs RECOVERY_ROOT=/path/to/work HF_TOKEN=...
 PYTHONPATH=src uv run python -m recovery.manifest
+PYTHONPATH=src uv run python -m recovery.landscape                      # the iNaturalist landscape subset
 PYTHONPATH=src uv run python -m recovery.fetch --source mapillary --workers 16
 PYTHONPATH=src uv run python -m recovery.fetch --source inaturalist --workers 8
 PYTHONPATH=src uv run python -m recovery.fetch --source flickr --workers 4
 PYTHONPATH=src uv run python -m recovery.fetch --source kartaview --workers 4
+PYTHONPATH=src uv run python -m recovery.fetch --source inat_landscape --workers 16
+PYTHONPATH=src uv run python -m recovery.embed --source mapillary        # one run per computed source
+PYTHONPATH=src uv run python -m recovery.landscape_embeddings
 PYTHONPATH=src uv run python -m recovery.reshard --source kartaview      # once per source, after its fetch
 PYTHONPATH=src uv run python -m recovery.index
+PYTHONPATH=src uv run python -m recovery.maps
 PYTHONPATH=src uv run python -m recovery.card
 PYTHONPATH=src uv run python -m recovery.verify
 ```
@@ -55,6 +64,10 @@ only touched while it is above the limit.
 | `src/recovery/manifest.py` | the photos with a public link |
 | `src/recovery/download.py` | one download with curl, retries and back-off |
 | `src/recovery/fetch.py` | shards of images: download, write Parquet, stage for commit |
+| `src/recovery/embed.py` | SigLIP2 embeddings of the stored photos, computed on CPU |
+| `src/recovery/landscape.py` | the iNaturalist landscape subset as manifest rows |
+| `src/recovery/landscape_embeddings.py` | copy of the subset's embeddings from the source dataset |
+| `src/recovery/maps.py` | the two maps of the subset: photos per cell, PCA colours |
 | `src/recovery/reshard.py` | split the Parquet files above the limit, atomically |
 | `src/recovery/index.py` | status of every photo of the source table, in parts |
 | `src/recovery/card.py` | the dataset card, statistics computed from the index |

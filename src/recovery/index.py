@@ -103,7 +103,6 @@ def build_index(
     ]
     from_raw = raw.with_columns(origin=pl.lit("raw"), url_expires=pl.lit(None, dtype=pl.String))
     extra = manifest.join(raw.select("platform", "photo_id"), on=["platform", "photo_id"], how="anti")
-    extra = extra.with_columns(origin=pl.lit("cluster_sample"))
     photos = pl.concat([from_raw.select(columns), extra.select(columns)], how="vertical_relaxed")
     photos = photos.join(ours, on=["platform", "photo_id"], how="left")
     photos = photos.join(

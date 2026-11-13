@@ -27,6 +27,7 @@ from recovery.hub import CommitBuffer
 from recovery.schema import COLUMNS, SCHEMA, SHARD_IMAGE_BYTES, SOURCES, shard_name
 
 CHUNK_ROWS = 500
+MANIFEST_SLICE_ROWS = 250_000  # manifest rows held as Python dicts at a time (a source can have 2.5M rows)
 Downloader = Callable[[dict[str, Any], Path], dict[str, Any]]
 _ATTRIBUTES = [name for name in COLUMNS if name not in ("image", "bytes")]
 
@@ -142,17 +143,21 @@ def main(argv: Sequence[str] | None = None) -> None:
     api = HfApi(token=token)
     done, paths = hub.stored_photos(api, HfFileSystem(token=token), args.source)
     manifest = pl.read_parquet(work_root() / "manifest.parquet")
-    rows = pending(manifest.filter(pl.col("platform") == args.source).to_dicts(), done)
-    print(f"{args.source}: {len(done)} stored, {len(rows)} to fetch", flush=True)
-    run_source(
-        args.source,
-        rows,
-        first_shard=hub.next_shard_number(paths),
-        workers=args.workers,
-        work=work_root(),
-        download=download_one,
-        publish=CommitBuffer(api, f"{args.source}: new shards"),
-    )
+    rows = manifest.filter(pl.col("platform") == args.source)
+    print(f"{args.source}: {len(done)} stored, {len(rows) - len(done)} to fetch at most", flush=True)
+    publish = CommitBuffer(api, f"{args.source}: new shards")
+    first = hub.next_shard_number(paths)
+    for start in range(0, rows.height, MANIFEST_SLICE_ROWS):
+        todo = pending(rows.slice(start, MANIFEST_SLICE_ROWS).to_dicts(), done)
+        first += run_source(
+            args.source,
+            todo,
+            first_shard=first,
+            workers=args.workers,
+            work=work_root(),
+            download=download_one,
+            publish=publish,
+        )
 
 
 if __name__ == "__main__":

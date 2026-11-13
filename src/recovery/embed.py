@@ -26,7 +26,7 @@ from PIL import Image
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
-from recovery.schema import SOURCES
+from recovery.schema import LANDSCAPE, SOURCES
 
 MODEL = "google/siglip2-base-patch16-224"
 DIM = 768
@@ -140,7 +140,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--source", required=True, choices=SOURCES)
+    parser.add_argument("--source", required=True, choices=[s for s in SOURCES if s != LANDSCAPE])
     return parser
 
 

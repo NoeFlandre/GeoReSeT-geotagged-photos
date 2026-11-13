@@ -1,0 +1,244 @@
+"""Maps of the landscape subset, drawn as the maps of the inat card are drawn.
+
+Two maps, both of the subset only, written to dataset/assets/:
+  inat_landscape_counts.png  photos per H3 cell (resolution 5), each resolution-4 cell the mean of its
+                             children
+  inat_landscape_pca.png     the mean SigLIP2 embedding of each cell's first 50 photos (cell_rank < 50),
+                             projected on the 3 first principal components of all cells, as red, green,
+                             blue
+
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.maps   (then uploads the two PNG files)
+Needs the subset (recovery.landscape) and the landscape embeddings (recovery.landscape_embeddings).
+"""
+
+from __future__ import annotations
+
+import json
+import textwrap
+from pathlib import Path
+from typing import Any
+
+import h3.api.basic_int as h3_int
+import numpy as np
+import polars as pl
+from huggingface_hub import HfApi, HfFileSystem
+from matplotlib.cm import ScalarMappable
+from matplotlib.collections import PolyCollection
+from matplotlib.colors import LinearSegmentedColormap, LogNorm
+from matplotlib.figure import Figure
+
+from recovery import hub
+from recovery.config import hf_token, work_root
+from recovery.embed import DIM
+from recovery.landscape import SUBSET_COLUMNS, SUBSET_FILE, unique_photos
+from recovery.landscape_embeddings import OUT_PREFIX, float_rows
+from recovery.schema import LANDSCAPE
+
+CELL_RESOLUTION = 5  # where photos are counted: cells of about 250 km²
+DISPLAY_RESOLUTION = 4  # what the maps draw: cells of about 1,800 km², each the mean of its children
+MAP_RANK = 50  # the photos of each cell that the PCA map averages: cell_rank < MAP_RANK
+LATITUDES = (-60, 85)  # the maps' latitude range
+LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"  # Natural Earth 1:110m land, public domain
+ASSETS = Path("dataset") / "assets"
+COUNTS_PNG = "inat_landscape_counts.png"
+PCA_PNG = "inat_landscape_pca.png"
+# Colours of the inat card: the blue ramp, sea, land with no value.
+RAMP = ["#b7d3f6", "#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d2b5e"]
+SURFACE = "#fcfcfb"
+EMPTY = "#e3e2de"
+TEXT_SECONDARY = "#52514e"
+DPI = 200
+# Equal Earth (Šavrič, Patterson and Jenny, 2018).
+_A1, _A2, _A3, _A4 = 1.340264, -0.081106, 0.000893, 0.003796
+_M = np.sqrt(3) / 2
+
+
+def equal_earth(lon: np.ndarray, lat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Equal Earth coordinates of each (lon, lat) in degrees, on a unit sphere."""
+    theta = np.arcsin(_M * np.sin(np.radians(lat)))
+    t2 = theta**2
+    t6 = t2**3
+    x = np.radians(lon) * np.cos(theta) / (_M * (_A1 + 3 * _A2 * t2 + t6 * (7 * _A3 + 9 * _A4 * t2)))
+    return x, theta * (_A1 + _A2 * t2 + t6 * (_A3 + _A4 * t2))
+
+
+def cell_rings(cells: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
+    """Each cell's projected outline, and the index of the cell each ring draws.
+
+    A cell across ±180° gets a second ring on the other side of the map; the axes crop what lies outside.
+    """
+    rings, owners = [], []
+    for i, cell in enumerate(cells):
+        lat, lon = np.array(h3_int.cell_to_boundary(int(cell))).T
+        if lon.max() - lon.min() > 180:
+            lon = np.where(lon < 0, lon + 360, lon)
+            rings.append(np.column_stack(equal_earth(lon - 360, lat)))
+            owners.append(i)
+        rings.append(np.column_stack(equal_earth(lon, lat)))
+        owners.append(i)
+    return rings, np.array(owners, dtype=np.int64)
+
+
+def display_means(cells: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(parent cells, mean of the values of their children). `values` has one row per child cell."""
+    matrix = values.reshape(len(cells), -1).astype(np.float64)
+    parents = np.array([h3_int.cell_to_parent(int(c), DISPLAY_RESOLUTION) for c in cells], dtype=np.uint64)
+    keys, inverse = np.unique(parents, return_inverse=True)
+    sums = np.zeros((len(keys), matrix.shape[1]))
+    np.add.at(sums, inverse, matrix)
+    return keys, sums / np.bincount(inverse)[:, None]
+
+
+def principal_axes(matrix: np.ndarray, components: int = 3) -> tuple[np.ndarray, np.ndarray]:
+    """(mean, axes): the mean row and the first principal axes (as columns) of the rows of `matrix`."""
+    mean = matrix.mean(axis=0)
+    centred = matrix - mean
+    values, vectors = np.linalg.eigh(centred.T @ centred / max(len(matrix) - 1, 1))
+    return mean, vectors[:, np.argsort(values)[::-1][:components]]
+
+
+def rgb_from_scores(scores: np.ndarray) -> np.ndarray:
+    """Each score column scaled to [0, 1] between its 1st and 99th percentile (clipped at both ends)."""
+    low, high = np.percentile(scores, [1, 99], axis=0)
+    return np.clip((scores - low) / np.where(high > low, high - low, 1.0), 0.0, 1.0)
+
+
+def _figure() -> tuple[Figure, Any]:
+    fig = Figure(figsize=(12, 6.4), dpi=DPI, facecolor=SURFACE)
+    ax = fig.add_subplot()
+    ax.set_facecolor(SURFACE)
+    return fig, ax
+
+
+def _polygons(geojson: dict[str, Any]) -> list[np.ndarray]:
+    """The outer ring of every land polygon, projected."""
+    polygons = []
+    for feature in geojson["features"]:
+        geometry = feature["geometry"]
+        groups = geometry["coordinates"] if geometry["type"] == "MultiPolygon" else [geometry["coordinates"]]
+        for group in groups:
+            lon, lat = np.array(group[0]).T
+            polygons.append(np.column_stack(equal_earth(lon, lat)))
+    return polygons
+
+
+def _land(ax) -> None:
+    ax.add_collection(
+        PolyCollection(_polygons(json.loads(LAND.read_text())), facecolors=EMPTY, edgecolors="none")
+    )
+
+
+def _extent(ax) -> None:
+    """Equal Earth over the maps' latitudes, no axes."""
+    x = equal_earth(np.array([-180.0, 180.0]), np.zeros(2))[0]
+    _, y = equal_earth(np.zeros(2), np.array(LATITUDES, dtype=float))
+    ax.set_xlim(x.min(), x.max())
+    ax.set_ylim(*y)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def _draw(ax, cells: np.ndarray, colours: np.ndarray) -> None:
+    rings, owners = cell_rings(cells)
+    ax.add_collection(PolyCollection(rings, facecolors=colours[owners], edgecolors="none"))
+
+
+def _caption(fig, text: str) -> None:
+    fig.text(0.5, 0.04, textwrap.fill(text, 150), ha="center", va="top", color=TEXT_SECONDARY, fontsize=9)
+
+
+def _save(fig: Figure, path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, bbox_inches="tight", facecolor=SURFACE)
+    return path
+
+
+def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path) -> Path:
+    """Photos per H3 cell, each display cell the mean of its children, on a log scale."""
+    keys, means = display_means(cells, counts)
+    values = means[:, 0]
+    low = max(float(values.min()), 1e-9)
+    norm = LogNorm(vmin=low, vmax=max(float(values.max()), 2 * low))
+    cmap = LinearSegmentedColormap.from_list("ramp", RAMP)
+    fig, ax = _figure()
+    _land(ax)
+    _draw(ax, keys, cmap(norm(np.maximum(values, low))))
+    _extent(ax)
+    colourbar = fig.colorbar(ScalarMappable(norm, cmap), ax=ax, orientation="horizontal", fraction=0.04)
+    colourbar.set_label("photos per cell, log scale")
+    _caption(
+        fig,
+        "Photos of the landscape subset (score_contrast >= 0.04, at most 1,000 per H3 cell) per H3 cell "
+        f"(resolution {CELL_RESOLUTION}), each resolution-{DISPLAY_RESOLUTION} cell the mean of its "
+        "children. "
+        "Light grey: land with no value; white: sea.",
+    )
+    return _save(fig, path)
+
+
+def pca_map(cells: np.ndarray, means: np.ndarray, path: Path) -> Path:
+    """Each cell's mean embedding projected on the 3 first principal components of all cells, as RGB."""
+    mean, axes = principal_axes(means)
+    keys, scores = display_means(cells, (means - mean) @ axes)
+    rgb = rgb_from_scores(scores)
+    fig, ax = _figure()
+    _land(ax)
+    _draw(ax, keys, np.column_stack([rgb, np.ones(len(rgb))]))
+    _extent(ax)
+    _caption(
+        fig,
+        "Mean SigLIP2 embedding of the first 50 photos of each H3 cell (resolution 5) of the landscape "
+        "subset, projected on the 3 first principal components of all cells, as red, green and blue, each "
+        "resolution-4 cell the mean of its children. Places with similar colours have similar photos; a "
+        "colour has no fixed meaning.",
+    )
+    return _save(fig, path)
+
+
+def _add_part(sums: np.ndarray, counts: np.ndarray, table: Any, slot: dict[str, int]) -> None:
+    """Add the embeddings of one part to the sum of their cell, for the photos listed in `slot`."""
+    ids = table["photo_id"].to_pylist()
+    rows = [i for i, photo in enumerate(ids) if photo in slot]
+    if rows:
+        slots = np.array([slot[ids[i]] for i in rows])
+        np.add.at(sums, slots, float_rows(table["embedding"], rows))
+        np.add.at(counts, slots, 1)
+
+
+def cell_means(api: Any, fs: Any, ranked: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """(cells, mean embedding of their photos) read from the landscape embeddings in the Hub.
+
+    `ranked` has one row per photo: photo_id (string) and h3_cell. Reads one part at a time.
+    """
+    cell_of = ranked["h3_cell"].cast(pl.UInt64).to_numpy()
+    cells = np.unique(cell_of)
+    slot = dict(zip(ranked["photo_id"].to_list(), np.searchsorted(cells, cell_of).tolist(), strict=True))
+    sums = np.zeros((len(cells), DIM), dtype=np.float64)
+    counts = np.zeros(len(cells))
+    for path in hub.list_files(api, OUT_PREFIX):
+        _add_part(sums, counts, hub.read_columns(fs, path, ["photo_id", "embedding"]), slot)
+    return cells, sums / np.maximum(counts, 1)[:, None]
+
+
+def main() -> None:  # pragma: no cover - reads the Hub and draws the maps; the functions above are tested
+    token = hf_token()
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    subset = pl.read_parquet(work_root() / "landscape" / SUBSET_FILE, columns=SUBSET_COLUMNS)
+    photos = unique_photos(subset).with_columns(photo_id=pl.col("photo_id").cast(pl.String))
+    per_cell = photos.group_by(pl.col("h3_cell").cast(pl.UInt64)).len().sort("h3_cell")
+    counts = counts_map(
+        per_cell["h3_cell"].to_numpy(), per_cell["len"].to_numpy().astype(float), ASSETS / COUNTS_PNG
+    )
+    ranked = photos.filter(pl.col("cell_rank") < MAP_RANK)
+    cells, means = cell_means(api, fs, ranked)
+    pca = pca_map(cells, means, ASSETS / PCA_PNG)
+    hub.commit(
+        api,
+        [(counts, f"assets/{COUNTS_PNG}"), (pca, f"assets/{PCA_PNG}")],
+        [],
+        f"Add the {LANDSCAPE} maps",
+    )
+
+
+if __name__ == "__main__":
+    main()

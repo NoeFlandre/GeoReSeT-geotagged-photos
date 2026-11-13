@@ -6,7 +6,9 @@ import json
 
 import pyarrow as pa
 
-SOURCES: tuple[str, ...] = ("mapillary", "inaturalist", "kartaview", "flickr")
+# iNaturalist photos scored as landscapes: copied from NoeFlandre/inat-landscape-filtering (read only)
+LANDSCAPE = "inat_landscape"
+SOURCES: tuple[str, ...] = ("mapillary", "inaturalist", "kartaview", "flickr", LANDSCAPE)
 # Every Parquet file on the Hub stays under MAX_FILE_BYTES so the Hub can preview it. A shard closes once its
 # images reach SHARD_IMAGE_BYTES. 50 MB is conservative: the Hub refused to preview a 384 MB file.
 SHARD_IMAGE_BYTES = 40_000_000

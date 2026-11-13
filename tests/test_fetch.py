@@ -208,6 +208,38 @@ def test_main_fetches_only_what_is_missing(tmp_path, monkeypatch, hub_root):
     assert hub.uploads == [("data/flickr/shard-00000.parquet", "flickr: new shards")]
 
 
+def test_main_reads_the_manifest_in_slices_and_numbers_the_shards_across_them(
+    tmp_path, monkeypatch, hub_root
+):
+    monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path))
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr(fetch, "MANIFEST_SLICE_ROWS", 2)
+    pl.DataFrame(
+        {
+            "platform": ["flickr", "flickr", "flickr"],
+            "photo_id": ["1", "2", "3"],
+            "url": ["https://f/1.jpg", "https://f/2.jpg", "https://f/3.jpg"],
+        }
+    ).write_parquet(tmp_path / "manifest.parquet")
+    hub = FakeHub(hub_root)
+    monkeypatch.setattr(fetch, "HfApi", lambda token: hub)
+    monkeypatch.setattr(fetch, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr(fetch.hub, "stored_photos", lambda api, fs, source: ({("flickr", "1")}, []))
+    seen = []
+
+    def download(item, tmp_dir):
+        seen.append(item["photo_id"])
+        return _fake_download(item, tmp_dir)
+
+    monkeypatch.setattr(fetch, "download_one", download)
+    fetch.main(["--source", "flickr", "--workers", "2"])
+    assert seen == ["2", "3"]
+    assert [path for path, _ in hub.uploads] == [
+        "data/flickr/shard-00000.parquet",
+        "data/flickr/shard-00001.parquet",
+    ]
+
+
 def test_main_rejects_an_unknown_source():
     with pytest.raises(SystemExit):
         fetch.main(["--source", "unknown"])

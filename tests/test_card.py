@@ -8,6 +8,7 @@ from recovery import card
 INDEX = pl.DataFrame(
     {
         "platform": ["flickr", "flickr", "flickr", "mapillary", "kartaview"],
+        "photo_id": ["1", "2", "3", "4", "5"],
         "status": ["ok", "http_404", "not_attempted", "no_public_link_mapillary_key", "ok"],
         "bytes": [2000, 0, 0, 0, 4000],
         "license": ["CC BY 2.0", None, "CC BY 2.0", "CC BY 4.0", "CC BY 2.0"],
@@ -42,11 +43,33 @@ def test_license_table_shows_missing_licenses_as_a_dash():
             "status": ["ok"],
             "license": pl.Series([None], dtype=pl.String),
             "platform": ["flickr"],
+            "photo_id": ["1"],
             "bytes": [1],
             "url": ["https://a"],
         }
     )
     assert "| n/a | 1 |" in card.license_table(stored_without_license)
+
+
+def test_landscape_stats_count_the_subset_and_the_photos_it_shares_with_inaturalist():
+    index = pl.DataFrame(
+        {
+            "platform": ["inat_landscape", "inat_landscape", "inat_landscape", "inaturalist"],
+            "photo_id": ["1", "2", "3", "2"],
+            "status": ["ok", "not_attempted", "ok", "ok"],
+            "embedded": [True, False, False, False],
+        }
+    )
+    assert card.landscape_stats(index) == {
+        "landscape_photos": "3",
+        "landscape_stored": "2",
+        "landscape_embedded": "1",
+        "landscape_shared": "1",
+    }
+
+
+def test_landscape_stats_are_zero_without_the_subset():
+    assert set(card.landscape_stats(INDEX).values()) == {"0"}
 
 
 def test_render_fills_every_placeholder_from_the_index():

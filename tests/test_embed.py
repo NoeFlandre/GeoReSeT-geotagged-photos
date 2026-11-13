@@ -135,3 +135,9 @@ def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsy
 def test_main_rejects_an_unknown_source():
     with pytest.raises(SystemExit):
         embed.main(["--source", "unknown"])
+
+
+def test_parser_refuses_the_landscape_source():
+    """The landscape embeddings are copied from the source dataset, never computed here."""
+    with pytest.raises(SystemExit):
+        embed._parser().parse_args(["--source", "inat_landscape"])
