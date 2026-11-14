@@ -52,11 +52,13 @@ def repair(api: Any, fs: Any, lookup: pl.DataFrame, paths: list[str], work: Path
     """Rewrite each shard in `paths` with its origins filled in. Returns the number rewritten."""
     publish = CommitBuffer(api, "data: fill the origin column of older shards")
     folder = work / "origin"
-    for path in paths:
-        local = folder / Path(path).name
-        local.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(fill_origin(hub.read_table(fs, path), lookup), local, compression="zstd")
-        publish.add(local, path)
+    for start in range(0, len(paths), hub.READ_BATCH):
+        batch = paths[start : start + hub.READ_BATCH]
+        for table, path in zip(hub.read_each(fs, batch), batch, strict=True):
+            local = folder / Path(path).name
+            local.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(fill_origin(table, lookup), local, compression="zstd")
+            publish.add(local, path)
     publish.flush()
     return len(paths)
 
