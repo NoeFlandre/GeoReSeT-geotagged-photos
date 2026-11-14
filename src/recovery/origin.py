@@ -45,7 +45,9 @@ def fill_origin(table: pa.Table, lookup: pl.DataFrame) -> pa.Table:
 
 def missing_origin(api: Any, fs: Any) -> list[str]:
     """Shards on the Hub with at least one null origin."""
-    return [path for path in hub.list_shards(api) if hub.read_columns(fs, path, [COLUMN])[COLUMN].null_count]
+    paths = hub.list_shards(api)
+    tables = hub.read_each(fs, paths, [COLUMN])
+    return [path for path, table in zip(paths, tables, strict=True) if table[COLUMN].null_count]
 
 
 def repair(api: Any, fs: Any, lookup: pl.DataFrame, paths: list[str], work: Path) -> int:
