@@ -1,0 +1,120 @@
+import io
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+from fakes import FakeHub
+from PIL import Image
+
+from recovery import shape
+from recovery.schema import SCHEMA
+
+
+def _png(pixels: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(pixels.astype(np.uint8)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _wrapping() -> bytes:
+    """A 2:1 picture whose left and right edges meet: a smooth band that repeats every turn."""
+    x = np.arange(shape.SCORE_WIDTH)
+    row = (127 + 120 * np.sin(2 * np.pi * x / shape.SCORE_WIDTH)).astype(np.uint8)
+    band = np.stack([row, row, row], axis=1)  # one row of RGB values
+    return _png(np.broadcast_to(band, (shape.SCORE_WIDTH // 2, shape.SCORE_WIDTH, 3)))
+
+
+def _noise() -> bytes:
+    return _png(np.random.default_rng(0).integers(0, 256, (shape.SCORE_WIDTH // 2, shape.SCORE_WIDTH, 3)))
+
+
+def _square() -> bytes:
+    return _png(np.full((400, 400, 3), 90))
+
+
+def _shard(path, rows):
+    table = pa.Table.from_pylist(
+        [
+            {
+                "image": None if data is None else {"bytes": data, "path": "x.png"},
+                "platform": platform,
+                "photo_id": photo_id,
+                "status": "ok" if data is not None else "http_404",
+            }
+            for platform, photo_id, data in rows
+        ],
+        schema=SCHEMA,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(table, path)
+    return path
+
+
+def test_dimensions_read_the_header_and_reject_bytes_that_are_not_images():
+    assert shape.dimensions(_wrapping()) == (shape.SCORE_WIDTH, shape.SCORE_WIDTH // 2)
+    assert shape.dimensions(b"not an image") is None
+
+
+def test_is_candidate_wants_a_wide_image_twice_as_wide_as_high():
+    assert shape.is_candidate(2000, 1000)
+    assert shape.is_candidate(2000, 1010)  # within 2%
+    assert not shape.is_candidate(2000, 1100)
+    assert not shape.is_candidate(800, 400)  # too narrow
+
+
+def test_wrap_score_is_low_for_a_wrapping_picture_and_high_for_noise():
+    wrapping = shape.wrap_score(_wrapping())
+    noise = shape.wrap_score(_noise())
+    assert wrapping is not None
+    assert noise is not None
+    assert wrapping < shape.EDGE_MAX
+    assert noise > 0.8
+
+
+def test_wrap_score_is_none_for_undecodable_bytes():
+    assert shape.wrap_score(b"not an image") is None
+
+
+def test_check_flags_only_the_wrapping_candidate_and_keeps_a_row_for_every_image(tmp_path):
+    table = pq.read_table(
+        _shard(
+            tmp_path / "s.parquet",
+            [
+                ("mapillary", "1", _wrapping()),
+                ("mapillary", "2", _noise()),
+                ("mapillary", "3", _square()),
+                ("mapillary", "4", None),
+            ],
+        )
+    )
+    flags, subset = shape.check(table, "data/mapillary/s.parquet")
+    assert flags["photo_id"].to_list() == ["1", "2", "3"]
+    assert flags["candidate"].to_list() == [True, True, False]
+    assert flags.filter(flags["score"].is_not_null()).height == 2
+    assert subset is not None and subset["photo_id"].to_pylist() == ["1"]
+    assert {"width", "height", "score"} <= set(subset.column_names)
+
+
+def test_check_without_a_flagged_photo_writes_no_subset(tmp_path):
+    table = pq.read_table(_shard(tmp_path / "s.parquet", [("flickr", "9", _square())]))
+    flags, subset = shape.check(table, "data/flickr/s.parquet")
+    assert flags.height == 1 and subset is None
+
+
+def test_sweep_flags_each_shard_once_and_uploads_the_subset(tmp_path, hub_root):
+    source = _shard(
+        tmp_path / "src" / "a.parquet", [("mapillary", "1", _wrapping()), ("mapillary", "2", _square())]
+    )
+    api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
+    flags = shape.sweep(api, api, tmp_path / "work")
+    assert flags.height == 2
+    uploads = [path for path, _ in api.uploads]
+    assert "shape360/mapillary/shard-00000.parquet" in uploads
+    before = len(api.uploads)
+    assert shape.sweep(api, api, tmp_path / "work").height == 2
+    assert len(api.uploads) == before
+
+
+def test_read_flags_is_empty_before_the_first_sweep(hub_root):
+    api = FakeHub(hub_root)
+    assert shape.read_flags(api, api).height == 0

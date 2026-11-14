@@ -18,17 +18,13 @@ from typing import Any
 
 import polars as pl
 import pyarrow as pa
-import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub
+from recovery import scan
 from recovery.config import hf_token, work_root
-from recovery.hub import CommitBuffer
 from recovery.schema import FEATURES
 
 FLAGS_PATH = "flags/pano360.parquet"
-CHECKPOINT_SHARDS = 100  # the flags table is committed after this many shards
-SUBSET_PREFIX = "pano360/"
 FLAGS_SCHEMA = pl.Schema(
     {"platform": pl.String, "photo_id": pl.String, "shard": pl.String, "projection": pl.String}
 )
@@ -75,66 +71,30 @@ def flagged_subset(table: pa.Table, values: list[str | None]) -> pa.Table:
     return subset.replace_schema_metadata(metadata)
 
 
+def check(table: pa.Table, shard: str) -> tuple[pl.DataFrame, pa.Table | None]:
+    """Panorama tags of one shard: the flags of its photos, and the tagged rows when there are any."""
+    values = projections(table)
+    subset = flagged_subset(table, values) if any(value is not None for value in values) else None
+    return shard_flags(table, shard, values), subset
+
+
+SCAN = scan.Scan(
+    flags_path=FLAGS_PATH,
+    schema=FLAGS_SCHEMA,
+    subset_prefix="pano360/",
+    message="pano360",
+    check=check,
+)
+
+
 def read_flags(api: Any, fs: Any) -> pl.DataFrame:
     """The flags table on the Hub (empty when there is none yet)."""
-    if FLAGS_PATH not in api.list_repo_files(hub.REPO, repo_type="dataset"):
-        return pl.DataFrame(schema=FLAGS_SCHEMA)
-    return pl.DataFrame(hub.read_table(fs, FLAGS_PATH))
-
-
-def _write(path: Path, table: pa.Table) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, path, compression="zstd")
-    return path
-
-
-def check_shard(table: pa.Table, shard: str, work: Path, publish: CommitBuffer) -> pl.DataFrame:
-    """Flags of one shard. A shard with tagged photos also yields its subset file, staged for the viewer."""
-    values = projections(table)
-    if any(value is not None for value in values):
-        source, name = shard.split("/")[1], Path(shard).name
-        local = _write(work / "pano360" / source / name, flagged_subset(table, values))
-        publish.add(local, f"{SUBSET_PREFIX}{source}/{name}")
-    return shard_flags(table, shard, values)
-
-
-def _commit_flags(api: Any, flags: pl.DataFrame, work: Path) -> None:
-    """Replace the flags table on the Hub with `flags`."""
-    local = _write(work / "pano" / "flags.parquet", flags.to_arrow())
-    hub.commit(api, [(local, FLAGS_PATH)], [], "pano360: flags of every stored photo")
-
-
-def _pending(api: Any, flags: pl.DataFrame) -> list[str]:
-    """Shards on the Hub that the flags table does not cover yet."""
-    seen = set(flags["shard"].unique().to_list()) if flags.height else set()
-    return [shard for shard in hub.list_shards(api) if shard not in seen]
-
-
-def _checkpoint(
-    api: Any, fs: Any, flags: pl.DataFrame, shards: list[str], work: Path, publish: CommitBuffer
-) -> pl.DataFrame:
-    """Check `shards`, add them to the flags table, and commit the subset files and the table."""
-    frames = []
-    for start in range(0, len(shards), hub.READ_BATCH):
-        batch = shards[start : start + hub.READ_BATCH]
-        frames += [
-            check_shard(table, shard, work, publish)
-            for table, shard in zip(hub.read_each(fs, batch), batch, strict=True)
-        ]
-    merged = pl.concat([flags, *frames], how="vertical")
-    publish.flush()
-    _commit_flags(api, merged, work)
-    return merged
+    return scan.read_flags(api, fs, SCAN)
 
 
 def sweep(api: Any, fs: Any, work: Path) -> pl.DataFrame:
-    """Check every shard not yet in the flags table. The table is committed every CHECKPOINT_SHARDS shards."""
-    flags = read_flags(api, fs)
-    pending = _pending(api, flags)
-    publish = CommitBuffer(api, "pano360: subset of flagged photos")
-    for start in range(0, len(pending), CHECKPOINT_SHARDS):
-        flags = _checkpoint(api, fs, flags, pending[start : start + CHECKPOINT_SHARDS], work, publish)
-    return flags
+    """Check every shard not yet in the flags table. Returns the full flags table."""
+    return scan.sweep(api, fs, SCAN, work)
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads and writes the Hub
