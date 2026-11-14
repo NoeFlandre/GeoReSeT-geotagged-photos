@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -243,4 +244,4 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
