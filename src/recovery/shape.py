@@ -206,10 +206,10 @@ def _parts(tables: list[pa.Table]) -> list[pa.Table]:
         current.append(table)
         size += table.nbytes
         if size >= PART_BYTES:
-            groups.append(pa.concat_tables(current))
+            groups.append(pa.concat_tables(current, promote_options="permissive"))
             current, size = [], 0
     if current:
-        groups.append(pa.concat_tables(current))
+        groups.append(pa.concat_tables(current, promote_options="permissive"))
     return groups
 
 
