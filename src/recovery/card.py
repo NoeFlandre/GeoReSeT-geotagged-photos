@@ -14,10 +14,12 @@ from huggingface_hub import HfApi
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.schema import LANDSCAPE
+from recovery.shape import SCORE_HIGH, SCORE_LOW
 
 CARD_DIR = Path("dataset")
 TOP_LICENSES = 8
 NO_FLAGS = pl.DataFrame(schema={"platform": pl.String, "projection": pl.String})
+NO_SHAPE = pl.DataFrame(schema={"platform": pl.String, "candidate": pl.Boolean, "score": pl.Float64})
 
 
 def _markdown(headers: list[str], rows: list[list[str]]) -> str:
@@ -108,7 +110,52 @@ def pano_table(flags: pl.DataFrame) -> str:
     return _markdown(["platform", "stored photos checked", "panorama tag", "share"], rows)
 
 
-def render(index: pl.DataFrame, template: str, generated: date, flags: pl.DataFrame = NO_FLAGS) -> str:
+def _flagged_shape() -> pl.Expr:
+    """Photos in the score band of the shape check (see recovery.shape)."""
+    score = pl.col("score")
+    return ((score >= SCORE_LOW) & (score <= SCORE_HIGH)).fill_null(False)
+
+
+def shape_totals(shape: pl.DataFrame) -> dict[str, str]:
+    """Photos checked for the shape check, the 2:1 candidates among them, and those flagged."""
+    return {
+        "shape_checked": f"{shape.height:,}",
+        "shape_candidates": f"{int(shape['candidate'].sum()):,}",
+        "shape_flagged": f"{int(shape.select(_flagged_shape().sum()).item()):,}",
+    }
+
+
+def shape_table(shape: pl.DataFrame) -> str:
+    """Per platform: photos checked, 2:1 candidates, and flagged photos with their share."""
+    per = (
+        shape.group_by("platform")
+        .agg(
+            checked=pl.len(),
+            candidates=pl.col("candidate").sum(),
+            flagged=_flagged_shape().sum(),
+        )
+        .sort("checked", descending=True)
+    )
+    rows = [
+        [
+            r["platform"],
+            f"{r['checked']:,}",
+            f"{r['candidates']:,}",
+            f"{r['flagged']:,}",
+            f"{r['flagged'] / r['checked']:.2%}",
+        ]
+        for r in per.iter_rows(named=True)
+    ]
+    return _markdown(["platform", "stored photos checked", "2:1 candidates", "flagged", "share"], rows)
+
+
+def render(
+    index: pl.DataFrame,
+    template: str,
+    generated: date,
+    flags: pl.DataFrame = NO_FLAGS,
+    shape: pl.DataFrame = NO_SHAPE,
+) -> str:
     """The card: template text with every statistic filled from the index and the flags."""
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
@@ -126,18 +173,25 @@ def render(index: pl.DataFrame, template: str, generated: date, flags: pl.DataFr
         **landscape_stats(index),
         **pano_totals(flags),
         pano_table=pano_table(flags),
+        **shape_totals(shape),
+        shape_table=shape_table(shape),
     )
+
+
+def _read_or(path: Path, empty: pl.DataFrame) -> pl.DataFrame:
+    """The Parquet file at `path`, or `empty` when the file is not there yet."""
+    return pl.read_parquet(path) if path.exists() else empty
 
 
 def write_card(index_folder: Path, card_dir: Path) -> Path:
     """Write dataset/README.md from the index parts in `index_folder` and the flags beside it (if any)."""
     parts = sorted(index_folder.glob("part-*.parquet"))
     index = pl.read_parquet(parts, columns=["platform", "photo_id", "status", "bytes", "license", "embedded"])
-    flags_file = index_folder.parent / "pano" / "flags.parquet"
-    flags = pl.read_parquet(flags_file) if flags_file.exists() else NO_FLAGS
+    flags = _read_or(index_folder.parent / "pano" / "flags.parquet", NO_FLAGS)
+    shape = _read_or(index_folder.parent / "shape360" / "flags.parquet", NO_SHAPE)
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
-    target.write_text(render(index, template, date.today(), flags), encoding="utf-8")
+    target.write_text(render(index, template, date.today(), flags, shape), encoding="utf-8")
     return target
 
 

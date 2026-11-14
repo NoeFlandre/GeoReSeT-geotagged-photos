@@ -43,7 +43,7 @@ def read_flags(api: Any, fs: Any, scan: Scan) -> pl.DataFrame:
     return pl.DataFrame(hub.read_table(fs, scan.flags_path))
 
 
-def _write(path: Path, table: pa.Table) -> Path:
+def write_parquet(path: Path, table: pa.Table) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(table, path, compression="zstd")
     return path
@@ -73,11 +73,11 @@ def _checkpoint(
             frames.append(rows)
             if subset is not None:
                 source, name = shard.split("/")[1], Path(shard).name
-                local = _write(work / Path(scan.flags_path).stem / source / name, subset)
+                local = write_parquet(work / Path(scan.flags_path).stem / source / name, subset)
                 publish.add(local, f"{scan.subset_prefix}{source}/{name}")
     merged = pl.concat([flags, *frames], how="vertical")
     publish.flush()
-    local_flags = _write(work / Path(scan.flags_path).stem / "flags.parquet", merged.to_arrow())
+    local_flags = write_parquet(work / Path(scan.flags_path).stem / "flags.parquet", merged.to_arrow())
     hub.commit(api, [(local_flags, scan.flags_path)], [], f"{scan.message}: flags")
     return merged
 

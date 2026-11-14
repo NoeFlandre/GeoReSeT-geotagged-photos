@@ -123,3 +123,49 @@ def test_sweep_flags_each_shard_once_and_uploads_the_subset(tmp_path, hub_root):
 def test_read_flags_is_empty_before_the_first_sweep(hub_root):
     api = FakeHub(hub_root)
     assert shape.read_flags(api, api).height == 0
+
+
+def _viewer_file(path, platform, photo_ids):
+    """A viewer file of the shape check: whole rows with width, height and score."""
+    n = len(photo_ids)
+    table = pa.table(
+        {
+            "image": [{"bytes": b"jpeg-bytes", "path": "x.jpg"} for _ in range(n)],
+            "platform": [platform] * n,
+            "photo_id": photo_ids,
+            "width": pa.array([1000] * n, pa.int32()),
+            "height": pa.array([500] * n, pa.int32()),
+            "score": pa.array([2.0] * n, pa.float64()),
+        }
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(table, path)
+    return path
+
+
+def test_parts_group_tables_up_to_the_part_size(monkeypatch):
+    tables = [pa.table({"a": [i]}) for i in range(3)]
+    monkeypatch.setattr(shape, "PART_BYTES", 10**9)
+    assert [t.num_rows for t in shape._parts(tables)] == [3]
+    monkeypatch.setattr(shape, "PART_BYTES", 1)
+    assert [t.num_rows for t in shape._parts(tables)] == [1, 1, 1]
+
+
+def test_consolidate_merges_the_shard_files_per_source_in_one_commit(tmp_path, hub_root):
+    files = {
+        "shape360/mapillary/shard-00000.parquet": _viewer_file(
+            tmp_path / "a.parquet", "mapillary", ["1", "2"]
+        ),
+        "shape360/mapillary/shard-00001.parquet": _viewer_file(tmp_path / "b.parquet", "mapillary", ["3"]),
+        "shape360/flickr/shard-00002.parquet": _viewer_file(tmp_path / "c.parquet", "flickr", ["4"]),
+    }
+    api = FakeHub(hub_root, files)
+    assert shape.consolidate(api, api, tmp_path / "work") == 2
+    assert sorted(path for path, _ in api.uploads) == [
+        "shape360/flickr/part-00000.parquet",
+        "shape360/mapillary/part-00000.parquet",
+    ]
+    assert sorted(api.deletes) == sorted(files)
+    merged = pq.read_table(hub_root / "shape360/mapillary/part-00000.parquet")
+    assert merged["photo_id"].to_pylist() == ["1", "2", "3"]
+    assert {"width", "height", "score"} <= set(merged.column_names)

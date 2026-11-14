@@ -24,7 +24,7 @@ import pyarrow as pa
 from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image
 
-from recovery import scan
+from recovery import hub, scan
 from recovery.config import hf_token, work_root
 from recovery.schema import FEATURES
 
@@ -193,9 +193,52 @@ def sweep(api: Any, fs: Any, work: Path) -> pl.DataFrame:
     return scan.sweep(api, fs, SCAN, work)
 
 
+PART_BYTES = 30_000_000  # image bytes per consolidated part: under the 50 MB preview limit
+
+
+def _parts(tables: list[pa.Table]) -> list[pa.Table]:
+    """Tables grouped into parts of about PART_BYTES each; the last part may be smaller."""
+    groups: list[pa.Table] = []
+    current: list[pa.Table] = []
+    size = 0
+    for table in tables:
+        current.append(table)
+        size += table.nbytes
+        if size >= PART_BYTES:
+            groups.append(pa.concat_tables(current))
+            current, size = [], 0
+    if current:
+        groups.append(pa.concat_tables(current))
+    return groups
+
+
+def consolidate(api: Any, fs: Any, work: Path) -> int:
+    """Merge the per-shard viewer files of shape360 into a few parts per source, in one atomic commit.
+
+    Returns the number of parts written. Run it once the sweep has finished.
+    """
+    paths = hub.list_files(api, "shape360/")
+    by_source: dict[str, list[str]] = {}
+    for path in paths:
+        by_source.setdefault(path.split("/")[1], []).append(path)
+    adds: list[tuple[Path, str]] = []
+    for source, files in sorted(by_source.items()):
+        tables = hub.read_each(fs, files)
+        for number, table in enumerate(_parts(tables)):
+            name = f"part-{number:05d}.parquet"
+            local = scan.write_parquet(work / "shape360_parts" / source / name, table)
+            adds.append((local, f"shape360/{source}/{name}"))
+    hub.commit(api, adds, paths, "shape360: consolidate the flagged photos into a few parts")
+    return len(adds)
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads and writes the Hub
     token = hf_token()
-    sweep(HfApi(token=token), HfFileSystem(token=token), work_root())
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    if argv and "--consolidate" in argv:
+        print(f"shape360: {consolidate(api, fs, work_root())} parts written", flush=True)
+        return
+    sweep(api, fs, work_root())
     print("shape360 sweep done", flush=True)
 
 

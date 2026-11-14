@@ -148,3 +148,39 @@ def test_write_card_reads_the_flags_beside_the_index(tmp_path):
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{pano_checked} {pano_flagged}", encoding="utf-8")
     assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 1"
+
+
+SHAPE = pl.DataFrame(
+    {
+        "platform": ["mapillary", "mapillary", "flickr"],
+        "candidate": [True, True, False],
+        "score": [2.0, 4.0, None],
+    }
+)
+
+
+def test_shape_totals_count_checked_candidates_and_flagged():
+    assert card.shape_totals(SHAPE) == {"shape_checked": "3", "shape_candidates": "2", "shape_flagged": "1"}
+
+
+def test_shape_table_shows_each_platform_with_its_share():
+    table = card.shape_table(SHAPE)
+    assert "| mapillary | 2 | 2 | 1 | 50.00% |" in table
+    assert "| flickr | 1 | 0 | 0 | 0.00% |" in table
+
+
+def test_render_fills_the_shape_placeholders():
+    text = card.render(INDEX, "{shape_checked} {shape_flagged}\n{shape_table}", date(2026, 1, 1), shape=SHAPE)
+    assert text.startswith("3 1\n")
+
+
+def test_write_card_reads_the_shape_flags_beside_the_index(tmp_path):
+    work = tmp_path / "work"
+    (work / "index").mkdir(parents=True)
+    (work / "shape360").mkdir()
+    INDEX.write_parquet(work / "index" / "part-00000.parquet")
+    SHAPE.write_parquet(work / "shape360" / "flags.parquet")
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "TEMPLATE.md").write_text("{shape_checked} {shape_flagged}", encoding="utf-8")
+    assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 1"

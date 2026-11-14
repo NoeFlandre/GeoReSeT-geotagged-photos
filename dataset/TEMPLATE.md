@@ -20,6 +20,8 @@ configs:
   data_files: "data/inat_landscape/*.parquet"
 - config_name: pano360
   data_files: "pano360/*/*.parquet"
+- config_name: shape360
+  data_files: "shape360/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
 - config_name: index
@@ -120,6 +122,16 @@ Check 1, the panorama tag: photos whose image carries XMP `GPano:ProjectionType`
 photos. The config `pano360` holds the flagged photos, whole rows, with their `projection`.
 
 {pano_table}
+
+## 2:1 panoramas (shape and edges)
+
+Check 2: images at least 400 px wide and within 2% of twice as wide as high, whose left and right edges join up the
+way a full-turn picture does (score between 1.5 and 3.1). {shape_flagged} of {shape_checked} stored photos are
+flagged; {shape_candidates} of them are 2:1 candidates. The limits were fitted to 15 photos labelled by eye, so
+treat the flagged set as a first pass to review. The config `shape360` holds the flagged photos, whole rows, with
+`width`, `height` and `score`.
+
+{shape_table}
 
 ## Licenses and limits
 
