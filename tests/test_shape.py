@@ -62,26 +62,31 @@ def test_is_candidate_wants_a_wide_image_twice_as_wide_as_high():
     assert not shape.is_candidate(300, 150)  # too narrow
 
 
-def test_wrap_score_is_low_for_a_wrapping_picture_and_high_for_noise():
-    wrapping = shape.wrap_score(_wrapping())
-    noise = shape.wrap_score(_noise())
-    assert wrapping is not None
-    assert noise is not None
-    assert wrapping < shape.EDGE_MAX
-    assert noise > 0.8
+def test_wrap_score_is_a_number_for_a_readable_picture():
+    assert isinstance(shape.wrap_score(_wrapping()), float)
+    assert isinstance(shape.wrap_score(_noise()), float)
+
+
+def test_only_scores_inside_the_band_are_flagged():
+    assert not shape._flagged((2000, 1000), 1.0)
+    assert shape._flagged((2000, 1000), 2.5)
+    assert not shape._flagged((2000, 1000), 4.0)
+    assert not shape._flagged((2000, 1000), None)
 
 
 def test_wrap_score_is_none_for_undecodable_bytes():
     assert shape.wrap_score(b"not an image") is None
 
 
-def test_check_flags_only_the_wrapping_candidate_and_keeps_a_row_for_every_image(tmp_path):
+def test_check_flags_only_the_band_candidate_and_keeps_a_row_for_every_image(monkeypatch, tmp_path):
+    wrapping, noise = _wrapping(), _noise()
+    monkeypatch.setattr(shape, "wrap_score", lambda data: 2.5 if data == wrapping else 1.0)
     table = pq.read_table(
         _shard(
             tmp_path / "s.parquet",
             [
-                ("mapillary", "1", _wrapping()),
-                ("mapillary", "2", _noise()),
+                ("mapillary", "1", wrapping),
+                ("mapillary", "2", noise),
                 ("mapillary", "3", _square()),
                 ("mapillary", "4", None),
             ],

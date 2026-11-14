@@ -2,10 +2,10 @@
 
 An equirectangular panorama is twice as wide as it is high, and it wraps around: its left edge and its right
 edge show the same place. For each stored image at least MIN_WIDTH wide and within RATIO_TOLERANCE of 2:1, the
-score is the difference between the two edge columns, divided by the difference between columns half a turn
-apart. A wrapping panorama scores low: its edges match while its far side differs. A plain photo or noise
-scores about 1. Photos scoring at most EDGE_MAX are flagged, and their rows go to the viewer config shape360.
-EDGE_MAX is a first guess, not yet checked against labelled photos: review the subset before trusting it.
+score is the difference between the two edge columns, divided by the typical difference between neighbouring
+columns. Photos scoring within [SCORE_LOW, SCORE_HIGH] are flagged, and their rows go to the viewer config
+shape360. These limits were fitted to 15 photos labelled by eye (8 panoramas, 7 not) and are not validated
+on a larger set: review the subset before trusting it.
 
 Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.shape
 """
@@ -31,7 +31,8 @@ from recovery.schema import FEATURES
 FLAGS_PATH = "flags/shape360.parquet"
 MIN_WIDTH = 400  # most sources serve 500 px images: a 500 px panorama is still worth flagging
 RATIO_TOLERANCE = 0.02  # width / height must be within 2 +- this
-EDGE_MAX = 0.5  # highest score flagged: a first guess, see the module doc
+SCORE_LOW = 1.5  # lowest score flagged (see the module doc)
+SCORE_HIGH = 3.1  # highest score flagged (see the module doc)
 SCORE_WIDTH = 1024  # candidates are scored at this width
 FLAGS_SCHEMA = pl.Schema(
     {
@@ -60,7 +61,7 @@ def is_candidate(width: int, height: int) -> bool:
 
 
 def wrap_score(image: bytes) -> float | None:
-    """Edge-to-far-side difference of a 2:1 image (see the module doc). Low for a wrapping panorama.
+    """Edge-column difference over the typical neighbour-column difference (see the module doc).
 
     None when the pixels cannot be decoded: such a photo is not flagged.
     """
@@ -71,8 +72,8 @@ def wrap_score(image: bytes) -> float | None:
     picture = picture.resize((SCORE_WIDTH, SCORE_WIDTH // 2), Image.Resampling.BILINEAR)
     pixels = np.asarray(picture, dtype=np.float32)
     edge = np.abs(pixels[:, 0] - pixels[:, -1]).mean()
-    far = np.abs(pixels - np.roll(pixels, SCORE_WIDTH // 2, axis=1)).mean()
-    return float(edge / max(far, 1e-6))
+    neighbours = np.abs(np.diff(pixels, axis=1)).mean()
+    return float(edge / max(neighbours, 1e-6))
 
 
 def _subset(
@@ -117,7 +118,7 @@ def _dims(size: tuple[int, int] | None) -> tuple[int, int]:
 
 
 def _flagged(size: tuple[int, int] | None, score: float | None) -> bool:
-    return size is not None and score is not None and score <= EDGE_MAX
+    return size is not None and score is not None and SCORE_LOW <= score <= SCORE_HIGH
 
 
 def _measure(table: pa.Table) -> tuple[list[tuple[int, int] | None], list[bool], list[float | None]]:
