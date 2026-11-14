@@ -20,6 +20,8 @@ configs:
   data_files: "data/inat_landscape/*.parquet"
 - config_name: pano360
   data_files: "pano360/*/*.parquet"
+- config_name: shape360
+  data_files: "shape360/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
 - config_name: index
@@ -34,7 +36,7 @@ Work in progress. Generated 2026-11-14 from 9,428,689 index rows.
 
 ## Stats
 
-**4,922,467 of 9,428,689 photos stored** (52.2%). SigLIP2 embeddings computed for 2,356,886 of them.
+**4,922,467 of 9,428,689 photos stored** (52.2%). SigLIP2 embeddings computed for 3,226,217 of them.
 
 | platform | photos | stored | share | median size |
 |---|---:|---:|---:|---:|
@@ -154,6 +156,22 @@ photos. The config `pano360` holds the flagged photos, whole rows, with their `p
 | mapillary | 110,950 | 0 | 0.00% |
 | inaturalist | 85,912 | 0 | 0.00% |
 | kartaview | 1,840 | 0 | 0.00% |
+
+## 2:1 panoramas (shape and edges)
+
+Check 2: images at least 400 px wide and within 2% of twice as wide as high, whose left and right edges join up the
+way a full-turn picture does (score between 1.5 and 3.1). 3,852 of 4,922,467 stored photos are
+flagged; 20,740 of them are 2:1 candidates. The limits were fitted to 15 photos labelled by eye, so
+treat the flagged set as a first pass to review. The config `shape360` holds the flagged photos, whole rows, with
+`width`, `height` and `score`.
+
+| platform | stored photos checked | 2:1 candidates | flagged | share |
+|---|---:|---:|---:|---:|
+| flickr | 2,533,244 | 9,176 | 1,567 | 0.06% |
+| inat_landscape | 2,190,521 | 3,296 | 33 | 0.00% |
+| mapillary | 110,950 | 8,168 | 2,250 | 2.03% |
+| inaturalist | 85,912 | 89 | 0 | 0.00% |
+| kartaview | 1,840 | 11 | 2 | 0.11% |
 
 ## Licenses and limits
 
