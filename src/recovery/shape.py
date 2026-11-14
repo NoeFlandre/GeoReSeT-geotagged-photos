@@ -29,7 +29,7 @@ from recovery.config import hf_token, work_root
 from recovery.schema import FEATURES
 
 FLAGS_PATH = "flags/shape360.parquet"
-MIN_WIDTH = 1000  # narrower images cannot show a full turn with enough detail
+MIN_WIDTH = 400  # most sources serve 500 px images: a 500 px panorama is still worth flagging
 RATIO_TOLERANCE = 0.02  # width / height must be within 2 +- this
 EDGE_MAX = 0.5  # highest score flagged: a first guess, see the module doc
 SCORE_WIDTH = 1024  # candidates are scored at this width

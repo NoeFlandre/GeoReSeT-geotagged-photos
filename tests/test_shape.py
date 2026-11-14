@@ -59,7 +59,7 @@ def test_is_candidate_wants_a_wide_image_twice_as_wide_as_high():
     assert shape.is_candidate(2000, 1000)
     assert shape.is_candidate(2000, 1010)  # within 2%
     assert not shape.is_candidate(2000, 1100)
-    assert not shape.is_candidate(800, 400)  # too narrow
+    assert not shape.is_candidate(300, 150)  # too narrow
 
 
 def test_wrap_score_is_low_for_a_wrapping_picture_and_high_for_noise():
