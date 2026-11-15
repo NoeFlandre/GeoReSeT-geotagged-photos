@@ -24,7 +24,7 @@ from recovery.config import hf_token, work_root
 from recovery.download import fetch as download_one
 from recovery.download import fetch_url
 from recovery.hub import CommitBuffer
-from recovery.schema import COLUMNS, SCHEMA, SHARD_IMAGE_BYTES, SOURCES, shard_name
+from recovery.schema import COLUMNS, SCHEMA, SHARD_IMAGE_BYTES, SOURCES, shard_name, split_offsets
 
 CHUNK_ROWS = 2000
 MANIFEST_SLICE_ROWS = 250_000
@@ -70,17 +70,14 @@ def _size(result: dict[str, Any]) -> int:
 def cut_shards(
     results: list[dict[str, Any]], budget: int
 ) -> tuple[list[list[dict[str, Any]]], list[dict[str, Any]]]:
-    """Split results into shards of at least `budget` image bytes. Returns them and the unfinished rest."""
-    shards: list[list[dict[str, Any]]] = []
-    current: list[dict[str, Any]] = []
-    size = 0
-    for result in results:
-        current.append(result)
-        size += _size(result)
-        if size >= budget:
-            shards.append(current)
-            current, size = [], 0
-    return shards, current
+    """Split results into shards within `budget` image bytes, as split_offsets does.
+
+    Returns the complete shards and the last piece, which is unfinished and waits for the next chunk."""
+    pieces = split_offsets([_size(result) for result in results], budget)
+    if not pieces:
+        return [], []
+    last_start = pieces[-1][0]
+    return [results[start : start + length] for start, length in pieces[:-1]], results[last_start:]
 
 
 def _store(

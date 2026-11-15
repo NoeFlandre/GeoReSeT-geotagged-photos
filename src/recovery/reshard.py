@@ -23,7 +23,7 @@ from huggingface_hub import HfApi, HfFileSystem
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.hub import COMMIT_BYTES, HubApi, HubFs
-from recovery.schema import MAX_FILE_BYTES, SHARD_IMAGE_BYTES, SOURCES
+from recovery.schema import MAX_FILE_BYTES, SHARD_IMAGE_BYTES, SOURCES, split_offsets
 
 
 @dataclass(frozen=True)
@@ -33,20 +33,6 @@ class Staged:
     original: str
     rows: int
     pieces: tuple[tuple[Path, str], ...]
-
-
-def split_offsets(sizes: list[int], budget: int) -> list[tuple[int, int]]:
-    """(start, length) of consecutive pieces. A piece closes once its sizes reach `budget`."""
-    pieces: list[tuple[int, int]] = []
-    start = total = 0
-    for i, size in enumerate(sizes):
-        total += size
-        if total >= budget:
-            pieces.append((start, i + 1 - start))
-            start, total = i + 1, 0
-    if start < len(sizes):
-        pieces.append((start, len(sizes) - start))
-    return pieces
 
 
 def stage_file(fs: HubFs, path: str, numbers: Iterator[int], work: Path, budget: int) -> Staged:

@@ -16,20 +16,6 @@ def _shard(path, sizes):
     return path
 
 
-@pytest.mark.parametrize(
-    ("sizes", "budget", "expected"),
-    [
-        ([], 10, []),
-        ([3, 3], 10, [(0, 2)]),
-        ([10, 10, 10], 10, [(0, 1), (1, 1), (2, 1)]),
-        ([10, 10, 10], 25, [(0, 3)]),
-        ([10, 10, 10, 10, 10], 25, [(0, 3), (3, 2)]),
-    ],
-)
-def test_split_offsets_cuts_at_the_budget(sizes, budget, expected):
-    assert reshard.split_offsets(sizes, budget) == expected
-
-
 def test_stage_file_writes_pieces_that_keep_every_row_and_the_metadata(tmp_path, hub_root):
     big = _shard(tmp_path / "big.parquet", [10] * 5)
     fake = FakeHub(hub_root, {"data/kartaview/shard-00000.parquet": big})
@@ -40,9 +26,10 @@ def test_stage_file_writes_pieces_that_keep_every_row_and_the_metadata(tmp_path,
     assert [repo for _, repo in entry.pieces] == [
         "data/kartaview/shard-00001.parquet",
         "data/kartaview/shard-00002.parquet",
+        "data/kartaview/shard-00003.parquet",
     ]
     rows = [pq.read_table(local) for local, _ in entry.pieces]
-    assert [t.num_rows for t in rows] == [3, 2]
+    assert [t.num_rows for t in rows] == [2, 2, 1]
     assert rows[0].schema.metadata == META
 
 
@@ -96,6 +83,7 @@ def test_reshard_source_replaces_only_the_files_over_the_limit(tmp_path, hub_roo
     assert [p for p, _ in fake.uploads] == [
         "data/inaturalist/shard-00002.parquet",
         "data/inaturalist/shard-00003.parquet",
+        "data/inaturalist/shard-00004.parquet",
     ]
     assert (hub_root / "data/inaturalist/shard-00001.parquet").exists()
 
@@ -137,10 +125,6 @@ def test_main_reshards_the_source_with_the_hub_clients(tmp_path, monkeypatch, hu
 def test_main_rejects_an_unknown_source():
     with pytest.raises(SystemExit):
         reshard.main(["--source", "unknown"])
-
-
-def test_split_offsets_resets_the_budget_after_each_piece():
-    assert reshard.split_offsets([10, 10, 10, 12, 12, 1], 25) == [(0, 3), (3, 3)]
 
 
 def test_stage_file_creates_the_staging_folder_when_the_work_folder_is_new(tmp_path, hub_root):

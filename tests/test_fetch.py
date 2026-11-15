@@ -2,6 +2,8 @@ import polars as pl
 import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
+from hypothesis import given
+from hypothesis import strategies as st
 
 from recovery import fetch, schema
 from recovery.hub import CommitBuffer
@@ -275,3 +277,19 @@ def test_run_source_stages_each_shard_as_soon_as_it_is_full(tmp_path, monkeypatc
         == 4
     )
     assert events.index(("staged", "data/flickr/shard-00000.parquet")) < events.index(("downloaded", "3"))
+
+
+def test_cut_shards_keeps_each_shard_within_the_budget_unless_one_result_is_bigger():
+    results = [_result(content=b"x" * n) for n in (50, 30, 30, 20)]
+    shards, rest = fetch.cut_shards(results, budget=60)
+    assert [[len(r["content"]) for r in shard] for shard in shards] == [[50], [30, 30]]
+    assert [len(r["content"]) for r in rest] == [20]
+
+
+@given(
+    st.lists(st.integers(min_value=0, max_value=100), max_size=40), st.integers(min_value=1, max_value=150)
+)
+def test_cut_shards_keeps_every_result_in_order(sizes, budget):
+    results = [_result(content=b"x" * n) for n in sizes]
+    shards, rest = fetch.cut_shards(results, budget)
+    assert [r for shard in shards for r in shard] + rest == results

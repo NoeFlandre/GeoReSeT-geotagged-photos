@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 import pyarrow as pa
 
@@ -10,6 +11,25 @@ LANDSCAPE = "inat_landscape"
 SOURCES: tuple[str, ...] = ("mapillary", "inaturalist", "kartaview", "flickr", LANDSCAPE)
 SHARD_IMAGE_BYTES = 40_000_000
 MAX_FILE_BYTES = 50_000_000
+
+
+def split_offsets(sizes: Sequence[int], budget: int) -> list[tuple[int, int]]:
+    """(start, length) of consecutive pieces. An item joins a piece while the piece stays within `budget`.
+
+    A new piece starts when the next item would overflow the budget. An item bigger than the budget is a piece
+    of its own. The last piece may be short.
+    """
+    pieces: list[tuple[int, int]] = []
+    start = total = 0
+    for i, size in enumerate(sizes):
+        if i > start and total + size > budget:
+            pieces.append((start, i - start))
+            start, total = i, 0
+        total += size
+    if start < len(sizes):
+        pieces.append((start, len(sizes) - start))
+    return pieces
+
 
 _IMAGE = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
 
