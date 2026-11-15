@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import IO, Any
+from typing import IO
 
 import numpy as np
 import polars as pl
@@ -25,7 +25,7 @@ from huggingface_hub import HfApi, HfFileSystem
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.embed import DIM, SCHEMA, normalise
-from recovery.hub import CommitBuffer
+from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.landscape import SOURCE_REPO, SUBSET_FILE
 from recovery.schema import LANDSCAPE
 
@@ -129,15 +129,15 @@ def copy_files(
         print(f"{Path(path).name}: {len(ids)} copied, {len(remaining)} left", flush=True)
 
 
-def copied_photos(api: Any, fs: Any) -> set[int]:
+def copied_photos(api: HubApi, fs: HubFs) -> set[int]:
     """Photo ids of the landscape embeddings already in the Hub."""
     tables = hub.read_each(fs, hub.list_files(api, OUT_PREFIX), ["photo_id"])
     return {int(p) for table in tables for p in table["photo_id"].to_pylist()}
 
 
 def run(
-    api: Any,
-    fs: Any,
+    api: HubApi,
+    fs: HubFs,
     subset_ids: set[int],
     source_paths: list[str],
     open_file: Callable[[str], IO[bytes]],

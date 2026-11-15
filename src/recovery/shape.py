@@ -13,7 +13,6 @@ Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.shape
 from __future__ import annotations
 
 import io
-import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -27,7 +26,7 @@ from PIL import Image
 
 from recovery import hub, scan
 from recovery.config import hf_token, work_root
-from recovery.schema import FEATURES
+from recovery.hub import HubApi, HubFs
 
 FLAGS_PATH = "flags/shape360.parquet"
 MIN_WIDTH = 400  # most sources serve 500 px images: a 500 px panorama is still worth flagging
@@ -85,14 +84,13 @@ def _subset(
     subset = subset.append_column("width", pa.array(widths, pa.int32()))
     subset = subset.append_column("height", pa.array(heights, pa.int32()))
     subset = subset.append_column("score", pa.array(scores, pa.float64()))
-    features = {
-        **FEATURES,
-        "width": {"dtype": "int32", "_type": "Value"},
-        "height": {"dtype": "int32", "_type": "Value"},
-        "score": {"dtype": "float64", "_type": "Value"},
-    }
-    return subset.replace_schema_metadata(
-        {b"huggingface": json.dumps({"info": {"features": features}}).encode()}
+    return scan.with_features(
+        subset,
+        {
+            "width": {"dtype": "int32", "_type": "Value"},
+            "height": {"dtype": "int32", "_type": "Value"},
+            "score": {"dtype": "float64", "_type": "Value"},
+        },
     )
 
 
@@ -116,6 +114,11 @@ def _score_of(data: bytes | None, candidate: bool) -> float | None:
 def _dims(size: tuple[int, int] | None) -> tuple[int, int]:
     """Width and height of a readable image; (0, 0) when there is none."""
     return (0, 0) if size is None else size
+
+
+def in_band(score: pl.Expr) -> pl.Expr:
+    """Photos whose score is in the flagged band (a polars expression; a missing score is not flagged)."""
+    return ((score >= SCORE_LOW) & (score <= SCORE_HIGH)).fill_null(False)
 
 
 def _flagged(size: tuple[int, int] | None, score: float | None) -> bool:
@@ -184,12 +187,12 @@ SCAN = scan.Scan(
 )
 
 
-def read_flags(api: Any, fs: Any) -> pl.DataFrame:
+def read_flags(api: HubApi, fs: HubFs) -> pl.DataFrame:
     """The shape flags table on the Hub (empty when there is none yet)."""
     return scan.read_flags(api, fs, SCAN)
 
 
-def sweep(api: Any, fs: Any, work: Path) -> pl.DataFrame:
+def sweep(api: HubApi, fs: HubFs, work: Path) -> pl.DataFrame:
     """Check every shard not yet in the shape flags table."""
     return scan.sweep(api, fs, SCAN, work)
 
@@ -213,7 +216,7 @@ def _parts(tables: list[pa.Table]) -> list[pa.Table]:
     return groups
 
 
-def consolidate(api: Any, fs: Any, work: Path) -> int:
+def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     """Merge the per-shard viewer files of shape360 into a few parts per source, in one atomic commit.
 
     Returns the number of parts written. Run it once the sweep has finished.

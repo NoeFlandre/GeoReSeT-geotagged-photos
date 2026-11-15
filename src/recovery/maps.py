@@ -30,6 +30,7 @@ from matplotlib.figure import Figure
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.embed import DIM
+from recovery.hub import HubApi, HubFs
 from recovery.landscape import SUBSET_COLUMNS, SUBSET_FILE, unique_photos
 from recovery.landscape_embeddings import OUT_PREFIX, float_rows
 from recovery.schema import LANDSCAPE
@@ -205,7 +206,7 @@ def _add_part(sums: np.ndarray, counts: np.ndarray, table: Any, slot: dict[str, 
         np.add.at(counts, slots, 1)
 
 
-def cell_means(api: Any, fs: Any, ranked: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     """(cells, mean embedding of their photos) read from the landscape embeddings in the Hub.
 
     `ranked` has one row per photo: photo_id (string) and h3_cell. Reads one part at a time.

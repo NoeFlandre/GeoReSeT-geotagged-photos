@@ -10,7 +10,6 @@ Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.origin
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import polars as pl
 import pyarrow as pa
@@ -19,7 +18,7 @@ from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
 from recovery.config import hf_token, work_root
-from recovery.hub import CommitBuffer
+from recovery.hub import CommitBuffer, HubApi, HubFs
 
 COLUMN = "origin"
 
@@ -43,14 +42,14 @@ def fill_origin(table: pa.Table, lookup: pl.DataFrame) -> pa.Table:
     return table.set_column(table.schema.get_field_index(COLUMN), COLUMN, filled)
 
 
-def missing_origin(api: Any, fs: Any) -> list[str]:
+def missing_origin(api: HubApi, fs: HubFs) -> list[str]:
     """Shards on the Hub with at least one null origin."""
     paths = hub.list_shards(api)
     tables = hub.read_each(fs, paths, [COLUMN])
     return [path for path, table in zip(paths, tables, strict=True) if table[COLUMN].null_count]
 
 
-def repair(api: Any, fs: Any, lookup: pl.DataFrame, paths: list[str], work: Path) -> int:
+def repair(api: HubApi, fs: HubFs, lookup: pl.DataFrame, paths: list[str], work: Path) -> int:
     """Rewrite each shard in `paths` with its origins filled in. Returns the number rewritten."""
     publish = CommitBuffer(api, "data: fill the origin column of older shards")
     folder = work / "origin"

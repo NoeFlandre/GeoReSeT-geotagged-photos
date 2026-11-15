@@ -7,17 +7,18 @@ little.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from recovery import hub
-from recovery.hub import CommitBuffer
+from recovery.hub import CommitBuffer, HubApi, HubFs
+from recovery.schema import FEATURES
 
 CHECKPOINT_SHARDS = 100  # the flags table is committed after this many shards
 
@@ -36,7 +37,15 @@ class Scan:
     check: Check
 
 
-def read_flags(api: Any, fs: Any, scan: Scan) -> pl.DataFrame:
+def with_features(table: pa.Table, extra: dict[str, dict[str, str]]) -> pa.Table:
+    """The table with its Hugging Face feature description, plus the `extra` columns, for the viewer."""
+    features = {**FEATURES, **extra}
+    return table.replace_schema_metadata(
+        {b"huggingface": json.dumps({"info": {"features": features}}).encode()}
+    )
+
+
+def read_flags(api: HubApi, fs: HubFs, scan: Scan) -> pl.DataFrame:
     """The flags table on the Hub (empty when there is none yet)."""
     if scan.flags_path not in api.list_repo_files(hub.REPO, repo_type="dataset"):
         return pl.DataFrame(schema=scan.schema)
@@ -49,15 +58,15 @@ def write_parquet(path: Path, table: pa.Table) -> Path:
     return path
 
 
-def _pending(api: Any, flags: pl.DataFrame) -> list[str]:
+def _pending(api: HubApi, flags: pl.DataFrame) -> list[str]:
     """Shards on the Hub that the flags table does not cover yet."""
     seen = set(flags["shard"].unique().to_list()) if flags.height else set()
     return [shard for shard in hub.list_shards(api) if shard not in seen]
 
 
 def _checkpoint(
-    api: Any,
-    fs: Any,
+    api: HubApi,
+    fs: HubFs,
     scan: Scan,
     flags: pl.DataFrame,
     shards: list[str],
@@ -82,7 +91,7 @@ def _checkpoint(
     return merged
 
 
-def sweep(api: Any, fs: Any, scan: Scan, work: Path) -> pl.DataFrame:
+def sweep(api: HubApi, fs: HubFs, scan: Scan, work: Path) -> pl.DataFrame:
     """Check every shard not yet in the flags table. Returns the full flags table."""
     flags = read_flags(api, fs, scan)
     pending = _pending(api, flags)

@@ -14,7 +14,7 @@ from huggingface_hub import HfApi
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.schema import LANDSCAPE
-from recovery.shape import SCORE_HIGH, SCORE_LOW
+from recovery.shape import in_band
 
 CARD_DIR = Path("dataset")
 TOP_LICENSES = 8
@@ -88,65 +88,57 @@ def landscape_stats(index: pl.DataFrame) -> dict[str, str]:
     }
 
 
+def _flag_totals(prefix: str, flags: pl.DataFrame, flagged: pl.Expr) -> dict[str, str]:
+    """Photos checked and flagged, as the placeholders `<prefix>_checked` and `<prefix>_flagged`."""
+    return {
+        f"{prefix}_checked": f"{flags.height:,}",
+        f"{prefix}_flagged": f"{int(flags.select(flagged.sum()).item()):,}",
+    }
+
+
+def _flag_table(flags: pl.DataFrame, flagged: pl.Expr, label: str, candidates: bool = False) -> str:
+    """Per platform: photos checked, optionally 2:1 candidates, flagged photos, and their share."""
+    aggs: dict[str, pl.Expr] = {"checked": pl.len(), "flagged": flagged.sum()}
+    if candidates:
+        aggs["candidates"] = pl.col("candidate").sum()
+    per = flags.group_by("platform").agg(**aggs).sort("checked", descending=True)
+    headers = [
+        "platform",
+        "stored photos checked",
+        *(["2:1 candidates"] if candidates else []),
+        label,
+        "share",
+    ]
+    rows = []
+    for r in per.iter_rows(named=True):
+        row = [r["platform"], f"{r['checked']:,}"]
+        if candidates:
+            row.append(f"{r['candidates']:,}")
+        rows.append([*row, f"{r['flagged']:,}", f"{r['flagged'] / r['checked']:.2%}"])
+    return _markdown(headers, rows)
+
+
 def pano_totals(flags: pl.DataFrame) -> dict[str, str]:
     """Stored photos checked for a panorama tag, and how many carry one."""
-    return {
-        "pano_checked": f"{flags.height:,}",
-        "pano_flagged": f"{int(flags['projection'].is_not_null().sum()):,}",
-    }
+    return _flag_totals("pano", flags, pl.col("projection").is_not_null())
 
 
 def pano_table(flags: pl.DataFrame) -> str:
     """Per platform: stored photos checked, photos with a panorama tag, and their share."""
-    per = (
-        flags.group_by("platform")
-        .agg(checked=pl.len(), flagged=pl.col("projection").is_not_null().sum())
-        .sort("checked", descending=True)
-    )
-    rows = [
-        [r["platform"], f"{r['checked']:,}", f"{r['flagged']:,}", f"{r['flagged'] / r['checked']:.2%}"]
-        for r in per.iter_rows(named=True)
-    ]
-    return _markdown(["platform", "stored photos checked", "panorama tag", "share"], rows)
-
-
-def _flagged_shape() -> pl.Expr:
-    """Photos in the score band of the shape check (see recovery.shape)."""
-    score = pl.col("score")
-    return ((score >= SCORE_LOW) & (score <= SCORE_HIGH)).fill_null(False)
+    return _flag_table(flags, pl.col("projection").is_not_null(), "panorama tag")
 
 
 def shape_totals(shape: pl.DataFrame) -> dict[str, str]:
     """Photos checked for the shape check, the 2:1 candidates among them, and those flagged."""
     return {
-        "shape_checked": f"{shape.height:,}",
+        **_flag_totals("shape", shape, in_band(pl.col("score"))),
         "shape_candidates": f"{int(shape['candidate'].sum()):,}",
-        "shape_flagged": f"{int(shape.select(_flagged_shape().sum()).item()):,}",
     }
 
 
 def shape_table(shape: pl.DataFrame) -> str:
     """Per platform: photos checked, 2:1 candidates, and flagged photos with their share."""
-    per = (
-        shape.group_by("platform")
-        .agg(
-            checked=pl.len(),
-            candidates=pl.col("candidate").sum(),
-            flagged=_flagged_shape().sum(),
-        )
-        .sort("checked", descending=True)
-    )
-    rows = [
-        [
-            r["platform"],
-            f"{r['checked']:,}",
-            f"{r['candidates']:,}",
-            f"{r['flagged']:,}",
-            f"{r['flagged'] / r['checked']:.2%}",
-        ]
-        for r in per.iter_rows(named=True)
-    ]
-    return _markdown(["platform", "stored photos checked", "2:1 candidates", "flagged", "share"], rows)
+    return _flag_table(shape, in_band(pl.col("score")), "flagged", candidates=True)
 
 
 def render(

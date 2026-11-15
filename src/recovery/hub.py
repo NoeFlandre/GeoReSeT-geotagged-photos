@@ -181,12 +181,6 @@ def read_table(fs: HubFs, path: str) -> pa.Table:
         return pq.read_table(handle)
 
 
-def row_count(fs: HubFs, path: str) -> int:
-    """Number of rows of a Parquet file on the Hub, read from its footer only."""
-    with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
-        return pq.ParquetFile(handle).metadata.num_rows
-
-
 def file_size(fs: HubFs, path: str) -> int:
     """Size in bytes of a file on the Hub."""
     return int(fs.info(f"datasets/{REPO}/{path}")["size"])

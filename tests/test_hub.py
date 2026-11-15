@@ -49,11 +49,10 @@ def test_read_columns_reads_only_the_asked_columns(hub_root, write_table):
     assert table["b"].to_pylist() == ["x"]
 
 
-def test_read_table_row_count_and_size(hub_root, write_table):
+def test_read_table_and_file_size(hub_root, write_table):
     local = write_table(hub_root.parent / "s.parquet", {"a": [1, 2, 3]})
     fake = FakeHub(hub_root, {"data/x/s.parquet": local})
     assert hub.read_table(fake, "data/x/s.parquet")["a"].to_pylist() == [1, 2, 3]
-    assert hub.row_count(fake, "data/x/s.parquet") == 3
     assert hub.file_size(fake, "data/x/s.parquet") == local.stat().st_size
 
 

@@ -10,11 +10,8 @@ Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.pano
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
 
 import polars as pl
 import pyarrow as pa
@@ -22,7 +19,7 @@ from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import scan
 from recovery.config import hf_token, work_root
-from recovery.schema import FEATURES
+from recovery.hub import HubApi, HubFs
 
 FLAGS_PATH = "flags/pano360.parquet"
 FLAGS_SCHEMA = pl.Schema(
@@ -63,12 +60,7 @@ def flagged_subset(table: pa.Table, values: list[str | None]) -> pa.Table:
     keep = pa.array([value is not None for value in values])
     subset = table.filter(keep)
     subset = subset.append_column("projection", pa.array([v for v in values if v is not None], pa.string()))
-    metadata = {
-        b"huggingface": json.dumps(
-            {"info": {"features": {**FEATURES, "projection": {"dtype": "string", "_type": "Value"}}}}
-        ).encode()
-    }
-    return subset.replace_schema_metadata(metadata)
+    return scan.with_features(subset, {"projection": {"dtype": "string", "_type": "Value"}})
 
 
 def check(table: pa.Table, shard: str) -> tuple[pl.DataFrame, pa.Table | None]:
@@ -87,17 +79,17 @@ SCAN = scan.Scan(
 )
 
 
-def read_flags(api: Any, fs: Any) -> pl.DataFrame:
+def read_flags(api: HubApi, fs: HubFs) -> pl.DataFrame:
     """The flags table on the Hub (empty when there is none yet)."""
     return scan.read_flags(api, fs, SCAN)
 
 
-def sweep(api: Any, fs: Any, work: Path) -> pl.DataFrame:
+def sweep(api: HubApi, fs: HubFs, work: Path) -> pl.DataFrame:
     """Check every shard not yet in the flags table. Returns the full flags table."""
     return scan.sweep(api, fs, SCAN, work)
 
 
-def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads and writes the Hub
+def main() -> None:  # pragma: no cover - reads and writes the Hub
     token = hf_token()
     sweep(HfApi(token=token), HfFileSystem(token=token), work_root())
     print("pano360 sweep done", flush=True)
