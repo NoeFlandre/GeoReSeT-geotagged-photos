@@ -27,7 +27,9 @@ COMMANDS: dict[str, Command] = {
     "fetch": Command(
         "recovery.fetch", "download the photos of one source as Parquet shards", takes_options=True
     ),
-    "embed": Command("recovery.embed", "SigLIP2 embeddings of the stored photos (CPU)", takes_options=True),
+    "embed": Command(
+        "recovery.embed", "SigLIP2 embeddings of the stored photos (GPU if any)", takes_options=True
+    ),
     "landscape-embeddings": Command(
         "recovery.landscape_embeddings", "copy the embeddings of the landscape subset", takes_options=False
     ),

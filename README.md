@@ -14,7 +14,7 @@ Parquet on the Hugging Face Hub.
 manifest   every photo with a public https link                 -> manifest.parquet (local)
 landscape  the iNaturalist landscape subset, read only, as manifest rows (source inat_landscape)
 fetch      download per source, shards of about 40 MB of images -> data/<source>/shard-NNNNN.parquet
-embed      SigLIP2 embedding of each stored photo (CPU)          -> embeddings/<source>/shard-NNNNN.parquet
+embed      SigLIP2 embedding of each stored photo (GPU if any)   -> embeddings/<source>/shard-NNNNN.parquet
 landscape_embeddings  copy the subset's embeddings, read only    -> embeddings/inat_landscape/part-NNNNN.parquet
 reshard    split any Parquet file above 50 MB, same rows         -> replaces the big files, one commit per group
 index      status of every photo of the source table             -> index/part-NNNNN.parquet

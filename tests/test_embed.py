@@ -141,3 +141,42 @@ def test_parser_refuses_the_landscape_source():
     """The landscape embeddings are copied from the source dataset, never computed here."""
     with pytest.raises(SystemExit):
         embed._parser().parse_args(["--source", "inat_landscape"])
+
+
+def test_in_part_takes_the_shard_number_modulo_the_parts():
+    assert [embed.in_part(f"shard-{n:05d}.parquet", (1, 3)) for n in range(4)] == [False, True, False, False]
+    assert embed.in_part("shard-00007.parquet", (0, 1))
+
+
+def test_run_embeds_only_the_shards_of_its_part(tmp_path, hub_root):
+    for n in range(4):
+        table = _photo_table([("flickr", str(n), "ok", _jpeg())])
+        _put(hub_root / f"data/flickr/shard-{n:05d}.parquet", table)
+    fake = FakeHub(hub_root)
+    assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, part=(1, 2)) == 2
+    names = sorted(name for name, _ in fake.uploads)
+    assert names == ["embeddings/flickr/shard-00001.parquet", "embeddings/flickr/shard-00003.parquet"]
+
+
+def test_run_starts_no_shard_once_the_budget_is_spent(tmp_path, hub_root):
+    _put(hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
+    fake = FakeHub(hub_root)
+    assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, budget_s=0) == 0
+    assert fake.uploads == []
+    assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, budget_s=3600) == 1
+
+
+def test_run_reverse_takes_the_last_shard_first(tmp_path, hub_root):
+    for n in range(3):
+        table = _photo_table([("flickr", str(n), "ok", _jpeg())])
+        _put(hub_root / f"data/flickr/shard-{n:05d}.parquet", table)
+    fake = FakeHub(hub_root)
+    assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, reverse=True, budget_s=3600) == 3
+    assert next(name for name, _ in fake.uploads) == "embeddings/flickr/shard-00002.parquet"
+
+
+def test_part_option_parses_and_refuses_bad_values():
+    assert embed._parser().parse_args(["--source", "flickr", "--part", "2/8"]).part == (2, 8)
+    for bad in ["8/8", "x/2", "1/0", "1"]:
+        with pytest.raises(SystemExit):
+            embed._parser().parse_args(["--source", "flickr", "--part", bad])
