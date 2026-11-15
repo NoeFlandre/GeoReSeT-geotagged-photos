@@ -89,7 +89,7 @@ emb[0]["embedding"]  # 768 floats
 | column | meaning |
 |---|---|
 | `image` | photo bytes and file name. Null when the download failed |
-| `origin` | `raw` (source table), `cluster_sample` (cluster viewer data) or `inat_landscape` (landscape subset). Empty in the shards written before 2026-11-13: the index has the origin of every photo |
+| `origin` | `raw` (source table), `cluster_sample` (cluster viewer data) or `inat_landscape` (landscape subset). |
 | `platform`, `photo_id` | id of the photo on its platform |
 | `status` | `ok`, or the failure (`http_404`, ...). In the index: the reason no image is stored |
 | `url`, `fetch_url` | link in the source, and the link downloaded (iNaturalist: medium size) |
