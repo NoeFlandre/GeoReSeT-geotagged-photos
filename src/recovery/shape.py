@@ -7,7 +7,7 @@ columns. Photos scoring within [SCORE_LOW, SCORE_HIGH] are flagged, and their ro
 shape360. These limits were fitted to 15 photos labelled by eye (8 panoramas, 7 not) and are not validated
 on a larger set: review the subset before trusting it.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.shape
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery shape
 """
 
 from __future__ import annotations

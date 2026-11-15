@@ -1,0 +1,80 @@
+"""The command line of the recovery pipeline: `python -m recovery <command> [options]`.
+
+`python -m recovery` lists the commands. `python -m recovery <command> --help` shows the options of one.
+The commands run in the order of the pipeline in README.md.
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+HELP_FLAGS = ("-h", "--help")
+
+
+@dataclass(frozen=True)
+class Command:
+    module: str
+    summary: str
+    takes_options: bool
+
+
+COMMANDS: dict[str, Command] = {
+    "manifest": Command("recovery.manifest", "every photo with a public https link", takes_options=False),
+    "landscape": Command("recovery.landscape", "the iNaturalist landscape subset", takes_options=False),
+    "fetch": Command(
+        "recovery.fetch", "download the photos of one source as Parquet shards", takes_options=True
+    ),
+    "embed": Command("recovery.embed", "SigLIP2 embeddings of the stored photos (CPU)", takes_options=True),
+    "landscape-embeddings": Command(
+        "recovery.landscape_embeddings", "copy the embeddings of the landscape subset", takes_options=False
+    ),
+    "reshard": Command(
+        "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
+    ),
+    "index": Command("recovery.index", "status of every photo of the source table", takes_options=False),
+    "pano": Command(
+        "recovery.pano", "360 degree tag check of the stored images (check 1)", takes_options=False
+    ),
+    "shape": Command("recovery.shape", "2:1 shape check of the stored images (check 2)", takes_options=True),
+    "maps": Command("recovery.maps", "the two maps of the landscape subset", takes_options=False),
+    "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
+    "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
+    "origin": Command(
+        "recovery.origin", "fill the empty origin column of the stored shards", takes_options=False
+    ),
+}
+
+
+def usage() -> str:
+    rows = "\n".join(f"  {name:<22}{command.summary}" for name, command in COMMANDS.items())
+    return (
+        "usage: python -m recovery <command> [options]\n\n"
+        f"commands:\n{rows}\n\n"
+        "Run `python -m recovery <command> --help` for the options of a command."
+    )
+
+
+def run(name: str, options: list[str]) -> None:
+    command = COMMANDS[name]
+    step = importlib.import_module(command.module).main
+    if command.takes_options:
+        step(options)
+    elif not options:
+        step()
+    elif options[0] in HELP_FLAGS:
+        print(f"python -m recovery {name}: {command.summary}")
+    else:
+        raise SystemExit(f"this command takes no options: {' '.join(options)}")
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in HELP_FLAGS:
+        print(usage())
+    elif args[0] not in COMMANDS:
+        raise SystemExit(f"unknown command {args[0]!r}\n\n{usage()}")
+    else:
+        run(args[0], args[1:])

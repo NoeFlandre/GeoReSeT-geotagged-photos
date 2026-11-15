@@ -6,7 +6,7 @@ For each group of big files (about COMMIT_BYTES of pieces):
 Nothing is lost: an original is only removed in the same commit that adds all its rows back.
 
 Run it for one source at a time, when no download writes to that source:
-    AUDIT_ROOT=... RECOVERY_ROOT=... HF_TOKEN=... python -m recovery.reshard --source kartaview
+    AUDIT_ROOT=... RECOVERY_ROOT=... HF_TOKEN=... python -m recovery reshard --source kartaview
 """
 
 from __future__ import annotations
@@ -127,7 +127,9 @@ def reshard_source(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="python -m recovery reshard",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--source", required=True, choices=SOURCES)
     return parser

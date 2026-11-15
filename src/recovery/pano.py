@@ -5,7 +5,7 @@ cover the rest. The sweep reads every shard that is not in the flags table yet, 
 For each stored image it records the projection (None: no tag) in FLAGS_PATH, and it writes the flagged photos
 with their full rows to pano360/<source>/shard-NNNNN.parquet, the subset that the dataset viewer shows.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.pano
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery pano
 """
 
 from __future__ import annotations

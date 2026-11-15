@@ -7,7 +7,7 @@ Two maps, both of the subset only, written to dataset/assets/:
                              projected on the 3 first principal components of all cells, as red, green,
                              blue
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.maps   (then uploads the two PNG files)
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery maps   (then uploads the two PNG files)
 Needs the subset (recovery.landscape) and the landscape embeddings (recovery.landscape_embeddings).
 """
 

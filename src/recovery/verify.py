@@ -1,6 +1,6 @@
 """Verify the dataset on the Hub: every Parquet file is under the size limit, and every photo is stored once.
 
-Run:  HF_TOKEN=... python -m recovery.verify
+Run:  HF_TOKEN=... python -m recovery verify
 Prints a report and exits with status 1 when a check fails.
 """
 

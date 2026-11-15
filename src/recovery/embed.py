@@ -6,7 +6,7 @@ embeddings/<source>/shard-NNNNN.parquet, with one row per photo that has an imag
 platform, photo_id, embedding. A shard that already has its embedding file is skipped,
 so the job resumes from the Hub.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.embed --source mapillary
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery embed --source mapillary
 """
 
 from __future__ import annotations
@@ -144,7 +144,9 @@ def run(api: HubApi, fs: HubFs, source: str, encoder: Encoder, work: Path) -> in
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="python -m recovery embed",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--source", required=True, choices=[s for s in SOURCES if s != LANDSCAPE])
     return parser

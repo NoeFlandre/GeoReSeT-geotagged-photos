@@ -1,6 +1,6 @@
 """Manifest: every photo with a public https link, from the source table and the cluster viewer data.
 
-Run:  AUDIT_ROOT=... RECOVERY_ROOT=... python -m recovery.manifest
+Run:  AUDIT_ROOT=... RECOVERY_ROOT=... python -m recovery manifest
 Reads, under AUDIT_ROOT:
     raw/geo_space_cleaned.parquet            source table: one row per photo, Image_URL
     ananthu/cluster_samples_k_40000_data.js  cluster viewer data: sample photos with platform ids

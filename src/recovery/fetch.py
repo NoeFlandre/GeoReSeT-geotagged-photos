@@ -1,6 +1,6 @@
 """Fetch the photos of one source and store them as Parquet shards on the Hub.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.fetch --source mapillary --workers 16
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery fetch --source mapillary --workers 16
 Resumes from the Hub: photos already stored with status ok are skipped. Failed attempts are retried,
 and the index keeps the ok row when a photo was stored after a failure.
 """
@@ -130,7 +130,9 @@ def run_source(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="python -m recovery fetch",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--source", required=True, choices=SOURCES)
     parser.add_argument("--workers", type=int, default=8)

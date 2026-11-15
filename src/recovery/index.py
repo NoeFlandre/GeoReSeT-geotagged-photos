@@ -1,6 +1,6 @@
 """Index: one row per photo of the source table, with the status of its recovery. Holds no image bytes.
 
-Run:  AUDIT_ROOT=... RECOVERY_ROOT=... HF_TOKEN=... python -m recovery.index
+Run:  AUDIT_ROOT=... RECOVERY_ROOT=... HF_TOKEN=... python -m recovery index
 Writes RECOVERY_ROOT/index/part-NNNNN.parquet and uploads the parts to index/ in the dataset.
 
 status values

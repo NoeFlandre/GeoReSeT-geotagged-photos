@@ -24,8 +24,10 @@ card       dataset card, statistics computed from the index       -> README.md o
 verify     every file under 50 MB, every photo stored once        -> report, exit status 1 on failure
 ```
 
-Each step is `python -m recovery.<step>`. Inputs and work files come from the environment: `AUDIT_ROOT` (folder with
-`raw/`, `ananthu/`, `data/photos/`), `RECOVERY_ROOT` (work folder), `HF_TOKEN` (write token, never committed).
+Every step is a command: `python -m recovery <command>`. `python -m recovery` lists the commands, and
+`python -m recovery <command> --help` shows the options of one. Inputs and work files come from the environment:
+`AUDIT_ROOT` (folder with `raw/`, `ananthu/`, `data/photos/`), `RECOVERY_ROOT` (work folder), `HF_TOKEN` (write
+token, never committed).
 
 Every Parquet file on the Hub stays under 50 MB so the Hub can preview it. The Hub allows 128 commits per hour, so
 writes are batched: `CommitBuffer` sends about 1 GB per commit, and a re-shard group commits its new files and its
@@ -36,21 +38,23 @@ deletions together, atomically.
 ```bash
 uv sync
 export AUDIT_ROOT=/path/to/inputs RECOVERY_ROOT=/path/to/work HF_TOKEN=...
-PYTHONPATH=src uv run python -m recovery.manifest
-PYTHONPATH=src uv run python -m recovery.landscape                      # the iNaturalist landscape subset
-PYTHONPATH=src uv run python -m recovery.fetch --source mapillary --workers 16
-PYTHONPATH=src uv run python -m recovery.fetch --source inaturalist --workers 8
-PYTHONPATH=src uv run python -m recovery.fetch --source flickr --workers 4
-PYTHONPATH=src uv run python -m recovery.fetch --source kartaview --workers 4
-PYTHONPATH=src uv run python -m recovery.fetch --source inat_landscape --workers 16
-PYTHONPATH=src uv run python -m recovery.embed --source mapillary        # one run per computed source
-PYTHONPATH=src uv run python -m recovery.landscape_embeddings
-PYTHONPATH=src uv run python -m recovery.reshard --source kartaview      # once per source, after its fetch
-PYTHONPATH=src uv run python -m recovery.index
-PYTHONPATH=src uv run python -m recovery.pano
-PYTHONPATH=src uv run python -m recovery.maps
-PYTHONPATH=src uv run python -m recovery.card
-PYTHONPATH=src uv run python -m recovery.verify
+PYTHONPATH=src uv run python -m recovery manifest
+PYTHONPATH=src uv run python -m recovery landscape                      # the iNaturalist landscape subset
+PYTHONPATH=src uv run python -m recovery fetch --source mapillary --workers 16
+PYTHONPATH=src uv run python -m recovery fetch --source inaturalist --workers 8
+PYTHONPATH=src uv run python -m recovery fetch --source flickr --workers 4
+PYTHONPATH=src uv run python -m recovery fetch --source kartaview --workers 4
+PYTHONPATH=src uv run python -m recovery fetch --source inat_landscape --workers 16
+PYTHONPATH=src uv run python -m recovery embed --source mapillary        # one run per computed source
+PYTHONPATH=src uv run python -m recovery landscape-embeddings
+PYTHONPATH=src uv run python -m recovery reshard --source kartaview      # once per source, after its fetch
+PYTHONPATH=src uv run python -m recovery index
+PYTHONPATH=src uv run python -m recovery pano
+PYTHONPATH=src uv run python -m recovery shape
+PYTHONPATH=src uv run python -m recovery maps
+PYTHONPATH=src uv run python -m recovery card
+PYTHONPATH=src uv run python -m recovery origin                         # once, for shards stored without origin
+PYTHONPATH=src uv run python -m recovery verify
 ```
 
 `fetch` resumes: photos already stored with status `ok` on the Hub are skipped. `reshard` is idempotent: a file is
@@ -60,6 +64,8 @@ only touched while it is above the limit.
 
 | path | what |
 |---|---|
+| `src/recovery/cli.py` | the commands: `python -m recovery <command>` |
+| `src/recovery/__main__.py` | runs the command line |
 | `src/recovery/config.py` | input and work folders and the token, from the environment |
 | `src/recovery/schema.py` | Parquet columns, Hugging Face features (`Image` for the photo bytes), size limits |
 | `src/recovery/hub.py` | every read and write on the dataset repo; batched commits |

@@ -4,7 +4,7 @@ Shards written from a manifest that had no `origin` column hold null origins. Th
 origin of its manifest row, so each affected shard is rewritten with the same rows and the origin filled in.
 A rewrite replaces the file at its path, and the rewrites go in batched commits (each commit is atomic).
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.origin
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery origin
 """
 
 from __future__ import annotations

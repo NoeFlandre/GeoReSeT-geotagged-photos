@@ -1,6 +1,6 @@
 """Dataset card: prose from TEMPLATE.md, statistics computed from the photo index.
 
-Run:  RECOVERY_ROOT=... HF_TOKEN=... python -m recovery.card   (writes and uploads dataset/README.md)
+Run:  RECOVERY_ROOT=... HF_TOKEN=... python -m recovery card   (writes and uploads dataset/README.md)
 """
 
 from __future__ import annotations

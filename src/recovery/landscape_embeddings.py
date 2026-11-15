@@ -1,12 +1,12 @@
 """Copy the SigLIP2 embeddings of the landscape subset from NoeFlandre/inat-landscape-filtering.
 
-The source embeds each photo with the same model as recovery.embed (google/siglip2-base-patch16-224), stored
+The source embeds each photo with the same model as embed (google/siglip2-base-patch16-224), stored
 as float16 and not scaled to unit length. The copy keeps one row per photo of the subset, as float32 scaled to
 unit length, in embeddings/inat_landscape/part-NNNNN.parquet files of ROWS_PER_SHARD rows (under the Hub's
 preview size). It resumes: a photo already in the Hub is skipped, and new parts are numbered after the old
 ones.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery.landscape_embeddings
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape-embeddings
 Needs the subset from recovery.landscape (RECOVERY_ROOT/landscape/).
 """
 
