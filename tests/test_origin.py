@@ -41,7 +41,7 @@ def test_fill_origin_sets_only_the_empty_origins(tmp_path):
     table = pq.read_table(path)
     filled = origin.fill_origin(table, origin.origins(MANIFEST))
     assert filled["origin"].to_pylist() == ["raw", "raw", "cluster_sample"]
-    assert filled.schema.metadata == table.schema.metadata  # the Image feature stays described
+    assert filled.schema.metadata == table.schema.metadata
 
 
 def test_missing_origin_lists_only_the_shards_with_an_empty_origin(hub_root, tmp_path):

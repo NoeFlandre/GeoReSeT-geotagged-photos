@@ -32,7 +32,7 @@ class Staged:
 
     original: str
     rows: int
-    pieces: tuple[tuple[Path, str], ...]  # (local file, repo path)
+    pieces: tuple[tuple[Path, str], ...]
 
 
 def split_offsets(sizes: list[int], budget: int) -> list[tuple[int, int]]:
@@ -80,7 +80,7 @@ def publish(api: HubApi, source: str, group: list[Staged]) -> list[str]:
         hub.commit(
             api, adds, originals, f"reshard {source}: replace {len(originals)} big files by smaller ones"
         )
-    finally:  # on success the pieces are on the Hub; on failure they are discarded and the originals stay
+    finally:
         for local, _ in adds:
             local.unlink(missing_ok=True)
     return originals

@@ -27,13 +27,12 @@ from recovery.manifest import RAW_COLUMNS, normalize_raw, read_scene_ids
 ATTEMPT_COLUMNS = ["platform", "photo_id", "status", "bytes"]
 INDEX_PREFIX = "index/part-"
 INDEX_ROWS_PER_PART = 150_000
-# Columns with few distinct values, held as categories while the index is built (see build_index).
 REPEATED = [
     "origin",
     "license",
     "country",
     "continent",
-]  # keeps every part under the Hub preview limit (see schema.MAX_FILE_BYTES)
+]
 
 
 def status_expr() -> pl.Expr:
@@ -109,7 +108,7 @@ def build_index(
     from_raw = raw.with_columns(origin=pl.lit("raw"), url_expires=pl.lit(None, dtype=pl.String))
     extra = manifest.join(raw.select("platform", "photo_id"), on=["platform", "photo_id"], how="anti")
     photos = pl.concat([from_raw.select(columns), extra.select(columns)], how="vertical_relaxed")
-    photos = photos.with_columns(pl.col(REPEATED).cast(pl.Categorical))  # repeated text: far less memory
+    photos = photos.with_columns(pl.col(REPEATED).cast(pl.Categorical))
     photos = photos.join(ours, on=["platform", "photo_id"], how="left")
     photos = photos.join(
         manifest.select("platform", "photo_id", "cluster_id"), on=["platform", "photo_id"], how="left"

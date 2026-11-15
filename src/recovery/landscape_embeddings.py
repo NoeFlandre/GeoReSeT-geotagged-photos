@@ -31,8 +31,8 @@ from recovery.schema import LANDSCAPE
 
 SOURCE_PREFIX = "embeddings/siglip2-base-patch16-224/small/"
 OUT_PREFIX = f"embeddings/{LANDSCAPE}/"
-ROWS_PER_SHARD = 14_000  # 14,000 x 768 float32 is about 43 MB: under the 50 MB preview limit
-COPY_COMMIT_BYTES = 500_000_000  # about 12 parts per commit: the Hub allows 128 commits an hour
+ROWS_PER_SHARD = 14_000
+COPY_COMMIT_BYTES = 500_000_000
 
 
 def part_name(number: int) -> str:
@@ -119,7 +119,7 @@ def copy_files(
             break
         with open_file(path) as handle:
             photo_ids = pq.read_table(handle, columns=["photo_id"])["photo_id"].to_pylist()
-        if not remaining.intersection(photo_ids):  # most files hold nothing left: skip their embeddings
+        if not remaining.intersection(photo_ids):
             print(f"{Path(path).name}: 0 copied, {len(remaining)} left", flush=True)
             continue
         with open_file(path) as handle:
@@ -153,7 +153,7 @@ def run(
     return parts.count
 
 
-def main() -> None:  # pragma: no cover - reads the source repo and the Hub; run() is tested
+def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     subset = pl.read_parquet(work_root() / "landscape" / SUBSET_FILE, columns=["photo_id"])

@@ -103,7 +103,7 @@ def test_copy_files_reads_files_in_order_and_stops_once_all_are_copied(tmp_path,
     parts = le._Parts(tmp_path / "work", CommitBuffer(api, "test"), first=0)
     le.copy_files(["a.parquet", "b.parquet", "c.parquet"], open_file, {1, 2, 3}, parts)
     parts.close()
-    assert opened == ["a.parquet", "a.parquet", "b.parquet", "b.parquet"]  # ids first, then the copy
+    assert opened == ["a.parquet", "a.parquet", "b.parquet", "b.parquet"]
     assert parts.count == 3
 
 
@@ -122,7 +122,7 @@ def test_copy_files_skips_the_embeddings_of_a_file_with_nothing_left(tmp_path, h
     parts = le._Parts(tmp_path / "work", CommitBuffer(api, "test"), first=0)
     le.copy_files(["b.parquet", "a.parquet"], open_file, {1, 2}, parts)
     parts.close()
-    assert opened == ["b.parquet", "a.parquet", "a.parquet"]  # b is read for its ids only
+    assert opened == ["b.parquet", "a.parquet", "a.parquet"]
     assert parts.count == 2
 
 

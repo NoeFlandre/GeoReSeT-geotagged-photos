@@ -100,7 +100,7 @@ def test_commit_buffer_flush_sends_the_rest_and_can_keep_local_files(tmp_path, h
     local.write_bytes(b"x")
     buffer.add(local, "index/part-00000.parquet")
     buffer.flush()
-    buffer.flush()  # a second flush with nothing staged sends nothing
+    buffer.flush()
     assert fake.uploads == [("index/part-00000.parquet", "batch")]
     assert local.exists()
 
@@ -147,10 +147,10 @@ def test_commit_buffer_starts_counting_again_after_a_flush(tmp_path, hub_root):
     buffer = hub.CommitBuffer(fake, "batch", limit=10)
     big = tmp_path / "big.parquet"
     big.write_bytes(b"x" * 10)
-    buffer.add(big, "data/a/big.parquet")  # reaches the limit: committed
+    buffer.add(big, "data/a/big.parquet")
     small = tmp_path / "small.parquet"
-    small.write_bytes(b"x" * 9)  # 9 + a stale counter of 1 would reach the limit of 10
-    buffer.add(small, "data/a/small.parquet")  # below the limit: must wait
+    small.write_bytes(b"x" * 9)
+    buffer.add(small, "data/a/small.parquet")
     assert [p for p, _ in fake.uploads] == ["data/a/big.parquet"]
 
 

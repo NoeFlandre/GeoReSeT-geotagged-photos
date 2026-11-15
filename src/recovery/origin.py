@@ -64,7 +64,7 @@ def repair(api: HubApi, fs: HubFs, lookup: pl.DataFrame, paths: list[str], work:
     return len(paths)
 
 
-def main() -> None:  # pragma: no cover - reads and rewrites the Hub; the functions above are tested
+def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     lookup = origins(pl.read_parquet(work_root() / "manifest.parquet"))

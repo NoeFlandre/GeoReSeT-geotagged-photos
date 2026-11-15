@@ -72,7 +72,7 @@ def write_atomic(frame: pl.DataFrame, path: Path) -> None:
     temporary.replace(path)
 
 
-def main() -> None:  # pragma: no cover - downloads the subset; the functions above are tested
+def main() -> None:  # pragma: no cover
     work = work_root()
     path = hf_hub_download(
         SOURCE_REPO,

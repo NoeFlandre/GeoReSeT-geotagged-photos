@@ -32,8 +32,8 @@ from recovery.schema import LANDSCAPE, SOURCES
 MODEL = "google/siglip2-base-patch16-224"
 DIM = 768
 BATCH = 32
-DECODE_WORKERS = 4  # threads that decode the images of a batch
-EMBED_COMMIT_BYTES = 50_000_000  # about 30 shards: at most ~30 minutes of work is lost on a crash
+DECODE_WORKERS = 4
+EMBED_COMMIT_BYTES = 50_000_000
 SCHEMA = pa.schema(
     [
         pa.field("platform", pa.string()),
@@ -50,7 +50,7 @@ class Encoder(Protocol):
     def __call__(self, images: list[Image.Image]) -> np.ndarray: ...
 
 
-class SiglipEncoder:  # pragma: no cover - loads the 92M-parameter model; the embedding run exercises it
+class SiglipEncoder:  # pragma: no cover
     """SigLIP2 image encoder on CPU in bfloat16."""
 
     def __init__(self, name: str = MODEL) -> None:

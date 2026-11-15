@@ -11,9 +11,8 @@ dependencies = [
 ]
 
 [tool.uv]
-package = false  # an application run with `python -m recovery.<step>`, not a library to install
+package = false
 
-# CPU-only PyTorch: this VM has no GPU, and the CUDA wheels are several GB.
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
@@ -49,7 +48,7 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]  # plain asserts are how pytest tests check results
+"tests/**" = ["S101"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src", "tests"]
@@ -60,7 +59,6 @@ norecursedirs = [".*", "__pycache__"]
 source_paths = ["src/recovery/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 also_copy = ["tools/"]
-# polars' thread pool does not survive fork(): fork workers from a clean server instead.
 process_isolation = "forkserver"
 forkserver_warmup = "none"
 

@@ -19,7 +19,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 def test_equal_earth_puts_the_origin_at_the_origin_and_keeps_north_up():
     x, y = maps.equal_earth(np.array([0.0, 90.0, 180.0]), np.array([0.0, 0.0, 0.0]))
     assert x[0] == 0 and y[0] == 0
-    assert np.isclose(x[1], x[2] / 2)  # on the equator, x is proportional to longitude
+    assert np.isclose(x[1], x[2] / 2)
     _, north = maps.equal_earth(np.array([0.0]), np.array([45.0]))
     assert north[0] > 0
 
@@ -69,7 +69,7 @@ def test_rgb_from_scores_scales_each_column_to_the_unit_interval():
     rgb = maps.rgb_from_scores(scores)
     assert rgb.min() >= 0 and rgb.max() <= 1
     assert rgb[0, 0] == 0 and rgb[-1, 0] == 1
-    assert np.all(rgb[:, 1] == 0)  # a constant column has no spread: it stays at 0
+    assert np.all(rgb[:, 1] == 0)
 
 
 def test_counts_map_writes_a_png(tmp_path):
@@ -137,7 +137,7 @@ def test_cell_means_averages_the_embeddings_of_each_cell(tmp_path, hub_root):
 
     files = {
         f"{OUT_PREFIX}part-00000.parquet": part("a.parquet", ["1", "2", "3"], [1.0, 3.0, 5.0]),
-        f"{OUT_PREFIX}part-00001.parquet": part("b.parquet", ["9"], [9.0]),  # not in the ranked photos
+        f"{OUT_PREFIX}part-00001.parquet": part("b.parquet", ["9"], [9.0]),
     }
     api = FakeHub(hub_root, files)
     ranked = pl.DataFrame({"photo_id": ["1", "2", "3"], "h3_cell": [PARIS, PARIS, TOKYO]})

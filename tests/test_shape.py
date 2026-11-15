@@ -20,7 +20,7 @@ def _wrapping() -> bytes:
     """A 2:1 picture whose left and right edges meet: a smooth band that repeats every turn."""
     x = np.arange(shape.SCORE_WIDTH)
     row = (127 + 120 * np.sin(2 * np.pi * x / shape.SCORE_WIDTH)).astype(np.uint8)
-    band = np.stack([row, row, row], axis=1)  # one row of RGB values
+    band = np.stack([row, row, row], axis=1)
     return _png(np.broadcast_to(band, (shape.SCORE_WIDTH // 2, shape.SCORE_WIDTH, 3)))
 
 
@@ -57,9 +57,9 @@ def test_dimensions_read_the_header_and_reject_bytes_that_are_not_images():
 
 def test_is_candidate_wants_a_wide_image_twice_as_wide_as_high():
     assert shape.is_candidate(2000, 1000)
-    assert shape.is_candidate(2000, 1010)  # within 2%
+    assert shape.is_candidate(2000, 1010)
     assert not shape.is_candidate(2000, 1100)
-    assert not shape.is_candidate(300, 150)  # too narrow
+    assert not shape.is_candidate(300, 150)
 
 
 def test_wrap_score_is_a_number_for_a_readable_picture():

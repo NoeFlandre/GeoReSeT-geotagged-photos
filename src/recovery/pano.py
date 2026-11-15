@@ -25,7 +25,6 @@ FLAGS_PATH = "flags/pano360.parquet"
 FLAGS_SCHEMA = pl.Schema(
     {"platform": pl.String, "photo_id": pl.String, "shard": pl.String, "projection": pl.String}
 )
-# The tag as XMP writes it: an attribute (GPano:ProjectionType="equirectangular") or an element.
 _PROJECTION = re.compile(rb'ProjectionType\s*=\s*"([^"]+)"|<GPano:ProjectionType>\s*([^<\s]+)\s*<')
 
 
@@ -89,7 +88,7 @@ def sweep(api: HubApi, fs: HubFs, work: Path) -> pl.DataFrame:
     return scan.sweep(api, fs, SCAN, work)
 
 
-def main() -> None:  # pragma: no cover - reads and writes the Hub
+def main() -> None:  # pragma: no cover
     token = hf_token()
     sweep(HfApi(token=token), HfFileSystem(token=token), work_root())
     print("pano360 sweep done", flush=True)

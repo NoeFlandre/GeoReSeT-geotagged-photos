@@ -43,7 +43,7 @@ def test_stage_file_writes_pieces_that_keep_every_row_and_the_metadata(tmp_path,
     ]
     rows = [pq.read_table(local) for local, _ in entry.pieces]
     assert [t.num_rows for t in rows] == [3, 2]
-    assert rows[0].schema.metadata == META  # the Image feature survives the split
+    assert rows[0].schema.metadata == META
 
 
 def test_check_staged_accepts_matching_rows_and_refuses_others(tmp_path):
@@ -140,7 +140,6 @@ def test_main_rejects_an_unknown_source():
 
 
 def test_split_offsets_resets_the_budget_after_each_piece():
-    # after the cut at index 2 the next piece must start from zero, so the tail is one piece of three
     assert reshard.split_offsets([10, 10, 10, 12, 12, 1], 25) == [(0, 3), (3, 3)]
 
 

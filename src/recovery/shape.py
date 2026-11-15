@@ -29,11 +29,11 @@ from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 
 FLAGS_PATH = "flags/shape360.parquet"
-MIN_WIDTH = 400  # most sources serve 500 px images: a 500 px panorama is still worth flagging
-RATIO_TOLERANCE = 0.02  # width / height must be within 2 +- this
-SCORE_LOW = 1.5  # lowest score flagged (see the module doc)
-SCORE_HIGH = 3.1  # highest score flagged (see the module doc)
-SCORE_WIDTH = 1024  # candidates are scored at this width
+MIN_WIDTH = 400
+RATIO_TOLERANCE = 0.02
+SCORE_LOW = 1.5
+SCORE_HIGH = 3.1
+SCORE_WIDTH = 1024
 FLAGS_SCHEMA = pl.Schema(
     {
         "platform": pl.String,
@@ -197,7 +197,7 @@ def sweep(api: HubApi, fs: HubFs, work: Path) -> pl.DataFrame:
     return scan.sweep(api, fs, SCAN, work)
 
 
-PART_BYTES = 30_000_000  # image bytes per consolidated part: under the 50 MB preview limit
+PART_BYTES = 30_000_000
 
 
 def _parts(tables: list[pa.Table]) -> list[pa.Table]:
@@ -236,7 +236,7 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     return len(adds)
 
 
-def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - reads and writes the Hub
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     if argv and "--consolidate" in argv:

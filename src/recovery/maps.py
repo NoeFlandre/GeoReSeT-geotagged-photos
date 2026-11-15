@@ -35,21 +35,19 @@ from recovery.landscape import SUBSET_COLUMNS, SUBSET_FILE, unique_photos
 from recovery.landscape_embeddings import OUT_PREFIX, float_rows
 from recovery.schema import LANDSCAPE
 
-CELL_RESOLUTION = 5  # where photos are counted: cells of about 250 km²
-DISPLAY_RESOLUTION = 4  # what the maps draw: cells of about 1,800 km², each the mean of its children
-MAP_RANK = 50  # the photos of each cell that the PCA map averages: cell_rank < MAP_RANK
-LATITUDES = (-60, 85)  # the maps' latitude range
-LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"  # Natural Earth 1:110m land, public domain
+CELL_RESOLUTION = 5
+DISPLAY_RESOLUTION = 4
+MAP_RANK = 50
+LATITUDES = (-60, 85)
+LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"
 ASSETS = Path("dataset") / "assets"
 COUNTS_PNG = "inat_landscape_counts.png"
 PCA_PNG = "inat_landscape_pca.png"
-# Colours of the inat card: the blue ramp, sea, land with no value.
 RAMP = ["#b7d3f6", "#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d2b5e"]
 SURFACE = "#fcfcfb"
 EMPTY = "#e3e2de"
 TEXT_SECONDARY = "#52514e"
 DPI = 200
-# Equal Earth (Šavrič, Patterson and Jenny, 2018).
 _A1, _A2, _A3, _A4 = 1.340264, -0.081106, 0.000893, 0.003796
 _M = np.sqrt(3) / 2
 
@@ -223,7 +221,7 @@ def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame) -> tuple[np.ndarray
     return cells, sums / np.maximum(counts, 1)[:, None]
 
 
-def main() -> None:  # pragma: no cover - reads the Hub and draws the maps; the functions above are tested
+def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     subset = pl.read_parquet(work_root() / "landscape" / SUBSET_FILE, columns=SUBSET_COLUMNS)

@@ -1,6 +1,6 @@
 .PHONY: check lint type test crap mutate
 
-check: lint type test crap  ## Everything CI runs
+check: lint type test crap
 
 lint:
 	PYTHONPATH=src uv run ruff format --check .

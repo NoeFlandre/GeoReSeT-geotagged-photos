@@ -13,7 +13,7 @@ from typing import Any
 USER_AGENT = "GeoReSeT-photo-recovery/1.0 (research dataset audit)"
 MAX_ATTEMPTS = 6
 MAX_BACKOFF_S = 60
-FINAL_CODES = frozenset({"403", "404", "410"})  # retrying these never helps
+FINAL_CODES = frozenset({"403", "404", "410"})
 _INAT_SIZE = re.compile(r"/(square|small|medium|large|original)\.(jpg|jpeg|png)$")
 _EXTENSIONS = {"image/png": "png", "image/webp": "webp"}
 

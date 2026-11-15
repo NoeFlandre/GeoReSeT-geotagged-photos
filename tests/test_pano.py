@@ -71,16 +71,15 @@ def test_sweep_flags_each_shard_once_and_uploads_the_subset(tmp_path, hub_root):
         hub_root, {"data/flickr/shard-00000.parquet": flickr, "data/mapillary/shard-00000.parquet": mapillary}
     )
     flags = pano.sweep(api, api, work)
-    assert flags.height == 3  # the failed photo has no image: not checked
+    assert flags.height == 3
     assert flags.filter(pl.col("projection").is_not_null())["photo_id"].to_list() == ["1"]
     uploads = [path for path, _ in api.uploads]
     assert "pano360/flickr/shard-00000.parquet" in uploads
     assert "pano360/mapillary/shard-00000.parquet" not in uploads
     assert pq.read_table(hub_root / "pano360/flickr/shard-00000.parquet").num_rows == 1
-    # a second sweep finds nothing new and uploads nothing new
     before = len(api.uploads)
     again = pano.sweep(api, api, work)
-    assert again.height == 3 and len(api.uploads) == before  # nothing new to check, nothing written
+    assert again.height == 3 and len(api.uploads) == before
 
 
 def test_read_flags_is_empty_before_the_first_sweep(hub_root):

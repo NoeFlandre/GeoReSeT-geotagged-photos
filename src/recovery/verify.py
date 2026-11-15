@@ -23,8 +23,8 @@ class Report:
     files: int
     largest_bytes: int
     too_big: list[str] = field(default_factory=list)
-    stored: int = 0  # photos with an ok attempt in some shard
-    duplicates: int = 0  # photos stored in more than one shard
+    stored: int = 0
+    duplicates: int = 0
 
     @property
     def ok(self) -> bool:

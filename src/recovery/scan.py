@@ -20,9 +20,8 @@ from recovery import hub
 from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.schema import FEATURES
 
-CHECKPOINT_SHARDS = 100  # the flags table is committed after this many shards
+CHECKPOINT_SHARDS = 100
 
-# check(table, shard) -> (flags of the shard's photos, flagged rows as a table, or None when none is flagged)
 Check = Callable[[pa.Table, str], tuple[pl.DataFrame, pa.Table | None]]
 
 

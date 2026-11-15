@@ -26,8 +26,8 @@ from recovery.download import fetch_url
 from recovery.hub import CommitBuffer
 from recovery.schema import COLUMNS, SCHEMA, SHARD_IMAGE_BYTES, SOURCES, shard_name
 
-CHUNK_ROWS = 2000  # downloads per barrier: fewer waits for the slowest one (about 250 MB in memory at most)
-MANIFEST_SLICE_ROWS = 250_000  # manifest rows held as Python dicts at a time (a source can have 2.5M rows)
+CHUNK_ROWS = 2000
+MANIFEST_SLICE_ROWS = 250_000
 Downloader = Callable[[dict[str, Any], Path], dict[str, Any]]
 _ATTRIBUTES = [name for name in COLUMNS if name not in ("image", "bytes")]
 

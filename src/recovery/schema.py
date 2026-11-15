@@ -6,17 +6,13 @@ import json
 
 import pyarrow as pa
 
-# iNaturalist photos scored as landscapes: copied from NoeFlandre/inat-landscape-filtering (read only)
 LANDSCAPE = "inat_landscape"
 SOURCES: tuple[str, ...] = ("mapillary", "inaturalist", "kartaview", "flickr", LANDSCAPE)
-# Every Parquet file on the Hub stays under MAX_FILE_BYTES so the Hub can preview it. A shard closes once its
-# images reach SHARD_IMAGE_BYTES. 50 MB is conservative: the Hub refused to preview a 384 MB file.
 SHARD_IMAGE_BYTES = 40_000_000
 MAX_FILE_BYTES = 50_000_000
 
 _IMAGE = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
 
-# column -> (Arrow type, Hugging Face dtype). `image` has no dtype: it is the Image feature.
 COLUMNS: dict[str, tuple[pa.DataType, str | None]] = {
     "image": (_IMAGE, None),
     "origin": (pa.string(), "string"),

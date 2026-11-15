@@ -27,7 +27,6 @@ RAW_RENAME = {
     "Captured_At": "captured_at",
     "License": "license",
 }
-# The columns of the source table that the manifest and the index read (the table has more, unused here).
 RAW_COLUMNS = [*RAW_RENAME, "country", "continent"]
 ROW_COLUMNS = [
     "origin",

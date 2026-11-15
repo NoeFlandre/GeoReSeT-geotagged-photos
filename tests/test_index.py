@@ -141,7 +141,7 @@ def test_run_uploads_the_parts_and_removes_stale_ones(tmp_path, hub_root, write_
         hub_root,
         {
             "data/flickr/shard-00000.parquet": shard,
-            "index/part-00009.parquet": shard,  # left over from an older, longer index
+            "index/part-00009.parquet": shard,
         },
     )
     out = index.run(fake, fake, audit, work)

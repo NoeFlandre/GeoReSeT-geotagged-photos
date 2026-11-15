@@ -104,7 +104,7 @@ def test_cut_shards_with_nothing_complete_keeps_everything():
 
 def test_run_source_stores_all_rows_in_shards_under_the_budget(tmp_path, monkeypatch, hub_root):
     monkeypatch.setattr(fetch, "CHUNK_ROWS", 2)
-    monkeypatch.setattr(fetch, "SHARD_IMAGE_BYTES", 40)  # four 10-byte images per shard
+    monkeypatch.setattr(fetch, "SHARD_IMAGE_BYTES", 40)
     rows = [_row("inaturalist", str(i)) for i in range(5)]
 
     def download(item, tmp_dir):
@@ -259,7 +259,7 @@ class _RecordingBuffer(CommitBuffer):
 
 def test_run_source_stages_each_shard_as_soon_as_it_is_full(tmp_path, monkeypatch, hub_root):
     monkeypatch.setattr(fetch, "CHUNK_ROWS", 2)
-    monkeypatch.setattr(fetch, "SHARD_IMAGE_BYTES", 10)  # one 10-byte image fills a shard
+    monkeypatch.setattr(fetch, "SHARD_IMAGE_BYTES", 10)
     events = []
 
     def download(item, tmp_dir):
@@ -274,5 +274,4 @@ def test_run_source_stages_each_shard_as_soon_as_it_is_full(tmp_path, monkeypatc
         )
         == 4
     )
-    # the first shard is staged before the last photo is downloaded: nothing waits for the whole source
     assert events.index(("staged", "data/flickr/shard-00000.parquet")) < events.index(("downloaded", "3"))
