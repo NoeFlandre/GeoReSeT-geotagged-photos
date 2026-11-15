@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from huggingface_hub import HfApi, HfFileSystem
@@ -33,8 +34,7 @@ class Report:
 
 def _stored_counts(fs: HubFs, shards: list[str]) -> Counter[tuple[str, str]]:
     counts: Counter[tuple[str, str]] = Counter()
-    for path in shards:
-        table = hub.read_columns(fs, path, ["platform", "photo_id", "status"])
+    for table in hub.read_each(fs, shards, ["platform", "photo_id", "status"]):
         counts.update(
             (p, i)
             for p, i, s in zip(
@@ -48,6 +48,12 @@ def _stored_counts(fs: HubFs, shards: list[str]) -> Counter[tuple[str, str]]:
     return counts
 
 
+def _sizes(fs: HubFs, files: list[str]) -> dict[str, int]:
+    """Size of each file on the Hub, several files at a time."""
+    with ThreadPoolExecutor(max_workers=hub.READ_WORKERS) as pool:
+        return dict(zip(files, pool.map(lambda path: hub.file_size(fs, path), files), strict=True))
+
+
 def _too_big(sizes: dict[str, int], max_bytes: int) -> list[str]:
     return sorted(path for path, size in sizes.items() if size > max_bytes)
 
@@ -59,7 +65,7 @@ def _duplicates(counts: Counter[tuple[str, str]]) -> int:
 def check_dataset(api: HubApi, fs: HubFs, *, max_bytes: int = MAX_FILE_BYTES) -> Report:
     """Size of every Parquet file, and how many photos are stored, once or more than once."""
     files = hub.list_files(api, "")
-    sizes = {path: hub.file_size(fs, path) for path in files}
+    sizes = _sizes(fs, files)
     counts = _stored_counts(fs, hub.list_shards(api))
     return Report(
         files=len(files),
