@@ -5,7 +5,7 @@ from recovery import config
 
 def test_audit_root_defaults_to_current_folder(monkeypatch):
     monkeypatch.delenv("AUDIT_ROOT", raising=False)
-    assert config.audit_root() == Path(".")
+    assert config.audit_root() == Path()
 
 
 def test_audit_root_reads_environment(monkeypatch, tmp_path):

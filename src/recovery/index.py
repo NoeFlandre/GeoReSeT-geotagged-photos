@@ -68,7 +68,7 @@ def read_attempts(fs: HubFs, paths: list[str]) -> pl.DataFrame:
     ]
     if not frames:
         return pl.DataFrame(
-            schema={**{c: pl.String for c in ATTEMPT_COLUMNS[:3]}, "bytes": pl.Int64, "shard": pl.String}
+            schema={**dict.fromkeys(ATTEMPT_COLUMNS[:3], pl.String), "bytes": pl.Int64, "shard": pl.String}
         )
     return pl.concat(frames, how="vertical_relaxed")
 
