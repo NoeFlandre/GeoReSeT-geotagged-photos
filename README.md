@@ -57,7 +57,7 @@ PYTHONPATH=src uv run python -m recovery origin                         # once, 
 PYTHONPATH=src uv run python -m recovery verify
 ```
 
-`fetch` resumes: photos already stored with status `ok` on the Hub are skipped. `reshard` is idempotent: a file is
+`fetch` resumes: photos already on the Hub with status `ok`, or refused for good (`http_403`, `http_404`, `http_410`), are skipped. `reshard` is idempotent: a file is
 only touched while it is above the limit.
 
 ## Layout

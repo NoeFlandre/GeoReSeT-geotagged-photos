@@ -44,7 +44,7 @@ def test_fetch_then_verify_passes(dataset, capsys):
     assert out.endswith("OK\n")
 
 
-def test_fetching_again_only_retries_the_photos_not_stored_ok(dataset, monkeypatch):
+def test_fetching_again_does_not_retry_photos_stored_or_refused_for_good(dataset, monkeypatch):
     attempts: list[str] = []
 
     def download(item, tmp_dir):
@@ -56,7 +56,7 @@ def test_fetching_again_only_retries_the_photos_not_stored_ok(dataset, monkeypat
     assert sorted(attempts) == ["1", "2", "bad"]
     attempts.clear()
     cli.main(["fetch", "--source", "flickr", "--workers", "2"])
-    assert attempts == ["bad"]
+    assert attempts == []
 
 
 def test_verify_fails_when_a_file_is_over_the_limit(dataset, capsys, monkeypatch):

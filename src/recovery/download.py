@@ -14,6 +14,7 @@ USER_AGENT = "GeoReSeT-photo-recovery/1.0 (research dataset audit)"
 MAX_ATTEMPTS = 6
 MAX_BACKOFF_S = 60
 FINAL_CODES = frozenset({"403", "404", "410"})
+FINAL_STATUSES = frozenset(f"http_{code}" for code in FINAL_CODES)
 _INAT_SIZE = re.compile(r"/(square|small|medium|large|original)\.(jpg|jpeg|png)$")
 _EXTENSIONS = {"image/png": "png", "image/webp": "webp"}
 

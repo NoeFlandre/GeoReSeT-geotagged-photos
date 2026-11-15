@@ -121,7 +121,7 @@ def test_stored_photos_returns_ok_photos_and_the_paths(hub_root, write_table):
         {
             "platform": ["flickr", "flickr", "flickr"],
             "photo_id": ["1", "2", "3"],
-            "status": ["ok", "http_404", "ok"],
+            "status": ["ok", "http_500", "ok"],
         },
     )
     path = "data/flickr/shard-00000.parquet"
@@ -129,6 +129,21 @@ def test_stored_photos_returns_ok_photos_and_the_paths(hub_root, write_table):
     done, paths = hub.stored_photos(fake, fake, "flickr")
     assert done == {("flickr", "1"), ("flickr", "3")}
     assert paths == [path]
+
+
+def test_stored_photos_skips_photos_refused_for_good_but_retries_other_failures(hub_root, write_table):
+    shard = write_table(
+        hub_root.parent / "shard.parquet",
+        {
+            "platform": ["flickr"] * 6,
+            "photo_id": ["1", "2", "3", "4", "5", "6"],
+            "status": ["ok", "http_403", "http_404", "http_410", "http_500", "curl_28"],
+        },
+    )
+    path = "data/flickr/shard-00000.parquet"
+    fake = FakeHub(hub_root, {path: shard})
+    done, _ = hub.stored_photos(fake, fake, "flickr")
+    assert done == {("flickr", "1"), ("flickr", "2"), ("flickr", "3"), ("flickr", "4")}
 
 
 def test_stored_photos_without_shards_is_empty(hub_root):

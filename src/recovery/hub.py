@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
+from recovery.download import FINAL_STATUSES
 from recovery.schema import shard_name, shard_number
 
 REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
@@ -187,7 +188,9 @@ def file_size(fs: HubFs, path: str) -> int:
 
 
 def stored_photos(api: HubApi, fs: HubFs, source: str) -> tuple[set[tuple[str, str]], list[str]]:
-    """Photos already stored with status ok for one source, and the shard paths found."""
+    """Photos not to fetch again for one source: stored with status ok, or refused for good (403, 404, 410).
+
+    Also returns the shard paths found."""
     paths = list_shards(api, source)
     done: set[tuple[str, str]] = set()
     for table in read_each(fs, paths, ["platform", "photo_id", "status"]):
@@ -199,6 +202,6 @@ def stored_photos(api: HubApi, fs: HubFs, source: str) -> tuple[set[tuple[str, s
                 table["status"].to_pylist(),
                 strict=True,
             )
-            if s == "ok"
+            if s == "ok" or s in FINAL_STATUSES
         )
     return done, paths
