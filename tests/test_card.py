@@ -141,9 +141,9 @@ def test_render_fills_the_panorama_placeholders_from_the_flags():
 def test_write_card_reads_the_flags_beside_the_index(tmp_path):
     work = tmp_path / "work"
     (work / "index").mkdir(parents=True)
-    (work / "pano").mkdir()
+    (work / "pano360").mkdir()
     INDEX.write_parquet(work / "index" / "part-00000.parquet")
-    FLAGS.write_parquet(work / "pano" / "flags.parquet")
+    FLAGS.write_parquet(work / "pano360" / "flags.parquet")
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{pano_checked} {pano_flagged}", encoding="utf-8")

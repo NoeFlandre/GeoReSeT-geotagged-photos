@@ -179,7 +179,7 @@ def write_card(index_folder: Path, card_dir: Path) -> Path:
     """Write dataset/README.md from the index parts in `index_folder` and the flags beside it (if any)."""
     parts = sorted(index_folder.glob("part-*.parquet"))
     index = pl.read_parquet(parts, columns=["platform", "photo_id", "status", "bytes", "license", "embedded"])
-    flags = _read_or(index_folder.parent / "pano" / "flags.parquet", NO_FLAGS)
+    flags = _read_or(index_folder.parent / "pano360" / "flags.parquet", NO_FLAGS)
     shape = _read_or(index_folder.parent / "shape360" / "flags.parquet", NO_SHAPE)
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
