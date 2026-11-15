@@ -84,5 +84,3 @@ only touched while it is above the limit.
 make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 6
 make mutate    # mutation testing with mutmut
 ```
-
-See [docs/development.md](docs/development.md).
