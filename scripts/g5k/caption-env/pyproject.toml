@@ -1,0 +1,17 @@
+[project]
+name = "georeset-caption-env"
+version = "0.1.0"
+description = "Environment of the caption GPU jobs (Gemma 4 E4B under vLLM). The code is in src/recovery."
+requires-python = ">=3.12,<3.14"
+# The versions of llms-xx-to-en-translation, which runs Gemma 4 E4B under vLLM on the same Grid'5000 GPUs.
+dependencies = [
+    "huggingface-hub>=0.34",
+    "numpy>=1.26",
+    "pillow>=11.0.0",
+    "pyarrow>=26.0.0",
+    "transformers==5.20.2",
+    "vllm==0.33.0",
+]
+
+[tool.uv]
+package = false

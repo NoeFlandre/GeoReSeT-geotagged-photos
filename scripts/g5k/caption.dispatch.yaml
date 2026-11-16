@@ -1,0 +1,22 @@
+# g5k-dispatch configuration for the caption GPU jobs (Gemma 4 E4B under vLLM, one GPU per job).
+#   bash ~/src/g5k-dispatch/scripts/dispatch_job.sh ~/georeset/scripts/g5k/caption.dispatch.yaml
+# Before the first run on a site: scripts/g5k/caption_job.sh prepare, as a CPU job on that site.
+name: georeset-caption
+pending: bash $HOME/georeset/scripts/g5k/caption_pending.sh
+job: bash $HOME/georeset/scripts/g5k/caption_job.sh work
+ready: test -x $HOME/georeset/scripts/g5k/caption-env/.venv/bin/python -a -f $HOME/.hf_token -a -d $HOME/.cache/georeset-hf
+# Caps count every job of the user, the embedding dispatcher's too: the same values it uses.
+limits: {per_site: 24, total: 60, besteffort: 4, per_item: 60, items_per_job: 1}
+# GPUs with bf16 and 40 GB or more, from the sites that accept this account (GeoReSeT-Corpus configs/embed.yaml).
+sites:
+  - {site: nancy, cluster: granite, gpu_model: "RTX PRO 6000 Blackwell Server Edition", memory_gb: 96}
+  - {site: nancy, cluster: gres, gpu_model: "L40S", memory_gb: 48}
+  - {site: nancy, cluster: gruss, gpu_model: "A40", memory_gb: 48}
+  - {site: sophia, cluster: musa, gpu_model: "H100 NVL", memory_gb: 96}
+  - {site: sophia, cluster: esterel45, gpu_model: "RTX PRO 6000 Blackwell Server Edition", memory_gb: 96, queue: besteffort}
+  - {site: sophia, cluster: esterel36, gpu_model: "A100-PCIE-40GB", memory_gb: 40, queue: besteffort}
+  - {site: sophia, cluster: esterel33, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: sophia, cluster: esterel34, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: sophia, cluster: esterel17, gpu_model: "RTX A6000", memory_gb: 48, queue: besteffort}
+  - {site: rennes, cluster: abacus27, gpu_model: "H100 NVL", memory_gb: 96, queue: besteffort}
+  - {site: rennes, cluster: abacus21, gpu_model: "A100-PCIE-40GB", memory_gb: 40, queue: besteffort}
