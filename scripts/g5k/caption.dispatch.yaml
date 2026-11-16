@@ -17,6 +17,8 @@ sites:
   - {site: nancy, cluster: gres, gpu_model: "L40S", memory_gb: 48, queue: besteffort}
   - {site: nancy, cluster: gruss, gpu_model: "A40", memory_gb: 48, queue: besteffort}
   - {site: sophia, cluster: musa, gpu_model: "H100 NVL", memory_gb: 96, queue: besteffort}
+  - {site: sophia, cluster: musa, gpu_model: "H100 NVL", memory_gb: 96}
+  - {site: nancy, cluster: grat, gpu_model: "A100-SXM4-40GB", memory_gb: 40}
   - {site: sophia, cluster: esterel45, gpu_model: "RTX PRO 6000 Blackwell Server Edition", memory_gb: 96, queue: besteffort}
   - {site: sophia, cluster: esterel36, gpu_model: "A100-PCIE-40GB", memory_gb: 40, queue: besteffort}
   - {site: sophia, cluster: esterel33, gpu_model: "A40", memory_gb: 48, queue: besteffort}
