@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from huggingface_hub import HfApi
@@ -18,6 +18,7 @@ from recovery.config import hf_token
 from recovery.schema import SOURCES
 
 GPU_MEMORY_GB = 40  # the model in bfloat16 with its cache: only GPUs of 40 GB or more
+PROMPT_VERSION = "caption-v2"  # the prompt of the full run, as approved from the pilot
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class WorkItem:
     remaining: int
     done: int
     exclusive: bool = True
+    env: dict[str, str] = field(default_factory=lambda: {"PROMPT_VERSION": PROMPT_VERSION})
 
 
 def work_items(api: hub.HubApi, sources: Sequence[str] = SOURCES) -> list[WorkItem]:

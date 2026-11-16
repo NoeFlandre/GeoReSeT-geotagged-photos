@@ -44,4 +44,5 @@ def test_pending_prints_the_items_as_json(tmp_path, monkeypatch, capsys):
         "remaining": 2,
         "done": 1,
         "exclusive": True,
+        "env": {"PROMPT_VERSION": "caption-v2"},
     }
