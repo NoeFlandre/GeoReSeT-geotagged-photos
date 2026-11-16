@@ -9,3 +9,6 @@ mutants/
 recovery_work/
 data/
 *.part
+
+# macOS folder metadata
+.DS_Store
