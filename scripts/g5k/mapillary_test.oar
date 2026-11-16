@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Grid'5000 OAR batch job, one CPU node: the 50-photo Mapillary test batch (no Hub writes).
+#   oarsub -l "host=1,walltime=0:30:00" -p "gpu_count=0" "$HOME/georeset/scripts/g5k/mapillary_test.oar 50"
+set -euo pipefail
+N="${1:-50}"
+REPO_DIR="${REPO_DIR:-$HOME/georeset}"
+BASE="/tmp/georeset-$USER-mly-test"
+if [ "$0" != "$BASE/mapillary_test.oar" ]; then
+    mkdir -p "$BASE" && cp "$0" "$BASE/mapillary_test.oar"
+    exec bash "$BASE/mapillary_test.oar" "$@"
+fi
+export UV_CACHE_DIR="$BASE/uv-cache" UV_PYTHON_INSTALL_DIR="$BASE/python" UV_LINK_MODE=copy
+export UV_PROJECT_ENVIRONMENT="$BASE/venv" HF_HOME="$BASE/hf" HF_HUB_DISABLE_PROGRESS_BARS=1
+export PATH="$BASE/bin:$HOME/.local/bin:$PATH"
+export MLY_TOKEN_FILE="$HOME/georeset-mly-token" OUT_DIR="$HOME/mly-test"
+command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/0.11.32/install.sh \
+    | env UV_INSTALL_DIR="$BASE/bin" UV_NO_MODIFY_PATH=1 sh
+cd "$REPO_DIR"
+uv sync --locked --no-default-groups -q
+uv run --no-sync python scripts/g5k/mapillary_test.py --n "$N" --out "$OUT_DIR"

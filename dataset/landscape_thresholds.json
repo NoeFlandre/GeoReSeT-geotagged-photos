@@ -1,0 +1,9 @@
+{
+  "prompt": "a photo of a landscape",
+  "thresholds": {
+    "flickr": [0.002, 0.007, 0.02],
+    "mapillary": [0.002, 0.004, 0.007],
+    "inaturalist": [0.001, 0.003, 0.006],
+    "kartaview": [0.001, 0.002, 0.005]
+  }
+}

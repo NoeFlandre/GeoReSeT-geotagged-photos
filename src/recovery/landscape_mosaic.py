@@ -1,0 +1,272 @@
+"""Mosaics of the landscape score: random photos of each score band, one mosaic per source, for the card.
+
+The bands of a source are cut by its three thresholds (dataset/landscape_thresholds.json). They follow
+NoeFlandre/inat-landscape-filtering: two bands below the lowest threshold show the photos the thresholds
+remove, then one band between each pair of thresholds, and one band above the highest. Each row of a mosaic is
+one band, the highest on top, with SAMPLE random photos of any licence (fixed seed).
+
+  preview  rows at fixed quantiles of each source's scores, to choose the thresholds by eye (not published)
+  publish  one mosaic per source at its thresholds, uploaded to assets/ of the dataset
+
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape-mosaic preview [--out DIR]
+      HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape-mosaic publish
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+from collections.abc import Sequence
+from itertools import pairwise
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+from huggingface_hub import HfApi, HfFileSystem
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from recovery import embed, hub
+from recovery.config import hf_token, work_root
+from recovery.hub import HubApi, HubFs
+from recovery.landscape_score import PROMPT, SCORE, SCORES_DIR, load_thresholds
+from recovery.schema import LANDSCAPE, SOURCES
+
+PUBLISHED: tuple[str, ...] = tuple(s for s in SOURCES if s != LANDSCAPE)
+ASSET = "assets/landscape_score_{source}.jpg"
+SAMPLE = 6  # photos per row
+SEED = 0
+BELOW = 2  # bands below the lowest threshold
+PREVIEW_QUANTILES = (0.05, 0.25, 0.5, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.999)
+PREVIEW_MIN_HALF_WINDOW = 10  # ranks on each side of a quantile
+PREVIEW_WINDOW_DIVISOR = 500  # the window of a quantile spans about 1/500 of the photos of a source
+READ_BATCH = 8  # image shards read at the same time
+TILE = 240  # px, square
+GAP = 6
+LABEL_WIDTH = 230
+TITLE_HEIGHT = 44
+FONT_SIZE = 18
+JPEG_QUALITY = 85
+
+Band = tuple[float, float]
+Row = tuple[str, np.ndarray]  # a label and the indices of its photos
+
+
+def score_bands(thresholds: Sequence[float]) -> list[Band]:
+    """The bands, lowest first: from zero to the lowest threshold, in BELOW + 1 equal parts, then one band per
+    threshold, and one band above the highest.
+
+    The scores are sigmoids, never negative: the bottom edge is zero. Equal parts below the lowest threshold
+    keep every band non-empty (the iNaturalist step, the gap of the two lowest thresholds, can go below zero).
+    """
+    edges = sorted(thresholds)
+    if len(edges) < 2:
+        raise ValueError("the mosaic needs at least two thresholds")
+    below = [edges[0] * k / (BELOW + 1) for k in range(1, BELOW + 1)]
+    points = [0.0, *below, *edges, math.inf]
+    return list(pairwise(points))
+
+
+def band_label(band: Band) -> str:
+    """The label of a band, for example `0.0002 to 0.0005`, `< 0.0002` or `≥ 0.001`."""
+    lo, hi = band
+    if lo == -math.inf:
+        return f"< {_number(hi)}"
+    if hi == math.inf:
+        return f"≥ {_number(lo)}"
+    return f"{_number(lo)} to {_number(hi)}"
+
+
+def _number(value: float) -> str:
+    return f"{value:.3g}"
+
+
+def band_members(scores: np.ndarray, bands: Sequence[Band]) -> list[np.ndarray]:
+    """The indices of the photos of each band. A band includes its lower edge, not its upper one."""
+    return [np.flatnonzero((scores >= lo) & (scores < hi)) for lo, hi in bands]
+
+
+def quantile_rows(scores: np.ndarray) -> list[Row]:
+    """The preview rows: the photos around each quantile of the scores, the highest quantile first."""
+    count = len(scores)
+    if count == 0:
+        return [(f"p{q * 100:g}", np.array([], dtype=np.int64)) for q in PREVIEW_QUANTILES[::-1]]
+    order = np.argsort(scores, kind="stable")
+    half = max(PREVIEW_MIN_HALF_WINDOW, count // PREVIEW_WINDOW_DIVISOR)
+    rows: list[Row] = []
+    for q in PREVIEW_QUANTILES:
+        centre = round(q * (count - 1))
+        window = order[max(0, centre - half) : centre + half + 1]
+        rows.append((f"p{q * 100:g}  {scores[order[centre]]:.3g}", window))
+    return rows[::-1]
+
+
+def sample(members: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Up to SAMPLE of the indices, chosen at random, in increasing order."""
+    if len(members) == 0:
+        return members
+    return np.sort(rng.choice(members, size=min(SAMPLE, len(members)), replace=False))
+
+
+def _tile(data: bytes) -> Image.Image | None:
+    """The photo cut to a square of TILE px, or None when its bytes are not an image."""
+    try:
+        return ImageOps.fit(embed.decode(data), (TILE, TILE))
+    except OSError:
+        return None
+
+
+_SCORE_SCHEMA = {"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64}
+
+
+def read_scores(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
+    """Every score of a source on the Hub: platform, photo_id and the landscape score."""
+    tables = hub.read_each(fs, hub.list_files(api, f"{SCORES_DIR}/{source}/"))
+    return pl.concat([pl.from_arrow(t) for t in tables]) if tables else pl.DataFrame(schema=_SCORE_SCHEMA)
+
+
+def shard_of(api: HubApi, fs: HubFs, keys: pl.DataFrame) -> pl.DataFrame:
+    """The keys (platform, photo_id) with the data shard that holds each photo, from the index on the Hub."""
+    tables = hub.read_each(fs, hub.list_files(api, "index/"), ["platform", "photo_id", "shard"])
+    index = (
+        pl.concat([pl.from_arrow(t) for t in tables])
+        .with_columns(pl.col("platform").cast(pl.String), pl.col("photo_id").cast(pl.String))
+        .with_columns(pl.col("shard").cast(pl.String))
+        .drop_nulls("shard")
+        .unique(["platform", "photo_id"])
+    )
+    return keys.join(index, on=["platform", "photo_id"], how="left")
+
+
+def tiles_of(fs: HubFs, located: pl.DataFrame) -> dict[tuple[str, str], Image.Image]:
+    """The TILE px images of the photos of `located` (platform, photo_id, shard), read one shard at a time."""
+    wanted: dict[str, set[tuple[str, str]]] = {}
+    for platform, photo_id, shard in located.drop_nulls("shard").iter_rows():
+        wanted.setdefault(shard, set()).add((platform, photo_id))
+    shards = sorted(wanted)
+    tiles: dict[tuple[str, str], Image.Image] = {}
+    for start in range(0, len(shards), READ_BATCH):
+        batch = shards[start : start + READ_BATCH]
+        tables = hub.read_each(fs, [f"data/{s}" for s in batch], ["platform", "photo_id", "image"])
+        for shard, table in zip(batch, tables, strict=True):
+            for platform, photo_id, image in zip(
+                table["platform"].to_pylist(),
+                table["photo_id"].to_pylist(),
+                table["image"].to_pylist(),
+                strict=True,
+            ):
+                key = (platform, photo_id)
+                if key in wanted[shard] and key not in tiles and image is not None:
+                    tile = _tile(image["bytes"])
+                    if tile is not None:
+                        tiles[key] = tile
+    return tiles
+
+
+def sampled_rows(
+    api: HubApi, fs: HubFs, scored: pl.DataFrame, rows: Sequence[Row]
+) -> list[tuple[str, list[Image.Image]]]:
+    """Each row with the images of SAMPLE random photos of its indices (rows index into `scored`)."""
+    rng = np.random.default_rng(SEED)
+    picks = [(label, sample(members, rng)) for label, members in rows]
+    needed = sorted({int(i) for _, chosen in picks for i in chosen})
+    platforms = scored["platform"].to_list()
+    photo_ids = scored["photo_id"].to_list()
+    keys = pl.DataFrame(
+        {"platform": [platforms[i] for i in needed], "photo_id": [photo_ids[i] for i in needed]},
+        schema={"platform": pl.String, "photo_id": pl.String},
+    )
+    tiles = tiles_of(fs, shard_of(api, fs, keys))
+    return [
+        (label, [tiles[k] for k in ((platforms[i], photo_ids[i]) for i in chosen) if k in tiles])
+        for label, chosen in picks
+    ]
+
+
+def draw(title: str, rows: Sequence[tuple[str, list[Image.Image]]]) -> Image.Image:
+    """One row of SAMPLE tiles per band, the first row on top, with its label on the left."""
+    width = LABEL_WIDTH + SAMPLE * (TILE + GAP)
+    height = TITLE_HEIGHT + len(rows) * (TILE + GAP)
+    canvas = Image.new("RGB", (width, height), "white")
+    draw_on = ImageDraw.Draw(canvas)
+    font = ImageFont.load_default(size=FONT_SIZE)
+    draw_on.text((GAP, GAP), title, fill="black", font=font)
+    for r, (label, tiles) in enumerate(rows):
+        top = TITLE_HEIGHT + r * (TILE + GAP)
+        draw_on.text((GAP, top + TILE // 2), label, fill="black", font=font, anchor="lm")
+        for c in range(SAMPLE):
+            left = LABEL_WIDTH + c * (TILE + GAP)
+            if c < len(tiles):
+                canvas.paste(tiles[c], (left, top))
+            else:
+                draw_on.rectangle((left, top, left + TILE - 1, top + TILE - 1), fill=(225, 225, 225))
+    return canvas
+
+
+def _title(source: str, detail: str) -> str:
+    return f'{source}: landscape score, "{PROMPT}", {detail}'
+
+
+def preview(api: HubApi, fs: HubFs, out: Path) -> list[Path]:  # pragma: no cover
+    """One preview per source, in rows at fixed quantiles of its scores. Nothing is uploaded."""
+    out.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for source in PUBLISHED:
+        scored = read_scores(api, fs, source)
+        rows = quantile_rows(scored[SCORE].to_numpy())
+        image = draw(_title(source, "quantiles"), sampled_rows(api, fs, scored, rows))
+        path = out / f"preview_{source}.jpg"
+        image.save(path, quality=JPEG_QUALITY)
+        paths.append(path)
+        print(f"{source}: preview written to {path}", flush=True)
+    return paths
+
+
+def publish(
+    api: HubApi, fs: HubFs, work: Path, thresholds: dict[str, tuple[float, ...]]
+) -> list[tuple[Path, str]]:
+    """One mosaic per source at its thresholds, the highest band on top. Returns each file and repo path."""
+    missing = [s for s in PUBLISHED if s not in thresholds]
+    if missing:
+        raise ValueError(f"no thresholds for {', '.join(missing)} in dataset/landscape_thresholds.json")
+    files = []
+    for source in PUBLISHED:
+        scored = read_scores(api, fs, source)
+        bands = score_bands(thresholds[source])
+        members = band_members(scored[SCORE].to_numpy(), bands)
+        rows = [(band_label(b), m) for b, m in zip(bands, members, strict=True)]
+        image = draw(_title(source, "any licence"), sampled_rows(api, fs, scored, rows[::-1]))
+        repo_path = ASSET.format(source=source)
+        local = work / Path(repo_path).name
+        local.parent.mkdir(parents=True, exist_ok=True)
+        image.save(local, quality=JPEG_QUALITY)
+        files.append((local, repo_path))
+        print(f"{source}: {len(scored)} scored photos, {len(bands)} bands", flush=True)
+    return files
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m recovery landscape-mosaic",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    modes = parser.add_subparsers(dest="mode", required=True)
+    previews = modes.add_parser("preview", help="quantile rows, written to --out")
+    previews.add_argument("--out", type=Path, default=None, help="folder of the preview files")
+    modes.add_parser("publish", help="the mosaics of the thresholds, uploaded to the dataset")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    args = _parser().parse_args(argv)
+    token = hf_token()
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    if args.mode == "preview":
+        preview(api, fs, args.out or work_root() / "preview")
+        return
+    files = publish(api, fs, work_root() / "mosaics", load_thresholds())
+    hub.commit(api, files, [], "Add the landscape score mosaics")
+
+
+if __name__ == "__main__":
+    main()

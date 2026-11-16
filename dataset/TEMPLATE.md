@@ -18,12 +18,12 @@ configs:
   data_files: "data/kartaview/*.parquet"
 - config_name: inat_landscape
   data_files: "data/inat_landscape/*.parquet"
-- config_name: pano360
-  data_files: "pano360/*/*.parquet"
 - config_name: shape360
   data_files: "shape360/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
+- config_name: scores
+  data_files: "scores/*/*.parquet"
 - config_name: index
   data_files: "index/*.parquet"
 ---
@@ -115,17 +115,31 @@ config `contrast_ge_0_04`, read only.
 
 ![What the photos of each H3 cell show, as a colour (PCA of the embeddings of the same photos)](assets/inat_landscape_pca.png)
 
-## 360° photos
+## Landscape score
 
-Check 1, the panorama tag: photos whose image carries XMP `GPano:ProjectionType`. {pano_flagged} of
-{pano_checked} stored photos carry it. Most platforms remove this metadata, so a low count does not mean few 360°
-photos. The config `pano360` holds the flagged photos, whole rows, with their `projection`.
+Each stored photo of the four platforms (not `inat_landscape`, which has its own scores) has a score in the config
+`scores`, column `score_landscape`: its SigLIP2 embedding against the prompt "a photo of a landscape", as in
+[NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering). It is
+`sigmoid(scale * cosine + bias)`, with the scale and the bias of the model. No negative prompt is used. {landscape_scored}
+photos have a score.
 
-{pano_table}
+Three thresholds per platform were chosen by eye, from the mosaics below. They are not validated. Each mosaic has one
+row per band, the highest on top, with six random photos of any licence per row. The two bottom rows show the photos
+that the lowest threshold removes.
+
+{landscape_score_table}
+
+![Landscape score mosaic, flickr](assets/landscape_score_flickr.jpg)
+
+![Landscape score mosaic, mapillary](assets/landscape_score_mapillary.jpg)
+
+![Landscape score mosaic, inaturalist](assets/landscape_score_inaturalist.jpg)
+
+![Landscape score mosaic, kartaview](assets/landscape_score_kartaview.jpg)
 
 ## 2:1 panoramas (shape and edges)
 
-Check 2: images at least 400 px wide and within 2% of twice as wide as high, whose left and right edges join up the
+Images at least 400 px wide and within 2% of twice as wide as high, whose left and right edges join up the
 way a full-turn picture does (score between 1.5 and 3.1). {shape_flagged} of {shape_checked} stored photos are
 flagged; {shape_candidates} of them are 2:1 candidates. The limits were fitted to 15 photos labelled by eye, so
 treat the flagged set as a first pass to review. The config `shape360` holds the flagged photos, whole rows, with

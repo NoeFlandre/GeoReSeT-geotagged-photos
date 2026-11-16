@@ -5,21 +5,25 @@ Run:  RECOVERY_ROOT=... HF_TOKEN=... python -m recovery card   (writes and uploa
 
 from __future__ import annotations
 
+import shutil
 from datetime import date
 from pathlib import Path
 
 import polars as pl
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
 from recovery.config import hf_token, work_root
+from recovery.hub import HubApi, HubFs
+from recovery.landscape_score import SCORE, load_thresholds
 from recovery.schema import LANDSCAPE
 from recovery.shape import in_band
 
 CARD_DIR = Path("dataset")
 TOP_LICENSES = 8
-NO_FLAGS = pl.DataFrame(schema={"platform": pl.String, "projection": pl.String})
 NO_SHAPE = pl.DataFrame(schema={"platform": pl.String, "candidate": pl.Boolean, "score": pl.Float64})
+NO_SCORES = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64})
+LANDSCAPE_RANKS = ("1st", "2nd", "3rd")
 
 
 def _markdown(headers: list[str], rows: list[list[str]]) -> str:
@@ -118,16 +122,6 @@ def _flag_table(flags: pl.DataFrame, flagged: pl.Expr, label: str, candidates: b
     return _markdown(headers, rows)
 
 
-def pano_totals(flags: pl.DataFrame) -> dict[str, str]:
-    """Stored photos checked for a panorama tag, and how many carry one."""
-    return _flag_totals("pano", flags, pl.col("projection").is_not_null())
-
-
-def pano_table(flags: pl.DataFrame) -> str:
-    """Per platform: stored photos checked, photos with a panorama tag, and their share."""
-    return _flag_table(flags, pl.col("projection").is_not_null(), "panorama tag")
-
-
 def shape_totals(shape: pl.DataFrame) -> dict[str, str]:
     """Photos checked for the shape check, the 2:1 candidates among them, and those flagged."""
     return {
@@ -141,14 +135,26 @@ def shape_table(shape: pl.DataFrame) -> str:
     return _flag_table(shape, in_band(pl.col("score")), "flagged", candidates=True)
 
 
+def landscape_score_table(scores: pl.DataFrame, thresholds: dict[str, tuple[float, ...]]) -> str:
+    """Per platform: scored photos, its three thresholds, and the photos at or above each one."""
+    headers = ["platform", "scored photos", "thresholds", *(f"at or above the {r}" for r in LANDSCAPE_RANKS)]
+    rows = []
+    for source, values in thresholds.items():
+        mine = scores.filter(pl.col("platform") == source)[SCORE]
+        kept = [f"{int((mine >= t).sum()):,}" for t in values]
+        rows.append([source, f"{len(mine):,}", " / ".join(f"{t:.3g}" for t in values), *kept])
+    return _markdown(headers, rows)
+
+
 def render(
     index: pl.DataFrame,
     template: str,
     generated: date,
-    flags: pl.DataFrame = NO_FLAGS,
     shape: pl.DataFrame = NO_SHAPE,
+    scores: pl.DataFrame = NO_SCORES,
+    thresholds: dict[str, tuple[float, ...]] | None = None,
 ) -> str:
-    """The card: template text with every statistic filled from the index and the flags."""
+    """The card: template text with every statistic filled from the index, the shape flags and the scores."""
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
     embedded = int((index["embedded"] & (index["status"] == "ok")).sum())
@@ -163,10 +169,10 @@ def render(
         status_table=status_table(index),
         license_table=license_table(index),
         **landscape_stats(index),
-        **pano_totals(flags),
-        pano_table=pano_table(flags),
         **shape_totals(shape),
         shape_table=shape_table(shape),
+        landscape_scored=f"{scores.height:,}",
+        landscape_score_table=landscape_score_table(scores, thresholds or {}),
     )
 
 
@@ -175,22 +181,46 @@ def _read_or(path: Path, empty: pl.DataFrame) -> pl.DataFrame:
     return pl.read_parquet(path) if path.exists() else empty
 
 
+def _read_scores(folder: Path) -> pl.DataFrame:
+    """The landscape scores of every source under `folder` (scores/<source>/*.parquet), or none."""
+    files = sorted(folder.glob("*/*.parquet"))
+    if not files:
+        return NO_SCORES
+    return pl.read_parquet(files, columns=["platform", "photo_id", SCORE])
+
+
 def write_card(index_folder: Path, card_dir: Path) -> Path:
-    """Write dataset/README.md from the index parts in `index_folder` and the flags beside it (if any)."""
+    """Write dataset/README.md from the index parts in `index_folder`, and the shape flags and scores."""
     parts = sorted(index_folder.glob("part-*.parquet"))
     index = pl.read_parquet(parts, columns=["platform", "photo_id", "status", "bytes", "license", "embedded"])
-    flags = _read_or(index_folder.parent / "pano360" / "flags.parquet", NO_FLAGS)
     shape = _read_or(index_folder.parent / "shape360" / "flags.parquet", NO_SHAPE)
+    scores = _read_scores(index_folder.parent / "scores")
+    thresholds_file = card_dir / "landscape_thresholds.json"
+    thresholds = load_thresholds(thresholds_file) if thresholds_file.exists() else {}
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
-    target.write_text(render(index, template, date.today(), flags, shape), encoding="utf-8")
+    text = render(index, template, date.today(), shape, scores, thresholds)
+    target.write_text(text, encoding="utf-8")
     return target
 
 
-def main() -> None:
+def pull_inputs(api: HubApi, fs: HubFs, work: Path) -> None:  # pragma: no cover
+    """Copy the index, the scores and the flags of the Hub into `work`, where write_card reads them."""
+    copies = {path: work / path for path in hub.list_files(api, "index/") + hub.list_files(api, "scores/")}
+    for path in hub.list_files(api, "flags/"):
+        copies[path] = work / Path(path).stem / "flags.parquet"
+    for repo_path, local in copies.items():
+        local.parent.mkdir(parents=True, exist_ok=True)
+        with fs.open(f"datasets/{hub.REPO}/{repo_path}", "rb") as source, local.open("wb") as target:
+            shutil.copyfileobj(source, target)
+
+
+def main() -> None:  # pragma: no cover
     token = hf_token()
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    pull_inputs(api, fs, work_root())
     card = write_card(work_root() / "index", CARD_DIR)
-    hub.commit(HfApi(token=token), [(card, "README.md")], [], "Update the dataset card")
+    hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
 
 
 if __name__ == "__main__":

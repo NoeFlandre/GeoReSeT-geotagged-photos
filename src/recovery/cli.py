@@ -37,10 +37,16 @@ COMMANDS: dict[str, Command] = {
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
     "index": Command("recovery.index", "status of every photo of the source table", takes_options=False),
-    "pano": Command(
-        "recovery.pano", "360 degree tag check of the stored images (check 1)", takes_options=False
+    "shape": Command("recovery.shape", "2:1 shape check of the stored images", takes_options=True),
+    "mapillary-fetch": Command(
+        "recovery.mapillary_fetch", "capped fetch of the mapillary:// photos (Graph API)", takes_options=True
     ),
-    "shape": Command("recovery.shape", "2:1 shape check of the stored images (check 2)", takes_options=True),
+    "landscape-score": Command(
+        "recovery.landscape_score", "landscape score of the embedded photos (one prompt)", takes_options=True
+    ),
+    "landscape-mosaic": Command(
+        "recovery.landscape_mosaic", "mosaics of the landscape score bands, for the card", takes_options=True
+    ),
     "maps": Command("recovery.maps", "the two maps of the landscape subset", takes_options=False),
     "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),

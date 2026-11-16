@@ -1,4 +1,4 @@
-"""Shape check of the 360° search: a 2:1 image whose two edges join up. Check 2.
+"""Shape check of the 360° search: a 2:1 image whose two edges join up.
 
 An equirectangular panorama is twice as wide as it is high, and it wraps around: its left edge and its right
 edge show the same place. For each stored image at least MIN_WIDTH wide and within RATIO_TOLERANCE of 2:1, the

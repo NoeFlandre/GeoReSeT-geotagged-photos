@@ -18,7 +18,8 @@ embed      SigLIP2 embedding of each stored photo (GPU if any)   -> embeddings/<
 landscape_embeddings  copy the subset's embeddings, read only    -> embeddings/inat_landscape/part-NNNNN.parquet
 reshard    split any Parquet file above 50 MB, same rows         -> replaces the big files, one commit per group
 index      status of every photo of the source table             -> index/part-NNNNN.parquet
-pano       360-degree tag check of every stored image (resumable) -> flags/pano360.parquet, pano360/
+landscape-score   landscape score of each embedded photo (sigmoid, one prompt; Grid'5000) -> scores/<source>/shard-NNNNN.parquet
+landscape-mosaic  three thresholds per source, one mosaic each (preview, then publish)  -> assets/landscape_score_<source>.jpg
 maps       the two maps of the landscape subset                  -> dataset/assets/*.png
 card       dataset card, statistics computed from the index       -> README.md of the dataset
 verify     every file under 50 MB, every photo stored once        -> report, exit status 1 on failure
@@ -49,8 +50,10 @@ PYTHONPATH=src uv run python -m recovery embed --source mapillary        # one r
 PYTHONPATH=src uv run python -m recovery landscape-embeddings
 PYTHONPATH=src uv run python -m recovery reshard --source kartaview      # once per source, after its fetch
 PYTHONPATH=src uv run python -m recovery index
-PYTHONPATH=src uv run python -m recovery pano
 PYTHONPATH=src uv run python -m recovery shape
+PYTHONPATH=src uv run python -m recovery landscape-score       # heavy: run on Grid'5000 (scripts/g5k/landscape.oar)
+PYTHONPATH=src uv run python -m recovery landscape-mosaic preview
+PYTHONPATH=src uv run python -m recovery landscape-mosaic publish
 PYTHONPATH=src uv run python -m recovery maps
 PYTHONPATH=src uv run python -m recovery card
 PYTHONPATH=src uv run python -m recovery origin                         # once, for shards stored without origin

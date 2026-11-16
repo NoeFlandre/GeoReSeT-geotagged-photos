@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Grid'5000 OAR batch job, one CPU node: the landscape score of the embedded photos, and its mosaics.
+#
+#   oarsub -l "host=1,walltime=1:00:00" -p "gpu_count=0" "$HOME/georeset/scripts/g5k/landscape.oar score"
+#   oarsub -l "host=1,walltime=1:00:00" -p "gpu_count=0" "$HOME/georeset/scripts/g5k/landscape.oar preview"
+#   oarsub -l "host=1,walltime=1:00:00" -p "gpu_count=0" "$HOME/georeset/scripts/g5k/landscape.oar publish"
+#
+# score:   scores every embedding shard that has no score file, and uploads the scores (scores/<source>/).
+# preview: quantile mosaics of each source, written to $HOME/georeset-preview. Nothing is uploaded.
+# publish: the mosaics at the thresholds of dataset/landscape_thresholds.json, then the dataset card.
+set -euo pipefail
+
+MODE="${1:?usage: landscape.oar score|preview|publish}"
+REPO_DIR="${REPO_DIR:-$HOME/georeset}"
+BASE="/tmp/georeset-$USER-$MODE"
+# A copy on the node /tmp: a `rsync` to the NFS /home while the job runs does not stop it.
+if [ "$0" != "$BASE/landscape.oar" ]; then
+    mkdir -p "$BASE" && cp "$0" "$BASE/landscape.oar"
+    exec bash "$BASE/landscape.oar" "$@"
+fi
+WORK="$BASE/work"
+export UV_CACHE_DIR="$BASE/uv-cache" UV_PYTHON_INSTALL_DIR="$BASE/python" UV_LINK_MODE=copy
+export UV_PROJECT_ENVIRONMENT="$BASE/venv" HF_HOME="$BASE/hf" HF_HUB_DISABLE_PROGRESS_BARS=1
+# The write token of the Hub, saved on the site (mode 600). It is never in the repository.
+HF_TOKEN="$(cat "$HOME/.hf_token")"
+export HF_TOKEN RECOVERY_ROOT="$WORK" PYTHONPATH=src
+export PATH="$BASE/bin:$HOME/.local/bin:$PATH"
+mkdir -p "$WORK"
+
+command -v uv >/dev/null || curl -LsSf https://astral.sh/uv/0.11.32/install.sh \
+    | env UV_INSTALL_DIR="$BASE/bin" UV_NO_MODIFY_PATH=1 sh
+cd "$REPO_DIR"
+uv sync --locked --no-default-groups --group embed -q
+run() { uv run --no-sync python -m recovery "$@"; }
+
+case "$MODE" in
+    score) run landscape-score ;;
+    preview) run landscape-mosaic preview --out "$HOME/georeset-preview" ;;
+    publish) run landscape-mosaic publish && run card ;;
+    *) echo "unknown mode: $MODE" >&2; exit 2 ;;
+esac
