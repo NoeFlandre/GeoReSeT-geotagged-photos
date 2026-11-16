@@ -11,7 +11,7 @@ from PIL import Image
 from recovery import caption
 from recovery.caption import Completion, Settings
 
-SETTINGS = Settings(prompt="P", code_commit="abc", max_new_tokens=2, cap=8)
+SETTINGS = Settings(prompt_version="caption-v1", prompt="P", code_commit="abc", max_new_tokens=2, cap=8)
 IMAGE_STRUCT = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
 
 
@@ -61,17 +61,22 @@ def _put(path, table) -> None:
     pq.write_table(table, path)
 
 
-def test_the_prompt_file_is_the_version_named_in_the_code():
-    text = caption.load_prompt()
+@pytest.mark.parametrize("version", caption.PROMPT_VERSIONS)
+def test_each_prompt_version_has_its_file(version):
+    text = caption.load_prompt(version)
     assert text.startswith("You are analyzing representative ground-level photography")
-    assert text.endswith("describing the depicted real-world environment.")
-    assert caption.PROMPT_PATH.name == f"{caption.PROMPT_VERSION}.md"
+    assert "IMPORTANT CONSTRAINTS:" in text
+
+
+def test_v2_asks_for_one_paragraph_without_labels():
+    text = caption.load_prompt("caption-v2")
+    assert "one detailed, cohesive paragraph of plain prose" in text
+    assert text != caption.load_prompt("caption-v1")
 
 
 def test_load_prompt_drops_the_newline_at_the_end(tmp_path):
-    path = tmp_path / "prompt.md"
-    path.write_text("  one\ntwo\n", encoding="utf-8")
-    assert caption.load_prompt(path) == "one\ntwo"
+    (tmp_path / "caption-test.md").write_text("  one\ntwo\n", encoding="utf-8")
+    assert caption.load_prompt("caption-test", tmp_path) == "one\ntwo"
 
 
 def test_prompt_sha256_is_the_hash_of_the_text():
@@ -101,7 +106,7 @@ def test_a_caption_that_stops_keeps_the_first_budget():
     assert row["n_new_tokens"] == 2
     assert row["finish_reason"] == "stop"
     assert row["seed"] == caption.seed_for("flickr", "1")
-    assert row["prompt_version"] == caption.PROMPT_VERSION
+    assert row["prompt_version"] == "caption-v1"
     assert row["prompt_sha256"] == caption.prompt_sha256("P")
     assert row["model"] == caption.MODEL
     assert row["model_revision"] == caption.MODEL_REVISION
@@ -247,7 +252,20 @@ def test_main_captions_one_source_into_the_work_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(caption, "HfFileSystem", lambda token: api)
     monkeypatch.setattr(caption, "VllmCaptioner", lambda prompt: FakeCaptioner())
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
-    caption.main(["--source", "flickr", "--part", "0/1", "--budget-minutes", "5", "--code-commit", "abc"])
+    caption.main(
+        [
+            "--source",
+            "flickr",
+            "--part",
+            "0/1",
+            "--budget-minutes",
+            "5",
+            "--code-commit",
+            "abc",
+            "--prompt-version",
+            "caption-v2",
+        ]
+    )
     assert api.uploads == [("captions/flickr/shard-00000.parquet", "captions flickr")]
 
 
@@ -257,7 +275,18 @@ def test_main_runs_the_pilot_when_asked(tmp_path, monkeypatch):
     monkeypatch.setattr(caption, "HfApi", lambda token: api)
     monkeypatch.setattr(caption, "HfFileSystem", lambda token: api)
     monkeypatch.setattr(caption, "VllmCaptioner", lambda prompt: FakeCaptioner())
-    caption.main(["--pilot", str(tmp_path / "pilot"), "--per-source", "1", "--max-new-tokens", "4"])
+    caption.main(
+        [
+            "--pilot",
+            str(tmp_path / "pilot"),
+            "--per-source",
+            "1",
+            "--max-new-tokens",
+            "4",
+            "--prompt-version",
+            "caption-v1",
+        ]
+    )
     assert pq.read_table(tmp_path / "pilot" / "captions-flickr.parquet").num_rows == 1
 
 
@@ -266,7 +295,12 @@ def test_main_needs_a_source_or_a_pilot(tmp_path, monkeypatch):
     monkeypatch.setattr(caption, "HfFileSystem", lambda token: FakeHub(tmp_path))
     monkeypatch.setattr(caption, "VllmCaptioner", lambda prompt: FakeCaptioner())
     with pytest.raises(SystemExit, match="--source is needed, or --pilot"):
-        caption.main([])
+        caption.main(["--prompt-version", "caption-v1"])
+
+
+def test_the_prompt_version_is_required(monkeypatch):
+    with pytest.raises(SystemExit):
+        caption.main(["--source", "flickr"])
 
 
 def test_part_is_k_of_n():

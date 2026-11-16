@@ -3,7 +3,8 @@
 Model: google/gemma-4-E4B-it at MODEL_REVISION, bfloat16, thinking off, IMAGE_BUDGET visual tokens per photo.
 Sampling: the model card's standard configuration (temperature 1.0, top_p 0.95, top_k 64), with a seed that
 depends on the photo only (its platform and photo_id), so a photo gets the same seed in every run.
-The prompt is prompts/<PROMPT_VERSION>.md. Every row records the prompt version and its SHA-256, the model
+The prompt is prompts/<version>.md, the version given by --prompt-version. Every row records the prompt
+version and its SHA-256, the model
 revision, the code commit, the sampling settings, the seed and the token counts.
 A caption cut at its token budget is generated again with twice the budget, up to MAX_NEW_TOKENS_CAP;
 `finish_reason` says whether the last try stopped on its own ("stop") or was cut ("length").
@@ -44,8 +45,8 @@ from recovery.schema import SOURCES
 
 MODEL = "google/gemma-4-E4B-it"
 MODEL_REVISION = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
-PROMPT_VERSION = "caption-v1"
-PROMPT_PATH = Path(__file__).parent / "prompts" / f"{PROMPT_VERSION}.md"
+PROMPT_VERSIONS = ("caption-v1", "caption-v2")
+PROMPT_DIR = Path(__file__).parent / "prompts"
 TEMPERATURE = 1.0
 TOP_P = 0.95
 TOP_K = 64
@@ -101,8 +102,9 @@ class Captioner(Protocol):
 
 @dataclass(frozen=True)
 class Settings:
-    """What a run uses and records: the prompt, the code commit, and the token budget of the first try."""
+    """What a run uses and records: the prompt version and text, the code commit, and the token budgets."""
 
+    prompt_version: str
     prompt: str
     code_commit: str
     max_new_tokens: int = MAX_NEW_TOKENS
@@ -113,7 +115,7 @@ class Settings:
             "platform": platform,
             "photo_id": photo_id,
             "caption": done.text.strip(),
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": self.prompt_version,
             "prompt_sha256": prompt_sha256(self.prompt),
             "model": MODEL,
             "model_revision": MODEL_REVISION,
@@ -130,9 +132,9 @@ class Settings:
         }
 
 
-def load_prompt(path: Path = PROMPT_PATH) -> str:
-    """The prompt text of a version: the file, without the newline at its end."""
-    return path.read_text(encoding="utf-8").strip()
+def load_prompt(version: str, directory: Path = PROMPT_DIR) -> str:
+    """The prompt text of a version: its file, without the newline at its end."""
+    return (directory / f"{version}.md").read_text(encoding="utf-8").strip()
 
 
 def prompt_sha256(prompt: str) -> str:
@@ -396,6 +398,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--pilot", type=Path, default=None, help="folder for a pilot: local files only")
     parser.add_argument("--per-source", type=int, default=400, help="pilot: photos per source")
     parser.add_argument(
+        "--prompt-version",
+        required=True,
+        choices=PROMPT_VERSIONS,
+        help="the prompt file prompts/<version>.md",
+    )
+    parser.add_argument(
         "--max-new-tokens", type=int, default=MAX_NEW_TOKENS, help="token budget of the first try"
     )
     parser.add_argument("--code-commit", default="unknown", help="commit of the code, recorded per row")
@@ -406,7 +414,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    settings = Settings(load_prompt(), args.code_commit, args.max_new_tokens)
+    settings = Settings(
+        args.prompt_version, load_prompt(args.prompt_version), args.code_commit, args.max_new_tokens
+    )
     captioner = VllmCaptioner(settings.prompt)
     if args.pilot is not None:
         pilot(api, fs, captioner, args.pilot, settings, per_source=args.per_source)

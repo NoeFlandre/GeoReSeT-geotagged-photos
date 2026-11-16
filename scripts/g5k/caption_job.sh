@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Gemma 4 E4B captions on Grid'5000. Modes:
 #   prepare  CPU job, once per site: the caption-env venv and the model files, on the shared home ($HOME).
-#   pilot    GPU job: the first photos of each source into $HOME/georeset-caption-pilot (local files, no upload),
-#            then 50 per source with a small first budget, to test that cut captions are generated again.
+#   pilot    GPU job: 400 photos per source (about 2,000) with prompt PILOT_PROMPT (default caption-v2), into
+#            $HOME/georeset-caption-pilot-<prompt> (local files, no upload).
 #   work     GPU job, submitted by g5k-dispatch (scripts/g5k/caption.dispatch.yaml): WORK_KEY is the source,
-#            SHARD_INDEX / SHARD_COUNT its part. Captions go to the Hub; the job stops after 40 minutes.
+#            SHARD_INDEX / SHARD_COUNT its part, PROMPT_VERSION the prompt. Captions go to the Hub; the job stops
+#            after 40 minutes.
 set -euo pipefail
 MODE="${1:?usage: caption_job.sh prepare|pilot|work}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -37,17 +38,15 @@ case "$MODE" in
     prepare) prepare ;;
     pilot)
         job
-        COMMIT="$(git -C "$REPO" rev-parse HEAD)"
-        "$PY" -m recovery caption --pilot "$HOME/georeset-caption-pilot" --per-source 400 \
-            --max-new-tokens 1024 --code-commit "$COMMIT"
-        # The same path with a budget too small for most captions: every cut caption must be generated again.
-        "$PY" -m recovery caption --pilot "$HOME/georeset-caption-pilot-retry" --per-source 50 \
-            --max-new-tokens 128 --code-commit "$COMMIT"
+        PROMPT="${PILOT_PROMPT:-caption-v2}"
+        "$PY" -m recovery caption --pilot "$HOME/georeset-caption-pilot-$PROMPT" --per-source 400 \
+            --prompt-version "$PROMPT" --max-new-tokens 1024 --code-commit "$(git -C "$REPO" rev-parse HEAD)"
         ;;
     work)
         job
         "$PY" -m recovery caption --source "${WORK_KEY:?set by g5k-dispatch}" \
             --part "${SHARD_INDEX:?}/${SHARD_COUNT:?}" --budget-minutes 40 \
+            --prompt-version "${PROMPT_VERSION:?set by g5k-dispatch}" \
             --code-commit "$(git -C "$REPO" rev-parse HEAD)"
         ;;
     *) echo "unknown mode: $MODE" >&2; exit 2 ;;
