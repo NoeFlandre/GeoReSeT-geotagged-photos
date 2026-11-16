@@ -23,6 +23,10 @@ sites:
   - {site: sophia, cluster: esterel36, gpu_model: "A100-PCIE-40GB", memory_gb: 40, queue: besteffort}
   - {site: sophia, cluster: esterel33, gpu_model: "A40", memory_gb: 48, queue: besteffort}
   - {site: sophia, cluster: esterel34, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: sophia, cluster: esterel35, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: sophia, cluster: esterel39, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: sophia, cluster: esterel40, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: nancy, cluster: grat, gpu_model: "A100-SXM4-40GB", memory_gb: 40, queue: besteffort}
   - {site: lille, cluster: chuc, gpu_model: "A100-SXM4-40GB", memory_gb: 40, queue: besteffort}
   - {site: sophia, cluster: esterel17, gpu_model: "RTX A6000", memory_gb: 48, queue: besteffort}
   - {site: rennes, cluster: abacus27, gpu_model: "H100 NVL", memory_gb: 96, queue: besteffort}
