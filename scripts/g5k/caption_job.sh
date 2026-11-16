@@ -32,6 +32,9 @@ job() {
     export VLLM_USE_FLASHINFER_SAMPLER=0
     export TORCHINDUCTOR_CACHE_DIR="$WORK/inductor" XDG_CACHE_HOME="$WORK/xdg" PYTHONPATH="$REPO/src"
     nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+    # The model comes from the Hub into node-local disk: reading it from the shared home took 15-20 minutes a job.
+    export HF_HOME="$WORK/hf"
+    PYTHONPATH="$REPO/src" "$PY" -c "import recovery.caption as c; from huggingface_hub import snapshot_download; snapshot_download(c.MODEL, revision=c.MODEL_REVISION)"
 }
 
 case "$MODE" in
