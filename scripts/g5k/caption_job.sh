@@ -26,14 +26,16 @@ prepare() {
 job() {
     WORK="/tmp/georeset-caption-${OAR_JOB_ID:-$$}"
     mkdir -p "$WORK"
-    trap 'rm -rf "$WORK"' EXIT
+    HFDIR="/dev/shm/georeset-hf-${OAR_JOB_ID:-$$}"
+    trap 'rm -rf "$WORK" "$HFDIR"' EXIT
     export RECOVERY_ROOT="$WORK/recovery" VLLM_CACHE_ROOT="$WORK/vllm"
     # The FlashInfer sampler needs nvcc to compile its kernels, which the nodes lack; vLLM falls back to torch.
     export VLLM_USE_FLASHINFER_SAMPLER=0
     export TORCHINDUCTOR_CACHE_DIR="$WORK/inductor" XDG_CACHE_HOME="$WORK/xdg" PYTHONPATH="$REPO/src"
     nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
-    # The model comes from the Hub into node-local disk: reading it from the shared home took 15-20 minutes a job.
-    export HF_HOME="$WORK/hf"
+    # The model comes from the Hub into memory (/dev/shm): reading it from the shared home took 15-20 minutes a job,
+    # and the node's disk is too small for it. Deleted when the job ends.
+    export HF_HOME="$HFDIR"
     PYTHONPATH="$REPO/src" "$PY" -c "import recovery.caption as c; from huggingface_hub import snapshot_download; snapshot_download(c.MODEL, revision=c.MODEL_REVISION)"
 }
 
