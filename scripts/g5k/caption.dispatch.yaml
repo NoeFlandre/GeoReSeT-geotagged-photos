@@ -10,9 +10,9 @@ limits: {per_site: 24, total: 60, besteffort: 4, per_item: 60, items_per_job: 1}
 # GPUs with bf16 and 40 GB or more, all besteffort: they run on idle GPUs and may be killed when others need them.
 # A site that is not prepared yet fails the ready check and is skipped.
 sites:
-  - {site: nancy, cluster: granite, gpu_model: "RTX PRO 6000 Blackwell Server Edition", memory_gb: 96, queue: besteffort}
-  - {site: nancy, cluster: gres, gpu_model: "L40S", memory_gb: 48, queue: besteffort}
-  - {site: nancy, cluster: gruss, gpu_model: "A40", memory_gb: 48, queue: besteffort}
+  - {site: nancy, cluster: granite, gpu_model: "RTX PRO 6000 Blackwell Server Edition", memory_gb: 96}
+  - {site: nancy, cluster: gres, gpu_model: "L40S", memory_gb: 48}
+  - {site: nancy, cluster: gruss, gpu_model: "A40", memory_gb: 48}
   - {site: sophia, cluster: musa, gpu_model: "H100 NVL", memory_gb: 96, queue: besteffort}
   - {site: sophia, cluster: esterel45, gpu_model: "RTX PRO 6000 Blackwell Server Edition", memory_gb: 96, queue: besteffort}
   - {site: sophia, cluster: esterel36, gpu_model: "A100-PCIE-40GB", memory_gb: 40, queue: besteffort}
