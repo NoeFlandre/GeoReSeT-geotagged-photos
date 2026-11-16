@@ -18,6 +18,7 @@ from recovery.config import hf_token
 from recovery.schema import SOURCES
 
 GPU_MEMORY_GB = 40  # the model in bfloat16 with its cache: only GPUs of 40 GB or more
+PARTS = 60  # up to this many jobs of one source run at once, each on its own part of the shards
 PROMPT_VERSION = "caption-v2"  # the prompt of the full run, as approved from the pilot
 
 
@@ -31,7 +32,7 @@ class WorkItem:
     remaining: int
     done: int
     exclusive: bool = False
-    parts: int = 60  # up to 60 jobs of one source run at once, each on its own part of the shards
+    parts: int = PARTS
     env: dict[str, str] = field(default_factory=lambda: {"PROMPT_VERSION": PROMPT_VERSION})
 
 

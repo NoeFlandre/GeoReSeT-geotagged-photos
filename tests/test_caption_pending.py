@@ -27,9 +27,10 @@ def test_work_items_list_the_sources_with_shards_left_most_pending_first(tmp_pat
     assert items == [WorkItem("flickr", 40, 2, 1), WorkItem("mapillary", 40, 1, 1)]
 
 
-def test_a_work_item_is_exclusive_and_needs_a_40_gb_gpu():
+def test_a_work_item_runs_in_parts_and_needs_a_40_gb_gpu():
     item = WorkItem("flickr", 40, 2, 1)
-    assert item.exclusive
+    assert not item.exclusive
+    assert item.parts == caption_pending.PARTS == 60
     assert item.memory_gb == caption_pending.GPU_MEMORY_GB == 40
 
 
