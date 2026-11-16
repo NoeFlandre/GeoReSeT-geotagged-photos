@@ -27,6 +27,8 @@ job() {
     mkdir -p "$WORK"
     trap 'rm -rf "$WORK"' EXIT
     export RECOVERY_ROOT="$WORK/recovery" VLLM_CACHE_ROOT="$WORK/vllm"
+    # The FlashInfer sampler needs nvcc to compile its kernels, which the nodes lack; vLLM falls back to torch.
+    export VLLM_USE_FLASHINFER_SAMPLER=0
     export TORCHINDUCTOR_CACHE_DIR="$WORK/inductor" XDG_CACHE_HOME="$WORK/xdg" PYTHONPATH="$REPO/src"
     nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 }
