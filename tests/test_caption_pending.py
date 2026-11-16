@@ -43,6 +43,7 @@ def test_pending_prints_the_items_as_json(tmp_path, monkeypatch, capsys):
         "memory_gb": 40,
         "remaining": 2,
         "done": 1,
-        "exclusive": True,
+        "exclusive": False,
+        "parts": 60,
         "env": {"PROMPT_VERSION": "caption-v2"},
     }

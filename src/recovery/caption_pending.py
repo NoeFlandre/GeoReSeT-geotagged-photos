@@ -30,7 +30,8 @@ class WorkItem:
     memory_gb: int
     remaining: int
     done: int
-    exclusive: bool = True
+    exclusive: bool = False
+    parts: int = 60  # up to 60 jobs of one source run at once, each on its own part of the shards
     env: dict[str, str] = field(default_factory=lambda: {"PROMPT_VERSION": PROMPT_VERSION})
 
 
