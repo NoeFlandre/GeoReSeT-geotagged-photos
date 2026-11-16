@@ -18,6 +18,8 @@ from recovery.config import hf_token
 from recovery.hub import HubApi, HubFs
 from recovery.schema import MAX_FILE_BYTES
 
+PROGRESS_EVERY = 500
+
 
 @dataclass(frozen=True)
 class Report:
@@ -33,18 +35,22 @@ class Report:
 
 
 def _stored_counts(fs: HubFs, shards: list[str]) -> Counter[tuple[str, str]]:
+    """How many times each photo has status ok. Shards are read a batch at a time, with progress printed."""
     counts: Counter[tuple[str, str]] = Counter()
-    for table in hub.read_each(fs, shards, ["platform", "photo_id", "status"]):
-        counts.update(
-            (p, i)
-            for p, i, s in zip(
-                table["platform"].to_pylist(),
-                table["photo_id"].to_pylist(),
-                table["status"].to_pylist(),
-                strict=True,
+    for start in range(0, len(shards), PROGRESS_EVERY):
+        batch = shards[start : start + PROGRESS_EVERY]
+        for table in hub.read_each(fs, batch, ["platform", "photo_id", "status"]):
+            counts.update(
+                (p, i)
+                for p, i, s in zip(
+                    table["platform"].to_pylist(),
+                    table["photo_id"].to_pylist(),
+                    table["status"].to_pylist(),
+                    strict=True,
+                )
+                if s == "ok"
             )
-            if s == "ok"
-        )
+        print(f"read {start + len(batch):,} of {len(shards):,} shards", flush=True)
     return counts
 
 
