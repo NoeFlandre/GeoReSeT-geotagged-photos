@@ -5,8 +5,8 @@ name: georeset-caption
 pending: bash $HOME/georeset/scripts/g5k/caption_pending.sh
 job: bash $HOME/georeset/scripts/g5k/caption_job.sh work
 ready: test -x $HOME/georeset/scripts/g5k/caption-env/.venv/bin/python -a -f $HOME/.hf_token -a -d $HOME/.cache/georeset-hf
-# Caps count every job of the user, the embedding dispatcher's too: the same values it uses.
-limits: {per_site: 24, total: 60, besteffort: 4, per_item: 60, items_per_job: 1}
+# Caps count every job of the user. Besteffort raised to 12 after Grid'5000 staff approved it.
+limits: {per_site: 24, total: 60, besteffort: 12, per_item: 60, items_per_job: 1}
 # GPUs with bf16 and 40 GB or more, all besteffort: they run on idle GPUs and may be killed when others need them.
 # A site that is not prepared yet fails the ready check and is skipped.
 sites:
