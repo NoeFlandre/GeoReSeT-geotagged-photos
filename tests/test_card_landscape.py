@@ -99,9 +99,7 @@ def test_write_card_without_scores_or_thresholds_leaves_the_table_empty(tmp_path
     assert card.write_card(folder, dataset).read_text(encoding="utf-8") == "0"
 
 
-def test_pull_inputs_copies_the_index_the_scores_and_the_flags_where_write_card_reads_them(
-    tmp_path, hub_root
-):
+def test_pull_inputs_copies_the_flags_where_write_card_reads_them(tmp_path, hub_root):
     part = tmp_path / "part.parquet"
     SCORES.write_parquet(part)
     flags = tmp_path / "flags.parquet"
@@ -116,6 +114,5 @@ def test_pull_inputs_copies_the_index_the_scores_and_the_flags_where_write_card_
     )
     work = tmp_path / "work"
     card.pull_inputs(hub, hub, work)
-    assert (work / "index" / "part-00000.parquet").is_file()
-    assert (work / "scores" / "flickr" / "shard-00000.parquet").is_file()
     assert (work / "shape360" / "flags.parquet").is_file()
+    assert not (work / "index").exists()

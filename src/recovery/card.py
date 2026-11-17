@@ -319,22 +319,20 @@ def write_card(
 
 
 def pull_inputs(api: HubApi, fs: HubFs, work: Path) -> None:  # pragma: no cover
-    """Copy the index, the scores and the flags of the Hub into `work`, where write_card reads them."""
-    copies = {path: work / path for path in hub.list_files(api, "index/") + hub.list_files(api, "scores/")}
-    for path in hub.list_files(api, "flags/"):
-        copies[path] = work / Path(path).stem / "flags.parquet"
+    """Copy the flags of the Hub into `work`, where write_card reads them (few files, one at a time)."""
+    copies = {path: work / Path(path).stem / "flags.parquet" for path in hub.list_files(api, "flags/")}
     for repo_path, local in copies.items():
         local.parent.mkdir(parents=True, exist_ok=True)
         with fs.open(f"datasets/{hub.REPO}/{repo_path}", "rb") as source, local.open("wb") as target:
             shutil.copyfileobj(source, target)
 
 
-def pull_captions(work: Path, token: str | None) -> None:  # pragma: no cover
-    """Copy every caption file of the Hub into `work/captions`, many at a time."""
+def pull_parquet(work: Path, token: str | None) -> None:  # pragma: no cover
+    """Copy the index, the scores and the captions of the Hub into `work`, many files at a time."""
     snapshot_download(
         hub.REPO,
         repo_type="dataset",
-        allow_patterns="captions/*/*.parquet",
+        allow_patterns=["index/*.parquet", "scores/*/*.parquet", "captions/*/*.parquet"],
         local_dir=work,
         token=token,
         max_workers=16,
@@ -345,7 +343,7 @@ def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     pull_inputs(api, fs, work_root())
-    pull_captions(work_root(), token)
+    pull_parquet(work_root(), token)
     captioned = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
     card = write_card(work_root() / "index", CARD_DIR, captioned)
     hub.commit(api, [(card, "README.md")], [], "Update the dataset card")

@@ -108,7 +108,10 @@ def test_main_writes_and_uploads_the_card(tmp_path, monkeypatch, hub_root):
     monkeypatch.setattr(card, "CARD_DIR", dataset)
     hub = FakeHub(hub_root)
     monkeypatch.setattr(card, "HfApi", lambda token: hub)
+    downloads = []
+    monkeypatch.setattr(card, "snapshot_download", lambda *args, **kwargs: downloads.append(kwargs))
     card.main()
+    assert downloads[0]["local_dir"] == work
     assert "5 2 5 40.0%" in (dataset / "README.md").read_text(encoding="utf-8")
     assert hub.uploads == [("README.md", "Update the dataset card")]
 
