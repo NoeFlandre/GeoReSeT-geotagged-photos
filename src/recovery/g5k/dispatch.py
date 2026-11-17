@@ -183,14 +183,13 @@ class Dispatcher:
             views[site] = SiteView([], None) if seen is None else SiteView(seen[1], seen[0])
         return views
 
-    def _ended(self, site: str, job_id: str, job: Tracked, snapshot: dict[str, Any], now: datetime) -> None:
-        if job.role == "prepare":
-            if snapshot["ready"] != self.fingerprint:
-                self.blocked[job.key] = now + PREPARE_BLOCK
-            return
-        if not job.started:
-            return
-        if snapshot["stats"].get(job_id, 0):
+    def _prepare_ended(self, job: Tracked, snapshot: dict[str, Any], now: datetime) -> None:
+        if snapshot["ready"] != self.fingerprint:
+            self.blocked[job.key] = now + PREPARE_BLOCK
+
+    def _worker_ended(self, job: Tracked, shards: int, now: datetime) -> None:
+        """A worker with no finished shard is a failure of its cluster; MAX_FAILURES in a row block it."""
+        if shards:
             self.failures[job.key] = 0
             return
         self.failures[job.key] += 1
@@ -198,51 +197,72 @@ class Dispatcher:
             self.blocked[job.key] = now + BLOCK
             self.failures[job.key] = 0
 
+    def _ended(self, job_id: str, job: Tracked, snapshot: dict[str, Any], now: datetime) -> None:
+        if job.role == "prepare":
+            self._prepare_ended(job, snapshot, now)
+        elif job.started:
+            self._worker_ended(job, snapshot["stats"].get(job_id, 0), now)
+
+    def _track_site(self, site: str, jobs: list[Job], snapshot: dict[str, Any], now: datetime) -> None:
+        present = {job.id: job for job in jobs}
+        for (where, job_id), job in list(self.tracked.items()):
+            if where != site:
+                continue
+            if job_id in present:
+                job.started |= not present[job_id].waiting
+            else:
+                del self.tracked[(where, job_id)]
+                self._ended(job_id, job, snapshot, now)
+
     def _track(self, views: dict[str, SiteView], now: datetime) -> None:
         for site, view in views.items():
-            if view.snapshot is None:
-                continue
-            present = {job.id: job for job in view.jobs}
-            for (where, job_id), job in list(self.tracked.items()):
-                if where != site:
-                    continue
-                if job_id in present:
-                    job.started |= not present[job_id].waiting
-                else:
-                    del self.tracked[(where, job_id)]
-                    self._ended(site, job_id, job, view.snapshot, now)
+            if view.snapshot is not None:
+                self._track_site(site, view.jobs, view.snapshot, now)
+
+    def _clear_published(self, site: str, outbox: list[str]) -> None:
+        """Remove from an outbox the captions already on the Hub (a removal that failed before)."""
+        if old := [item for item in outbox if item in self.finished]:
+            self._try(lambda: self.grid.worksite(site, "remove-outbox", old))
+
+    def _pull(self, site: str, new: list[str]) -> None:
+        if not new:
+            return
+        try:
+            self.grid.pull_outbox(site, self.stage)
+        except GridError as error:
+            print(f"grid: {error}", flush=True)
+            return
+        for item in new:
+            self.staged.setdefault(item, set()).add(site)
 
     def _collect(self, views: dict[str, SiteView]) -> None:
         for site, view in views.items():
-            outbox = (view.snapshot or {}).get("outbox", [])
-            if old := [item for item in outbox if item in self.finished]:
-                self._try(lambda site=site, old=old: self.grid.worksite(site, "remove-outbox", old))
-            new = [item for item in outbox if item not in self.finished]
-            if not new:
-                continue
-            try:
-                self.grid.pull_outbox(site, self.stage)
-            except GridError as error:
-                print(f"grid: {error}", flush=True)
-                continue
-            for item in new:
-                self.staged.setdefault(item, set()).add(site)
+            self._clear_published(site, view.outbox())
+            self._pull(site, [item for item in view.outbox() if item not in self.finished])
+
+    def _clear_outboxes(self, chunk: list[str]) -> None:
+        by_site: dict[str, list[str]] = {}
+        for item in chunk:
+            for site in self.staged[item]:
+                by_site.setdefault(site, []).append(item)
+        for site, mine in sorted(by_site.items()):
+            self._try(lambda site=site, mine=mine: self.grid.worksite(site, "remove-outbox", mine))
+
+    def _publish(self, chunk: list[str]) -> None:
+        adds = [(self.stage / item, f"captions/{item}") for item in chunk]
+        hub.commit(self.api, adds, [], f"Captions: {len(chunk)} shards")
+        self._clear_outboxes(chunk)
+        for item in chunk:
+            (self.stage / item).unlink()
+            del self.staged[item]
+        self.finished |= set(chunk)
+        print(f"published {len(chunk)} caption shards", flush=True)
 
     def publish(self) -> None:
-        """Commit the collected captions, then clear them from the outboxes they came from."""
+        """Commit the collected captions, COMMIT_FILES per commit, then clear them from their outboxes."""
         items = [item for item in sorted(self.staged) if (self.stage / item).exists()]
         for start in range(0, len(items), COMMIT_FILES):
-            chunk = items[start : start + COMMIT_FILES]
-            adds = [(self.stage / item, f"captions/{item}") for item in chunk]
-            hub.commit(self.api, adds, [], f"Captions: {len(chunk)} shards")
-            for site in sorted({site for item in chunk for site in self.staged[item]}):
-                mine = [item for item in chunk if site in self.staged[item]]
-                self._try(lambda site=site, mine=mine: self.grid.worksite(site, "remove-outbox", mine))
-            for item in chunk:
-                (self.stage / item).unlink()
-                del self.staged[item]
-            self.finished |= set(chunk)
-            print(f"published {len(chunk)} caption shards", flush=True)
+            self._publish(items[start : start + COMMIT_FILES])
 
     def _submit(self, site: str, argv: list[str], key: str, role: str, now: datetime) -> None:
         """Submit one job. A cluster or a site preparation that refuses it waits REFUSED_BLOCK."""
@@ -256,7 +276,7 @@ class Dispatcher:
         else:
             self.blocked[key] = now + REFUSED_BLOCK
 
-    def _apply(self, step: Plan, now: datetime) -> None:
+    def _apply_queues(self, step: Plan) -> None:
         for site, live in step.reclaim.items():
             self._try(lambda site=site, live=live: self.grid.worksite(site, "reclaim", sorted(live)))
         for command, per_site in (("dequeue", step.dequeue), ("enqueue", step.enqueue)):
@@ -264,39 +284,49 @@ class Dispatcher:
                 self._try(lambda c=command, s=site, i=items: self.grid.worksite(s, c, i))
         for site, ids in step.cancel.items():
             self._try(lambda site=site, ids=ids: self.grid.cancel(site, ids))
+
+    def _apply_jobs(self, step: Plan, now: datetime) -> None:
         for target, kind, walltime in step.submit:
             budget = int(walltime.total_seconds() // 60) - WORKER_MARGIN_MIN
             command = f"bash {WORKER_SCRIPT} {budget} {self.code_commit}"
             argv = oar.worker_command(target, kind, walltime, command)
             self._submit(target.site, argv, f"{target.site}/{target.cluster}", "worker", now)
         for site, kind in step.prepare:
-            argv = oar.prepare_command(
-                kind, oar.PREPARE_WALLTIME, f"bash {PREPARE_SCRIPT} {self.fingerprint}"
+            command = f"bash {PREPARE_SCRIPT} {self.fingerprint}"
+            self._submit(
+                site,
+                oar.prepare_command(kind, oar.PREPARE_WALLTIME, command),
+                f"{site}/prepare",
+                "prepare",
+                now,
             )
-            self._submit(site, argv, f"{site}/prepare", "prepare", now)
+
+    def _publish_if_due(self, now: datetime) -> None:
+        """Publish at most every PUBLISH_S seconds; the first cycle starts the clock."""
+        if self._published_at is None:
+            self._published_at = now
+        if (now - self._published_at).total_seconds() >= PUBLISH_S:
+            self.publish()
+            self._published_at = now
 
     def cycle(self, now: datetime) -> bool:
         """One step; True once every caption is on the Hub."""
         views = self._observe()
         self._track(views, now)
         self._collect(views)
-        if self._published_at is None:
-            self._published_at = now
-        if (now - self._published_at).total_seconds() >= PUBLISH_S:
-            self.publish()
-            self._published_at = now
-        blocked = {key for key, until in self.blocked.items() if until > now}
+        self._publish_if_due(now)
         step = plan(
             self.items,
             self.finished,
             views,
             now=now,
             fingerprint=self.fingerprint,
-            blocked=blocked,
+            blocked={key for key, until in self.blocked.items() if until > now},
             limits=self.limits,
             pools=self.pools,
         )
-        self._apply(step, now)
+        self._apply_queues(step)
+        self._apply_jobs(step, now)
         self._write_status(views, now)
         return step.done
 

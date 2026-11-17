@@ -253,20 +253,36 @@ def read_shard(fs: HubFs, item: str) -> pa.Table:
     raise AssertionError("unreachable")  # pragma: no cover
 
 
+def _photos(batch: Batch) -> int:
+    return sum(len(photos) for _, photos in batch)
+
+
+def _wants_more(batch: Batch, photos: int) -> bool:
+    return len(batch) < MAX_SHARDS_PER_BATCH and _photos(batch) < photos
+
+
+def _claim_one(site: WorkSite, job: str, fs: HubFs, batch: Batch) -> bool:
+    """Claim one shard and add its decoded photos to `batch`; False when the queue is empty.
+
+    A shard that cannot be read goes back to the queue with the others of the batch, and the error is raised.
+    """
+    item = site.claim(job)
+    if item is None:
+        return False
+    try:
+        batch.append((item, prepare(read_shard(fs, item))))
+    except Exception:
+        _release(site, job, [*batch, (item, [])])
+        raise
+    return True
+
+
 def _fetch(site: WorkSite, job: str, fs: HubFs, photos: int) -> Batch:
-    """Claim shards until they hold `photos` photos (at most MAX_SHARDS_PER_BATCH), and decode them; an empty
-    batch when the queue is empty. A shard that cannot be read goes back to the queue with the others of the
-    batch, and the error is raised."""
+    """Claim whole shards until they hold `photos` photos (at most MAX_SHARDS_PER_BATCH shards), decoded;
+    an empty batch when the queue is empty."""
     batch: Batch = []
-    while len(batch) < MAX_SHARDS_PER_BATCH and sum(len(p) for _, p in batch) < photos:
-        item = site.claim(job)
-        if item is None:
-            break
-        try:
-            batch.append((item, prepare(read_shard(fs, item))))
-        except Exception:
-            _release(site, job, [*batch, (item, [])])
-            raise
+    while _wants_more(batch, photos) and _claim_one(site, job, fs, batch):
+        pass
     return batch
 
 
@@ -279,8 +295,7 @@ def _finish(site: WorkSite, job: str, captioner: Captioner, batch: Batch, settin
     start = time.monotonic()
     for (item, _), table in zip(batch, caption_batch(captioner, batch, settings), strict=True):
         site.complete(job, item, lambda path, table=table: pq.write_table(table, path, compression="zstd"))
-    photos = sum(len(photos) for _, photos in batch)
-    seconds = time.monotonic() - start
+    photos, seconds = _photos(batch), time.monotonic() - start
     print(
         f"{len(batch)} shards, {photos} photos in {seconds:.0f} s ({photos / max(seconds, 1e-9):.1f}/s)",
         flush=True,
@@ -290,6 +305,53 @@ def _finish(site: WorkSite, job: str, captioner: Captioner, batch: Batch, settin
 
 def _budget_left(deadline: float | None) -> bool:
     return deadline is None or time.monotonic() < deadline
+
+
+@dataclass
+class _Feed:
+    """The batches of a site's queue for one worker: the next batch is claimed and decoded in `pool` while the
+    current one is captioned. No batch is claimed after the deadline; one claimed ahead is then given back."""
+
+    pool: ThreadPoolExecutor
+    site: WorkSite
+    job: str
+    fs: HubFs
+    photos: int
+    deadline: float | None
+    idle_s: float
+    poll_s: float
+    sleep: Callable[[float], None]
+    pending: Future[Batch] | None = None
+
+    def _claim(self) -> Future[Batch]:
+        return self.pool.submit(_fetch, self.site, self.job, self.fs, self.photos)
+
+    def _wait(self, pending: Future[Batch]) -> Batch:
+        """The claimed batch, or, while the queue is empty, a new try every `poll_s` for up to `idle_s`."""
+        idle = 0.0
+        while not (batch := pending.result()):
+            if idle >= self.idle_s or not _budget_left(self.deadline):
+                return []
+            self.sleep(self.poll_s)
+            idle += self.poll_s
+            pending = self._claim()
+        return batch
+
+    def first(self) -> Batch:
+        return self._wait(self._claim()) if _budget_left(self.deadline) else []
+
+    def ahead(self) -> None:
+        """Start claiming the next batch, unless the deadline passed."""
+        self.pending = self._claim() if _budget_left(self.deadline) else None
+
+    def next(self) -> Batch:
+        pending, self.pending = self.pending, None
+        if pending is None:
+            return []
+        if not _budget_left(self.deadline):
+            _release(self.site, self.job, pending.result())
+            return []
+        return self._wait(pending)
 
 
 def work(
@@ -307,36 +369,17 @@ def work(
 ) -> int:
     """Caption the shards of the site's queue until it stays empty for `idle_s` or the deadline passes.
 
-    Returns the shards captioned. No batch is claimed after the deadline; a batch claimed ahead is given back.
+    Returns the shards captioned.
     """
-    if not _budget_left(deadline):
-        return 0
-    done, idle = 0, 0.0
+    done = 0
     with ThreadPoolExecutor(max_workers=1) as pool:
-
-        def fetch() -> Future[Batch]:
-            return pool.submit(_fetch, site, job, fs, photos_per_batch)
-
-        pending = fetch()
-        while True:
-            batch = pending.result()
-            if not batch:
-                if idle >= idle_s or not _budget_left(deadline):
-                    return done
-                sleep(poll_s)
-                idle += poll_s
-                pending = fetch()
-                continue
-            idle = 0.0
-            more = _budget_left(deadline)
-            if more:
-                pending = fetch()
+        feed = _Feed(pool, site, job, fs, photos_per_batch, deadline, idle_s, poll_s, sleep)
+        batch = feed.first()
+        while batch:
+            feed.ahead()
             done += _finish(site, job, captioner, batch, settings)
-            if not more:
-                return done
-            if not _budget_left(deadline):
-                _release(site, job, pending.result())
-                return done
+            batch = feed.next()
+    return done
 
 
 class VllmCaptioner:  # pragma: no cover

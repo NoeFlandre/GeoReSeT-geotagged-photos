@@ -146,3 +146,11 @@ def test_write_card_reads_the_shape_flags_beside_the_index(tmp_path):
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{shape_checked} {shape_flagged}", encoding="utf-8")
     assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 1"
+
+
+def test_flag_table_without_candidates_has_no_candidate_column():
+    flags = pl.DataFrame({"platform": ["flickr", "flickr", "mapillary"], "flagged": [True, False, False]})
+    table = card._flag_table(flags, pl.col("flagged"), "flagged")
+    assert "2:1 candidates" not in table
+    assert "| flickr | 2 | 1 | 50.00% |" in table
+    assert "| mapillary | 1 | 0 | 0.00% |" in table

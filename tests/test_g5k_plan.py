@@ -185,3 +185,8 @@ def test_jobs_of_other_projects_are_ignored():
     result = make(sites)
     assert result.cancel == {}
     assert len([t for t, _, _ in result.submit if t.site == "nancy"]) == 4
+
+
+def test_a_site_without_pools_is_never_prepared():
+    sites = views(rennes=SiteView([], snap(ready=None)))
+    assert all(site != "rennes" for site, _ in make(sites).prepare)

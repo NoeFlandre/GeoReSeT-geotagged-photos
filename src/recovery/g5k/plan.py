@@ -21,10 +21,13 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from itertools import islice
 from typing import Any
 
 from recovery.g5k.oar import Job
 from recovery.g5k.policy import POOLS, Limits, Pool, default_walltime, must_cancel, queue_for
+
+JOB_ROLES = ("worker", "prepare")
 
 
 @dataclass(frozen=True)
@@ -67,12 +70,33 @@ class Plan:
     prepare: list[tuple[str, str]] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class Work:
+    """Shards finished (on the Hub or in an outbox), shards given to no site, and how many are left."""
+
+    done: set[str]
+    unassigned: list[str]
+    left: int
+
+
 def _reachable(sites: dict[str, SiteView]) -> dict[str, SiteView]:
     return {name: view for name, view in sites.items() if view.snapshot is not None}
 
 
 def _union(sets: Iterable[Iterable[str]]) -> set[str]:
     return {item for items in sets for item in items}
+
+
+def _without(items: Iterable[str], excluded: set[str]) -> list[str]:
+    return [item for item in items if item not in excluded]
+
+
+def _work(items: Sequence[str], finished: set[str], live: dict[str, SiteView]) -> Work:
+    done = finished | _union(view.outbox() for view in live.values())
+    queued = _union(view.queue() for view in live.values())
+    claimed = _union(view.claimed() for view in live.values())
+    unassigned = _without(items, done | queued | claimed)
+    return Work(done, unassigned, len(unassigned) + len((queued | claimed) - done))
 
 
 def _reclaim(sites: dict[str, SiteView]) -> dict[str, set[str]]:
@@ -85,13 +109,15 @@ def _reclaim(sites: dict[str, SiteView]) -> dict[str, set[str]]:
     return result
 
 
+def _stale(queued: list[str], finished: set[str], keep: int) -> list[str]:
+    """The queued shards to take back: the finished ones, and those beyond the first `keep` others."""
+    return [item for item in queued if item in finished] + _without(queued, finished)[keep:]
+
+
 def _dequeue(sites: dict[str, SiteView], finished: set[str], depth: int) -> dict[str, list[str]]:
     result = {}
     for name, view in sites.items():
-        queued = view.queue()
-        valid = [item for item in queued if item not in finished]
-        extra = valid[depth * view.running() :]
-        if stale := [item for item in queued if item in finished] + extra:
+        if stale := _stale(view.queue(), finished, depth * view.running()):
             result[name] = stale
     return result
 
@@ -103,35 +129,61 @@ def _enqueue(
     left = iter(unassigned)
     for name in sorted(sites):
         view = sites[name]
-        queued = [item for item in view.queue() if item not in finished]
-        wanted = depth * view.running() - len(queued)
-        if items := [item for _, item in zip(range(max(0, wanted)), left, strict=False)]:
+        wanted = depth * view.running() - len(_without(view.queue(), finished))
+        if items := list(islice(left, max(0, wanted))):
             result[name] = items
+    return result
+
+
+def _workers(sites: dict[str, SiteView]) -> list[tuple[str, Job]]:
+    return [(name, job) for name, view in sites.items() for job in view.workers()]
+
+
+def _crossing(workers: list[tuple[str, Job]], now: datetime) -> set[tuple[str, str]]:
+    """Waiting default-queue workers that could cross 09:00."""
+    return {
+        (name, job.id)
+        for name, job in workers
+        if job.waiting and must_cancel(job.queue, timedelta(seconds=job.walltime_s), now)
+    }
+
+
+def _newest_waiting(workers: list[tuple[str, Job]], skip: set[tuple[str, str]]) -> list[tuple[str, str]]:
+    waiting = [(name, job.id) for name, job in workers if job.waiting and (name, job.id) not in skip]
+    return sorted(waiting, key=lambda pair: int(pair[1]), reverse=True)
+
+
+def _by_site(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {}
+    for name, job_id in pairs:
+        result.setdefault(name, []).append(job_id)
     return result
 
 
 def _cancel(sites: dict[str, SiteView], useful: int, now: datetime) -> dict[str, list[str]]:
     """Waiting workers to cancel: those that could cross 09:00, then the newest beyond `useful` workers."""
-    workers = [(name, job) for name, view in sites.items() for job in view.workers()]
-    crossing = {
-        (name, job.id)
-        for name, job in workers
-        if job.waiting and must_cancel(job.queue, timedelta(seconds=job.walltime_s), now)
-    }
-    waiting = sorted(
-        ((name, job.id) for name, job in workers if job.waiting and (name, job.id) not in crossing),
-        key=lambda pair: int(pair[1]),
-        reverse=True,
-    )
-    extra = waiting[: max(0, len(workers) - len(crossing) - useful)]
-    result: dict[str, list[str]] = {}
-    for name, job_id in sorted(crossing) + extra:
-        result.setdefault(name, []).append(job_id)
-    return result
+    workers = _workers(sites)
+    crossing = _crossing(workers, now)
+    extra = _newest_waiting(workers, crossing)[: max(0, len(workers) - len(crossing) - useful)]
+    return _by_site([*sorted(crossing), *extra])
 
 
 def _ready(view: SiteView, fingerprint: str) -> bool:
     return view.snapshot is not None and view.snapshot.get("ready") == fingerprint
+
+
+def _per_queue(sites: dict[str, SiteView]) -> Counter[str]:
+    """This project's jobs per queue, the preparations included (they count against the besteffort cap)."""
+    return Counter(job.queue for view in sites.values() for job in view.jobs if job.role in JOB_ROLES)
+
+
+def _waiting(sites: dict[str, SiteView]) -> Counter[tuple[str, str | None]]:
+    return Counter((name, job.cluster) for name, job in _workers(sites) if job.waiting)
+
+
+def _usable(target: Pool, sites: dict[str, SiteView], fingerprint: str, blocked: set[str]) -> bool:
+    view = sites.get(target.site)
+    return view is not None and _ready(view, fingerprint) and f"{target.site}/{target.cluster}" not in blocked
 
 
 def _submit(
@@ -143,24 +195,37 @@ def _submit(
     limits: Limits,
     pools: Sequence[Pool],
 ) -> list[tuple[Pool, str, timedelta]]:
-    per_queue = Counter(
-        job.queue for view in sites.values() for job in view.jobs if job.role in ("worker", "prepare")
-    )
-    waiting = Counter(
-        (name, job.cluster) for name, view in sites.items() for job in view.workers() if job.waiting
-    )
-    caps = {"abaca": limits.abaca, "besteffort": limits.besteffort, "default": limits.default}
-    result = []
+    per_queue, waiting = _per_queue(sites), _waiting(sites)
+    result: list[tuple[Pool, str, timedelta]] = []
     for target in pools:
-        view = sites.get(target.site)
-        if view is None or not _ready(view, fingerprint) or f"{target.site}/{target.cluster}" in blocked:
+        if not _usable(target, sites, fingerprint, blocked):
             continue
         kind, walltime = queue_for(target, now)
         room = limits.waiting_per_cluster - waiting[(target.site, target.cluster)]
-        count = max(0, min(room, budget - len(result), caps[kind] - per_queue[kind]))
+        count = max(0, min(room, budget - len(result), limits.cap(kind) - per_queue[kind]))
         per_queue[kind] += count
         result += [(target, kind, walltime)] * count
     return result
+
+
+def _site_queues(name: str, pools: Sequence[Pool]) -> set[str]:
+    return {p.queue for p in pools if p.site == name}
+
+
+def _prepare_queue(name: str, pools: Sequence[Pool], now: datetime) -> str | None:
+    """The queue of a preparation job on a site: Abaca when it has Abaca pools, else default at night and
+    besteffort in restricted time; None for a site without pools."""
+    kinds = _site_queues(name, pools)
+    if not kinds:
+        return None
+    if "abaca" in kinds:
+        return "abaca"
+    return "besteffort" if default_walltime(now) is None else "default"
+
+
+def _needs_prepare(name: str, view: SiteView, fingerprint: str, blocked: set[str]) -> bool:
+    busy = any(job.role == "prepare" for job in view.jobs)
+    return not (busy or _ready(view, fingerprint) or f"{name}/prepare" in blocked)
 
 
 def _prepare(
@@ -168,14 +233,9 @@ def _prepare(
 ) -> list[tuple[str, str]]:
     result = []
     for name, view in sorted(sites.items()):
-        kinds = {p.queue for p in pools if p.site == name}
-        busy = any(job.role == "prepare" for job in view.jobs)
-        if not kinds or busy or _ready(view, fingerprint) or f"{name}/prepare" in blocked:
-            continue
-        if "abaca" in kinds:
-            result.append((name, "abaca"))
-        else:
-            result.append((name, "besteffort" if default_walltime(now) is None else "default"))
+        kind = _prepare_queue(name, pools, now)
+        if kind and _needs_prepare(name, view, fingerprint, blocked):
+            result.append((name, kind))
     return result
 
 
@@ -193,22 +253,16 @@ def plan(
     """The actions of one step. `items` are all photo shards, in the order they should be captioned;
     `finished` those with a caption on the Hub; `blocked` holds "site/cluster" and "site/prepare" keys."""
     live = _reachable(sites)
-    done = finished | _union(view.outbox() for view in live.values())
-    queued = _union(view.queue() for view in live.values())
-    claimed = _union(view.claimed() for view in live.values())
-    unassigned = [item for item in items if item not in done | queued | claimed]
-    work_left = len(unassigned) + len((queued | claimed) - done)
-    if not work_left:
-        result = Plan(done=set(items) <= finished)
-        result.cancel = _cancel(live, 0, now)
-        return result
-    useful = math.ceil(work_left / limits.shards_per_worker)
-    current = sum(len(view.workers()) for view in sites.values())
+    work = _work(items, finished, live)
+    if not work.left:
+        return Plan(done=set(items) <= finished, cancel=_cancel(live, 0, now))
+    useful = math.ceil(work.left / limits.shards_per_worker)
+    current = len(_workers(sites))
     return Plan(
         done=False,
         reclaim=_reclaim(live),
-        dequeue=_dequeue(live, done, limits.queue_depth),
-        enqueue=_enqueue(live, unassigned, done, limits.queue_depth),
+        dequeue=_dequeue(live, work.done, limits.queue_depth),
+        enqueue=_enqueue(live, work.unassigned, work.done, limits.queue_depth),
         cancel=_cancel(live, useful, now),
         submit=_submit(live, useful - current, now, fingerprint, blocked, limits, pools),
         prepare=_prepare(live, now, fingerprint, blocked, pools),

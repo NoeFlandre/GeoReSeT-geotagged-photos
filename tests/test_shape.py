@@ -120,6 +120,13 @@ def test_sweep_flags_each_shard_once_and_uploads_the_subset(tmp_path, hub_root):
     assert len(api.uploads) == before
 
 
+def test_sweep_of_a_shard_without_a_flagged_photo_uploads_only_the_flags(tmp_path, hub_root):
+    source = _shard(tmp_path / "src" / "a.parquet", [("mapillary", "1", _square())])
+    api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
+    assert shape.sweep(api, api, tmp_path / "work").height == 1
+    assert [path for path, _ in api.uploads] == [shape.FLAGS_PATH]
+
+
 def test_read_flags_is_empty_before_the_first_sweep(hub_root):
     api = FakeHub(hub_root)
     assert shape.read_flags(api, api).height == 0

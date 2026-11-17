@@ -34,14 +34,16 @@ def check(item: str) -> str:
     return item
 
 
+def _dirs(folder: Path) -> list[Path]:
+    """The sub-folders of `folder`, sorted; none when it does not exist."""
+    return sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
+
+
 def _items(folder: Path) -> list[str]:
     """The items under `folder` (`<source>/<name>` files), sorted, without hidden files."""
-    if not folder.is_dir():
-        return []
     return sorted(
         f"{source.name}/{f.name}"
-        for source in folder.iterdir()
-        if source.is_dir()
+        for source in _dirs(folder)
         for f in source.iterdir()
         if not f.name.startswith(".")
     )
@@ -121,43 +123,48 @@ class WorkSite:
         done = _count(stats) if stats.exists() else 0
         stats.write_text(str(done + 1))
 
-    def reclaim(self, live: set[str]) -> list[str]:
-        """Give the shards claimed by jobs not in `live` back to the queue; returns them.
-
-        A shard whose caption already reached the outbox is not queued again.
-        """
+    def _give_back(self, job: str) -> list[str]:
+        """Queue again the shards claimed by `job`, except those whose caption is in the outbox."""
         requeued = []
-        claimed = self.root / "claimed"
-        for job in sorted(p.name for p in claimed.iterdir()) if claimed.is_dir() else []:
-            if job in live:
-                continue
-            for item in _items(claimed / job):
-                if self.outbox_file(item).exists():
-                    self._claim_path(job, item).unlink()
-                else:
-                    self.release(job, item)
-                    requeued.append(item)
-            _remove_tree(claimed / job)
+        for item in _items(self.root / "claimed" / job):
+            if self.outbox_file(item).exists():
+                self._claim_path(job, item).unlink()
+            else:
+                self.release(job, item)
+                requeued.append(item)
+        _remove_tree(self.root / "claimed" / job)
+        return requeued
+
+    def reclaim(self, live: set[str]) -> list[str]:
+        """Give the shards claimed by jobs not in `live` back to the queue; returns them."""
+        requeued = []
+        for job in _dirs(self.root / "claimed"):
+            if job.name not in live:
+                requeued += self._give_back(job.name)
         return requeued
 
     def remove_outbox(self, items: Iterable[str]) -> None:
         for item in items:
             self.outbox_file(item).unlink(missing_ok=True)
 
-    def snapshot(self) -> dict[str, Any]:
-        claimed = self.root / "claimed"
+    def _claims(self) -> dict[str, list[str]]:
+        return {job.name: items for job in _dirs(self.root / "claimed") if (items := _items(job))}
+
+    def _stats(self) -> dict[str, int]:
         stats = self.root / "stats"
+        return {f.name: _count(f) for f in sorted(stats.iterdir())} if stats.is_dir() else {}
+
+    def _ready(self) -> str | None:
         ready = self.root / "READY"
+        return ready.read_text().strip() if ready.exists() else None
+
+    def snapshot(self) -> dict[str, Any]:
         return {
             "queue": _items(self.root / "queue"),
-            "claimed": {
-                job.name: items
-                for job in (sorted(claimed.iterdir()) if claimed.is_dir() else [])
-                if (items := _items(job))
-            },
+            "claimed": self._claims(),
             "outbox": _items(self.root / "outbox"),
-            "stats": {f.name: _count(f) for f in sorted(stats.iterdir())} if stats.is_dir() else {},
-            "ready": ready.read_text().strip() if ready.exists() else None,
+            "stats": self._stats(),
+            "ready": self._ready(),
         }
 
 

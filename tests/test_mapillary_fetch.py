@@ -1,7 +1,12 @@
+import io
+import json
 import urllib.error
+from email.message import Message
 
 import polars as pl
 import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
 from fakes import FakeHub
 
 from recovery import mapillary_fetch as fetch
@@ -25,7 +30,7 @@ def _source(rows):
 
 
 def _http(code):
-    return urllib.error.HTTPError("https://graph.mapillary.com", code, "x", {}, None)
+    return urllib.error.HTTPError("https://graph.mapillary.com", code, "x", Message(), None)
 
 
 def test_candidates_keep_mapillary_links_once_and_sorted():
@@ -95,7 +100,9 @@ def test_fetch_photo_retries_a_rate_limit_then_succeeds(monkeypatch):
 
     monkeypatch.setattr(fetch, "graph_thumb_url", flaky)
     monkeypatch.setattr(fetch, "image_bytes", lambda url: b"jpeg")
-    assert fetch.fetch_photo("tok", "1", fetch.Throttle(0))["status"] == "ok"
+    result = fetch.fetch_photo("tok", "1", fetch.Throttle(0))
+    assert result is not None
+    assert result["status"] == "ok"
     assert len(calls) == 2
 
 
@@ -144,7 +151,7 @@ def test_run_stores_the_ok_and_refused_photos_as_one_shard(tmp_path, hub_root, m
         "not_stored_retry_later": 0,
         "shards_written": 1,
     }
-    stored = pa.parquet.read_table(hub_root / "data/mapillary/shard-00000.parquet")
+    stored = pq.read_table(hub_root / "data/mapillary/shard-00000.parquet")
     assert sorted(stored.column("status").to_pylist()) == ["http_404", "ok"]
 
 
@@ -163,3 +170,56 @@ def test_run_skips_photos_already_stored(tmp_path, hub_root, monkeypatch):
 
 def test_parser_has_a_limit_of_2000_by_default():
     assert fetch._parser().parse_args([]).limit == 2000
+
+
+def test_graph_thumb_url_asks_the_graph_api_for_the_thumbnail(monkeypatch):
+    asked = []
+
+    def urlopen(url, timeout):
+        asked.append(url)
+        return io.BytesIO(json.dumps({"id": "7", "thumb_1024_url": "https://cdn/x.jpg"}).encode())
+
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", urlopen)
+    assert fetch.graph_thumb_url("tok", "7") == "https://cdn/x.jpg"
+    assert asked[0].startswith("https://graph.mapillary.com/7?")
+    assert "access_token=tok" in asked[0]
+
+
+def test_image_bytes_reads_the_thumbnail(monkeypatch):
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"jpeg"))
+    assert fetch.image_bytes("https://cdn/x.jpg") == b"jpeg"
+
+
+def test_fetch_photo_leaves_a_persistent_network_error_for_later(monkeypatch):
+    monkeypatch.setattr(fetch, "RETRY_WAIT_S", 0)
+    calls = []
+
+    def offline(token, pid):
+        calls.append(pid)
+        raise urllib.error.URLError("down")
+
+    monkeypatch.setattr(fetch, "graph_thumb_url", offline)
+    assert fetch.fetch_photo("tok", "1", fetch.Throttle(0)) is None
+    assert len(calls) == fetch.RETRIES
+
+
+def test_call_without_any_attempt_is_an_error(monkeypatch):
+    monkeypatch.setattr(fetch, "RETRIES", 0)
+    with pytest.raises(RuntimeError, match="unreachable"):
+        fetch._call(lambda: "never")
+
+
+def test_read_source_reads_the_columns_of_the_bucket_file(tmp_path):
+    local = tmp_path / "source.parquet"
+    table = _source([("mapillary", "mapillary://1")]).append_column("extra", pa.array([0]))
+    pq.write_table(table, local)
+
+    class Bucket:
+        def open(self, path, mode="rb"):
+            assert path == fetch.BUCKET_FILE
+            return local.open(mode)
+
+        def info(self, path):
+            return {"size": local.stat().st_size}
+
+    assert fetch.read_source(Bucket()).column_names == fetch.SOURCE_COLUMNS

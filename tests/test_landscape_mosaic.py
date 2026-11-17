@@ -78,6 +78,10 @@ def test_band_labels_say_below_between_and_above():
     assert labels == ["0 to 0.1", "0.1 to 0.2", "0.2 to 0.3", "0.3 to 0.4", "0.4 to 0.5", "≥ 0.5"]
 
 
+def test_band_label_of_a_band_open_below_says_below():
+    assert mosaic.band_label((-math.inf, 0.1)) == "< 0.1"
+
+
 def test_band_members_include_the_lower_edge_and_not_the_upper_one():
     bands = [(0.1, 0.2), (0.2, 0.3)]
     scores = np.array([0.1, 0.19, 0.2, 0.35])
@@ -112,6 +116,7 @@ def test_sample_takes_up_to_six_members_in_increasing_order():
 
 def test_tile_is_a_square_of_the_tile_size_and_none_for_bytes_that_are_no_image():
     tile = mosaic._tile(_jpeg(size=(8, 6)))
+    assert tile is not None
     assert tile.size == (mosaic.TILE, mosaic.TILE)
     assert mosaic._tile(b"not an image") is None
 
@@ -154,6 +159,15 @@ def test_tiles_of_reads_the_images_of_the_photos_it_is_given(hub_root, write_tab
     tiles = mosaic.tiles_of(hub, located)
     assert list(tiles) == [("flickr", "2")]
     assert tiles[("flickr", "2")].size == (mosaic.TILE, mosaic.TILE)
+
+
+def test_tiles_of_skips_photos_whose_bytes_are_no_image(hub_root, write_table, tmp_path):
+    shard = write_table(tmp_path / "shard.parquet", _data_shard([("flickr", "1", b"not an image")]))
+    hub = FakeHub(hub_root, {"data/flickr/shard-00007.parquet": shard})
+    located = pl.DataFrame(
+        {"platform": ["flickr"], "photo_id": ["1"], "shard": ["flickr/shard-00007.parquet"]}
+    )
+    assert mosaic.tiles_of(hub, located) == {}
 
 
 def test_read_scores_concatenates_the_score_shards_of_a_source(hub_root, write_table, tmp_path):

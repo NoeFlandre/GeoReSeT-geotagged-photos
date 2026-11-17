@@ -56,6 +56,10 @@ class Limits:
     shards_per_worker: int = 10  # no new worker unless the work left gives each worker this many shards
     queue_depth: int = 12  # shards queued on a site per running worker: a full batch and the next one
 
+    def cap(self, kind: str) -> int:
+        """The cap of queue `kind`: "abaca", "besteffort" or "default"."""
+        return getattr(self, kind)
+
 
 POOLS: tuple[Pool, ...] = (
     Pool("nancy", "granite", "RTX PRO 6000 Blackwell", 96, "abaca"),

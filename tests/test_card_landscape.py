@@ -12,7 +12,7 @@ SCORES = pl.DataFrame(
         "score_landscape": [0.05, 0.2, 0.4, 0.3],
     }
 )
-THRESHOLDS = {"flickr": (0.1, 0.3, 0.5), "mapillary": (0.2, 0.25, 0.3)}
+THRESHOLDS: dict[str, tuple[float, ...]] = {"flickr": (0.1, 0.3, 0.5), "mapillary": (0.2, 0.25, 0.3)}
 
 
 def test_landscape_score_table_counts_the_photos_at_or_above_each_threshold():

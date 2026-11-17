@@ -85,7 +85,7 @@ class Throttle:
 
 def candidates(table: pa.Table) -> pl.DataFrame:
     """The Mapillary rows listed as mapillary://<id>: one per photo id, the id as `photo_id`, sorted."""
-    frame = pl.from_arrow(table).filter(
+    frame = pl.DataFrame(table).filter(
         (pl.col("Platform") == SOURCE) & pl.col("Image_URL").str.starts_with(MLY_PREFIX)
     )
     frame = frame.with_columns(photo_id=pl.col("Image_URL").str.strip_prefix(MLY_PREFIX))
@@ -114,16 +114,22 @@ def image_bytes(url: str) -> bytes:
         return bytes(response.read())
 
 
+def _retryable(error: urllib.error.URLError | TimeoutError, attempt: int) -> bool:
+    """True when a failed attempt may be tried again: a 429 or 5xx, or a network error, before the last."""
+    if attempt == RETRIES:
+        return False
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in RETRY_CODES
+    return True
+
+
 def _call[T](function: Callable[..., T], *args: Any) -> T:
     """Run one request. A 429 or 5xx, or a network error, waits and tries again; other errors are raised."""
     for attempt in range(1, RETRIES + 1):
         try:
             return function(*args)
-        except urllib.error.HTTPError as error:
-            if error.code not in RETRY_CODES or attempt == RETRIES:
-                raise
-        except (urllib.error.URLError, TimeoutError):
-            if attempt == RETRIES:
+        except (urllib.error.URLError, TimeoutError) as error:
+            if not _retryable(error, attempt):
                 raise
         time.sleep(RETRY_WAIT_S)
     raise RuntimeError("unreachable")
@@ -195,6 +201,12 @@ def run(api: HubApi, fs: HubFs, token: str, limit: int, work: Path, table: pa.Ta
         for source, result in zip(sources, results, strict=True)
         if result is not None
     ]
+    _store(api, work, rows)
+    return _counts(sources, rows)
+
+
+def _store(api: HubApi, work: Path, rows: list[dict[str, Any]]) -> None:
+    """Write the rows as new shards of PHOTOS_PER_SHARD photos and commit them."""
     number = hub.next_shard_number(hub.list_shards(api, SOURCE))
     buffer = CommitBuffer(api, f"{SOURCE} photos, capped fetch", limit=hub.COMMIT_BYTES)
     for start in range(0, len(rows), PHOTOS_PER_SHARD):
@@ -209,6 +221,9 @@ def run(api: HubApi, fs: HubFs, token: str, limit: int, work: Path, table: pa.Ta
         number += 1
     buffer.flush()
 
+
+def _counts(sources: list[dict[str, Any]], rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The counts of a run: photos chosen, stored ok, refused for good, left for later, and shards written."""
     statuses = [r["status"] for r in rows]
     return {
         "chosen": len(sources),

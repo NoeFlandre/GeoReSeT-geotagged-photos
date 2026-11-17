@@ -16,12 +16,13 @@ from __future__ import annotations
 
 import argparse
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 import polars as pl
+import pyarrow as pa
 from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
@@ -121,14 +122,14 @@ _SCORE_SCHEMA = {"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64
 def read_scores(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
     """Every score of a source on the Hub: platform, photo_id and the landscape score."""
     tables = hub.read_each(fs, hub.list_files(api, f"{SCORES_DIR}/{source}/"))
-    return pl.concat([pl.from_arrow(t) for t in tables]) if tables else pl.DataFrame(schema=_SCORE_SCHEMA)
+    return pl.concat([pl.DataFrame(t) for t in tables]) if tables else pl.DataFrame(schema=_SCORE_SCHEMA)
 
 
 def shard_of(api: HubApi, fs: HubFs, keys: pl.DataFrame) -> pl.DataFrame:
     """The keys (platform, photo_id) with the data shard that holds each photo, from the index on the Hub."""
     tables = hub.read_each(fs, hub.list_files(api, "index/"), ["platform", "photo_id", "shard"])
     index = (
-        pl.concat([pl.from_arrow(t) for t in tables])
+        pl.concat([pl.DataFrame(t) for t in tables])
         .with_columns(pl.col("platform").cast(pl.String), pl.col("photo_id").cast(pl.String))
         .with_columns(pl.col("shard").cast(pl.String))
         .drop_nulls("shard")
@@ -137,29 +138,67 @@ def shard_of(api: HubApi, fs: HubFs, keys: pl.DataFrame) -> pl.DataFrame:
     return keys.join(index, on=["platform", "photo_id"], how="left")
 
 
-def tiles_of(fs: HubFs, located: pl.DataFrame) -> dict[tuple[str, str], Image.Image]:
-    """The TILE px images of the photos of `located` (platform, photo_id, shard), read one shard at a time."""
-    wanted: dict[str, set[tuple[str, str]]] = {}
+Key = tuple[str, str]  # platform, photo_id
+
+
+def _wanted(located: pl.DataFrame) -> dict[str, set[Key]]:
+    """The keys of `located` (platform, photo_id, shard) grouped by shard, leaving out those with no shard."""
+    wanted: dict[str, set[Key]] = {}
     for platform, photo_id, shard in located.drop_nulls("shard").iter_rows():
         wanted.setdefault(shard, set()).add((platform, photo_id))
+    return wanted
+
+
+def _new_images(
+    table: pa.Table, keep: set[Key], tiles: dict[Key, Image.Image]
+) -> Iterator[tuple[Key, bytes]]:
+    """The image bytes of the photos of `table` in `keep` that have no tile yet, read lazily."""
+    for platform, photo_id, image in zip(
+        table["platform"].to_pylist(),
+        table["photo_id"].to_pylist(),
+        table["image"].to_pylist(),
+        strict=True,
+    ):
+        key = (platform, photo_id)
+        if key in keep and key not in tiles and image is not None:
+            yield key, image["bytes"]
+
+
+def _add_tiles(tiles: dict[Key, Image.Image], table: pa.Table, keep: set[Key]) -> None:
+    """Add the tiles of the photos of `table` in `keep`, skipping the bytes that are not an image."""
+    for key, data in _new_images(table, keep, tiles):
+        tile = _tile(data)
+        if tile is not None:
+            tiles[key] = tile
+
+
+def tiles_of(fs: HubFs, located: pl.DataFrame) -> dict[Key, Image.Image]:
+    """The TILE px images of the photos of `located` (platform, photo_id, shard), read one shard at a time."""
+    wanted = _wanted(located)
     shards = sorted(wanted)
-    tiles: dict[tuple[str, str], Image.Image] = {}
+    tiles: dict[Key, Image.Image] = {}
     for start in range(0, len(shards), READ_BATCH):
         batch = shards[start : start + READ_BATCH]
         tables = hub.read_each(fs, [f"data/{s}" for s in batch], ["platform", "photo_id", "image"])
         for shard, table in zip(batch, tables, strict=True):
-            for platform, photo_id, image in zip(
-                table["platform"].to_pylist(),
-                table["photo_id"].to_pylist(),
-                table["image"].to_pylist(),
-                strict=True,
-            ):
-                key = (platform, photo_id)
-                if key in wanted[shard] and key not in tiles and image is not None:
-                    tile = _tile(image["bytes"])
-                    if tile is not None:
-                        tiles[key] = tile
+            _add_tiles(tiles, table, wanted[shard])
     return tiles
+
+
+def _needed_keys(scored: pl.DataFrame, picks: Sequence[tuple[str, np.ndarray]]) -> pl.DataFrame:
+    """The keys (platform, photo_id) of every picked index of `scored`, each once, in index order."""
+    needed = sorted({int(i) for _, chosen in picks for i in chosen})
+    platforms = scored["platform"].to_list()
+    photo_ids = scored["photo_id"].to_list()
+    return pl.DataFrame(
+        {"platform": [platforms[i] for i in needed], "photo_id": [photo_ids[i] for i in needed]},
+        schema={"platform": pl.String, "photo_id": pl.String},
+    )
+
+
+def _row_tiles(chosen: np.ndarray, keys: Sequence[Key], tiles: dict[Key, Image.Image]) -> list[Image.Image]:
+    """The tiles of the chosen indices of `keys`, in their order, without the photos that have none."""
+    return [tiles[keys[i]] for i in chosen if keys[i] in tiles]
 
 
 def sampled_rows(
@@ -168,18 +207,9 @@ def sampled_rows(
     """Each row with the images of SAMPLE random photos of its indices (rows index into `scored`)."""
     rng = np.random.default_rng(SEED)
     picks = [(label, sample(members, rng)) for label, members in rows]
-    needed = sorted({int(i) for _, chosen in picks for i in chosen})
-    platforms = scored["platform"].to_list()
-    photo_ids = scored["photo_id"].to_list()
-    keys = pl.DataFrame(
-        {"platform": [platforms[i] for i in needed], "photo_id": [photo_ids[i] for i in needed]},
-        schema={"platform": pl.String, "photo_id": pl.String},
-    )
-    tiles = tiles_of(fs, shard_of(api, fs, keys))
-    return [
-        (label, [tiles[k] for k in ((platforms[i], photo_ids[i]) for i in chosen) if k in tiles])
-        for label, chosen in picks
-    ]
+    tiles = tiles_of(fs, shard_of(api, fs, _needed_keys(scored, picks)))
+    keys = list(zip(scored["platform"].to_list(), scored["photo_id"].to_list(), strict=True))
+    return [(label, _row_tiles(chosen, keys, tiles)) for label, chosen in picks]
 
 
 def draw(title: str, rows: Sequence[tuple[str, list[Image.Image]]]) -> Image.Image:
@@ -228,20 +258,22 @@ def publish(
     missing = [s for s in PUBLISHED if s not in thresholds]
     if missing:
         raise ValueError(f"no thresholds for {', '.join(missing)} in dataset/landscape_thresholds.json")
-    files = []
-    for source in PUBLISHED:
-        scored = read_scores(api, fs, source)
-        bands = score_bands(thresholds[source])
-        members = band_members(scored[SCORE].to_numpy(), bands)
-        rows = [(band_label(b), m) for b, m in zip(bands, members, strict=True)]
-        image = draw(_title(source, "any licence"), sampled_rows(api, fs, scored, rows[::-1]))
-        repo_path = ASSET.format(source=source)
-        local = work / Path(repo_path).name
-        local.parent.mkdir(parents=True, exist_ok=True)
-        image.save(local, quality=JPEG_QUALITY)
-        files.append((local, repo_path))
-        print(f"{source}: {len(scored)} scored photos, {len(bands)} bands", flush=True)
-    return files
+    return [_mosaic(api, fs, work, source, thresholds[source]) for source in PUBLISHED]
+
+
+def _mosaic(api: HubApi, fs: HubFs, work: Path, source: str, thresholds: Sequence[float]) -> tuple[Path, str]:
+    """The mosaic of one source at its thresholds, written in `work`. Returns the file and its repo path."""
+    scored = read_scores(api, fs, source)
+    bands = score_bands(thresholds)
+    members = band_members(scored[SCORE].to_numpy(), bands)
+    rows = [(band_label(b), m) for b, m in zip(bands, members, strict=True)]
+    image = draw(_title(source, "any licence"), sampled_rows(api, fs, scored, rows[::-1]))
+    repo_path = ASSET.format(source=source)
+    local = work / Path(repo_path).name
+    local.parent.mkdir(parents=True, exist_ok=True)
+    image.save(local, quality=JPEG_QUALITY)
+    print(f"{source}: {len(scored)} scored photos, {len(bands)} bands", flush=True)
+    return local, repo_path
 
 
 def _parser() -> argparse.ArgumentParser:
