@@ -115,7 +115,7 @@ ssh -J nflandre@access.grid5000.fr nflandre@nancy.grid5000.fr bash georeset/scri
 Follow progress (refreshes every minute; Ctrl-C to leave, the run goes on):
 
 ```bash
-ssh -t -J nflandre@access.grid5000.fr nflandre@nancy.grid5000.fr 'watch -t -n 60 python3 georeset/src/recovery/g5k/status.py georeset-work/status.json'
+ssh -t -J nflandre@access.grid5000.fr nflandre@nancy.grid5000.fr 'TERM=xterm-256color watch -t -n 60 python3 georeset/src/recovery/g5k/status.py georeset-work/status.json'
 ```
 
 Stop everything: `oardel` the `gdisp` jobs on Nancy, then the `gcap-*` and `gprep` jobs on each site
