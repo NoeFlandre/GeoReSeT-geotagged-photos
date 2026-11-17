@@ -3,8 +3,8 @@
 # successor (oarsub -a), which starts when this job ends for any reason, so the dispatcher outlives its own
 # walltime and crashes without anyone watching. Start the first one from the Nancy frontend:
 #   bash georeset/scripts/g5k/start.sh
-# The successor is cancelled when the dispatcher exits 0 (every caption is on the Hub) or 4 (an older
-# dispatcher runs), and after 5 crashes in a row within 10 minutes of their start.
+# The successor is cancelled when the dispatcher exits 0 (every caption is on the Hub; a CPU job then rebuilds
+# the dataset card) or 4 (an older dispatcher runs), and after 5 crashes in a row within 10 minutes of their start.
 set -uo pipefail
 cd "$HOME"
 JOB="${OAR_JOB_ID:?run as an OAR job}"
@@ -33,7 +33,13 @@ START=$(date +%s)
 STATUS=$?
 echo "dispatcher $JOB stopped with status $STATUS: $(date)"
 case "$STATUS" in
-    0 | 4) rm -f "$FAILS"; [ -n "$NEXT" ] && frontend oardel "$NEXT" ;;
+    0)
+        rm -f "$FAILS"
+        [ -n "$NEXT" ] && frontend oardel "$NEXT"
+        # Every caption is on the Hub: rebuild the dataset card with the final counts.
+        frontend "oarsub -q abaca -n gcard -p gpu_count=0 -l host=1,walltime=1:00 -O georeset-work/logs/%jobid%.out -E georeset-work/logs/%jobid%.err 'bash georeset/scripts/g5k/cpu_job.sh card'"
+        ;;
+    4) rm -f "$FAILS"; [ -n "$NEXT" ] && frontend oardel "$NEXT" ;;
     3) rm -f "$FAILS" ;;
     *)
         if [ $(($(date +%s) - START)) -lt 600 ]; then

@@ -36,6 +36,7 @@ def test_render_fills_the_landscape_placeholders():
             "bytes": [1],
             "license": ["CC0"],
             "embedded": [True],
+            "shard": ["flickr/shard-00000.parquet"],
         }
     )
     text = card.render(
@@ -61,6 +62,7 @@ def test_write_card_reads_the_scores_and_the_thresholds_beside_the_index(tmp_pat
             "bytes": [1],
             "license": ["CC0"],
             "embedded": [True],
+            "shard": ["flickr/shard-00000.parquet"],
         }
     ).write_parquet(work / "index" / "part-00000.parquet")
     SCORES.filter(pl.col("platform") == "flickr").write_parquet(
@@ -88,6 +90,7 @@ def test_write_card_without_scores_or_thresholds_leaves_the_table_empty(tmp_path
             "bytes": [1],
             "license": ["CC0"],
             "embedded": [True],
+            "shard": ["flickr/shard-00000.parquet"],
         }
     ).write_parquet(folder / "part-00000.parquet")
     dataset = tmp_path / "dataset"

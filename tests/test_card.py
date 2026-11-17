@@ -13,6 +13,7 @@ INDEX = pl.DataFrame(
         "bytes": [2000, 0, 0, 0, 4000],
         "license": ["CC BY 2.0", None, "CC BY 2.0", "CC BY 4.0", "CC BY 2.0"],
         "embedded": [True, False, False, False, False],
+        "shard": ["flickr/shard-00000.parquet", None, None, None, "kartaview/shard-00001.parquet"],
     }
 )
 TEMPLATE = (
@@ -154,3 +155,28 @@ def test_flag_table_without_candidates_has_no_candidate_column():
     assert "2:1 candidates" not in table
     assert "| flickr | 2 | 1 | 50.00% |" in table
     assert "| mapillary | 1 | 0 | 0.00% |" in table
+
+
+def test_caption_stats_count_the_stored_photos_of_the_captioned_shards():
+    stats = card.caption_stats(INDEX, {"flickr/shard-00000.parquet"})
+    assert stats["captioned_photos"] == "1"
+    assert stats["captioned_shards"] == "1"
+    assert "| flickr | 1 | 1 | 100.0% |" in stats["caption_table"]
+    assert "| kartaview | 1 | 0 | 0.0% |" in stats["caption_table"]
+
+
+def test_render_fills_the_caption_placeholders():
+    template = "{captioned_photos} of {stored}, {captioned_shards} shards\n{caption_table}"
+    text = card.render(INDEX, template, date(2026, 11, 17), captioned={"kartaview/shard-00001.parquet"})
+    assert text.startswith("1 of 2, 1 shards")
+
+
+def test_write_card_counts_the_captioned_shards(tmp_path):
+    folder = tmp_path / "index"
+    folder.mkdir()
+    INDEX.write_parquet(folder / "part-00000.parquet")
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "TEMPLATE.md").write_text("{captioned_photos}", encoding="utf-8")
+    target = card.write_card(folder, dataset, captioned={"flickr/shard-00000.parquet"})
+    assert target.read_text(encoding="utf-8") == "1"

@@ -80,7 +80,8 @@ and decoded while the GPU works. It stops claiming 20 minutes before its 4-hour 
 with an empty queue.
 
 The dispatcher job lasts 12 hours and first queues its successor (`oarsub -a`), which starts when it ends for any
-reason. It stops, and cancels its successor, once every caption is on the Hub.
+reason. It stops, and cancels its successor, once every caption is on the Hub, then submits a CPU job that
+rebuilds the dataset card.
 
 ### Usage policy
 

@@ -24,6 +24,8 @@ configs:
   data_files: "embeddings/*/*.parquet"
 - config_name: scores
   data_files: "scores/*/*.parquet"
+- config_name: captions
+  data_files: "captions/*/*.parquet"
 - config_name: index
   data_files: "index/*.parquet"
 ---
@@ -36,7 +38,8 @@ Work in progress. Generated {generated} from {index_rows} index rows.
 
 ## Stats
 
-**{stored} of {photos} photos stored** ({share}). SigLIP2 embeddings computed for {embedded} of them.
+**{stored} of {photos} photos stored** ({share}). SigLIP2 embeddings computed for {embedded} of them, and a
+caption written for {captioned_photos}.
 
 {platform_table}
 
@@ -58,6 +61,8 @@ Most common licenses among stored photos:
 | `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
 | `inat_landscape` | the iNaturalist landscape subset, see below. Same layout as the platforms above |
 | `embeddings` | SigLIP2 image embedding (768 values, unit length) of each stored photo, with its platform and photo_id |
+| `scores` | landscape score of each embedded photo, see below |
+| `captions` | one-paragraph description of each stored photo by Gemma 4 E4B, see below |
 | `index` | every photo of the source table, one row each, no image bytes; `embedded` tells whether it has an embedding |
 
 ## Use
@@ -83,6 +88,41 @@ from datasets import load_dataset
 emb = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "embeddings", split="train")
 emb[0]["embedding"]  # 768 floats
 ```
+
+## Captions
+
+Each stored photo gets one paragraph of plain prose describing what the photo shows: the medium (real photo,
+artwork, map...), the dominant land cover of the foreground, then the context. Written by
+[google/gemma-4-E4B-it](https://huggingface.co/google/gemma-4-E4B-it) at a fixed revision, served by vLLM in
+bfloat16, with thinking off and 280 visual tokens per photo, on Grid'5000 GPUs. Each photo shard
+`data/<source>/shard-NNNNN.parquet` has its caption shard `captions/<source>/shard-NNNNN.parquet`, one row per
+photo with an image. {captioned_shards} shards are captioned so far:
+
+{caption_table}
+
+Sampling follows the model card (temperature 1.0, top_p 0.95, top_k 64) with a seed derived from the platform
+and photo_id, so a photo always gets the same seed. A caption cut at its token budget (1,024 tokens) is written
+again with twice the budget, up to 4,096; `finish_reason` is `stop` when it ended on its own and `length` when it
+was still cut. Every row records what produced it:
+
+| column | meaning |
+|---|---|
+| `platform`, `photo_id` | the photo, as in the photo shards |
+| `caption` | the paragraph |
+| `prompt_version`, `prompt_sha256` | the prompt (`caption-v2`, in the code repository) and the hash of its text |
+| `model`, `model_revision`, `code_commit` | the model, its revision and the commit of the code |
+| `temperature`, `top_p`, `top_k`, `seed` | the sampling settings |
+| `image_budget`, `max_new_tokens`, `n_new_tokens`, `finish_reason` | visual tokens, token budget, tokens written, why it stopped |
+| `generated_at` | UTC time of the caption |
+
+```python
+from datasets import load_dataset
+
+captions = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "captions", split="train")
+captions[0]["caption"]
+```
+
+Captions are machine-written: they can be wrong about what a photo shows, and they are not checked by a person.
 
 ## Schema
 

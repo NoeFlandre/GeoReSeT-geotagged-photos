@@ -146,6 +146,27 @@ def landscape_score_table(scores: pl.DataFrame, thresholds: dict[str, tuple[floa
     return _markdown(headers, rows)
 
 
+def caption_stats(index: pl.DataFrame, captioned: set[str]) -> dict[str, str]:
+    """The stored photos whose shard has its caption file (`captions/<shard>`), in all and per platform."""
+    stored = index.filter(pl.col("status") == "ok").with_columns(
+        captioned=pl.col("shard").is_in(sorted(captioned))
+    )
+    per = (
+        stored.group_by("platform")
+        .agg(stored=pl.len(), captioned=pl.col("captioned").sum())
+        .sort("stored", descending=True)
+    )
+    rows = [
+        [r["platform"], f"{r['stored']:,}", f"{r['captioned']:,}", f"{r['captioned'] / r['stored']:.1%}"]
+        for r in per.iter_rows(named=True)
+    ]
+    return {
+        "captioned_photos": f"{int(stored['captioned'].sum()):,}",
+        "captioned_shards": f"{len(captioned):,}",
+        "caption_table": _markdown(["platform", "stored photos", "captioned", "share"], rows),
+    }
+
+
 def render(
     index: pl.DataFrame,
     template: str,
@@ -153,8 +174,10 @@ def render(
     shape: pl.DataFrame = NO_SHAPE,
     scores: pl.DataFrame = NO_SCORES,
     thresholds: dict[str, tuple[float, ...]] | None = None,
+    captioned: set[str] | frozenset[str] = frozenset(),
 ) -> str:
-    """The card: template text with every statistic filled from the index, the shape flags and the scores."""
+    """The card: template text with every statistic filled from the index, the shape flags, the scores and
+    the captioned shards."""
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
     embedded = int((index["embedded"] & (index["status"] == "ok")).sum())
@@ -173,6 +196,7 @@ def render(
         shape_table=shape_table(shape),
         landscape_scored=f"{scores.height:,}",
         landscape_score_table=landscape_score_table(scores, thresholds or {}),
+        **caption_stats(index, set(captioned)),
     )
 
 
@@ -189,17 +213,21 @@ def _read_scores(folder: Path) -> pl.DataFrame:
     return pl.read_parquet(files, columns=["platform", "photo_id", SCORE])
 
 
-def write_card(index_folder: Path, card_dir: Path) -> Path:
-    """Write dataset/README.md from the index parts in `index_folder`, and the shape flags and scores."""
+def write_card(
+    index_folder: Path, card_dir: Path, captioned: set[str] | frozenset[str] = frozenset()
+) -> Path:
+    """Write dataset/README.md from the index parts in `index_folder`, the shape flags and scores beside it,
+    and the captioned shards (`<source>/<shard>`)."""
     parts = sorted(index_folder.glob("part-*.parquet"))
-    index = pl.read_parquet(parts, columns=["platform", "photo_id", "status", "bytes", "license", "embedded"])
+    columns = ["platform", "photo_id", "status", "bytes", "license", "embedded", "shard"]
+    index = pl.read_parquet(parts, columns=columns)
     shape = _read_or(index_folder.parent / "shape360" / "flags.parquet", NO_SHAPE)
     scores = _read_scores(index_folder.parent / "scores")
     thresholds_file = card_dir / "landscape_thresholds.json"
     thresholds = load_thresholds(thresholds_file) if thresholds_file.exists() else {}
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
-    text = render(index, template, date.today(), shape, scores, thresholds)
+    text = render(index, template, date.today(), shape, scores, thresholds, captioned)
     target.write_text(text, encoding="utf-8")
     return target
 
@@ -219,7 +247,8 @@ def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     pull_inputs(api, fs, work_root())
-    card = write_card(work_root() / "index", CARD_DIR)
+    captioned = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
+    card = write_card(work_root() / "index", CARD_DIR, captioned)
     hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
 
 
