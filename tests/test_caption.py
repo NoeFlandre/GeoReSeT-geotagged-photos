@@ -1,4 +1,3 @@
-import argparse
 import hashlib
 import io
 
@@ -10,6 +9,7 @@ from PIL import Image
 
 from recovery import caption
 from recovery.caption import Completion, Settings
+from recovery.g5k.worksite import WorkSite
 
 SETTINGS = Settings(prompt_version="caption-v1", prompt="P", code_commit="abc", max_new_tokens=2, cap=8)
 IMAGE_STRUCT = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
@@ -143,167 +143,172 @@ def test_caption_table_has_one_row_per_photo_with_an_image():
     assert out.column("photo_id").to_pylist() == ["1"]
 
 
-def test_spread_takes_evenly_spaced_paths():
-    paths = [f"p{i}" for i in range(10)]
-    assert caption.spread(paths, 3) == ["p0", "p3", "p6"]
-    assert caption.spread(paths[:2], 3) == paths[:2]
+@pytest.mark.parametrize(
+    ("memory_gb", "seqs", "shards"),
+    [(40, 192, 1), (48, 192, 1), (80, 384, 2), (96, 384, 2), (140, 512, 3)],
+)
+def test_tuning_grows_with_the_memory_of_the_gpu(memory_gb, seqs, shards):
+    tuning = caption.tuning(memory_gb)
+    assert (tuning.max_num_seqs, tuning.shards_per_batch) == (seqs, shards)
+    assert tuning.max_num_batched_tokens >= 8192
 
 
-def test_thumbnail_is_a_jpeg_at_most_320_pixels_on_its_longer_side():
-    image = Image.open(io.BytesIO(caption.thumbnail(_jpeg((800, 600)))))
-    assert image.format == "JPEG"
-    assert image.size == (320, 240)
+def test_the_model_comes_from_its_file():
+    assert (caption.MODEL, caption.MODEL_REVISION) == ("google/gemma-4-E4B-it", caption.MODEL_REVISION)
+    assert len(caption.MODEL_REVISION) == 40
 
 
-def test_summary_counts_the_finish_reasons_and_the_longest_caption():
-    rows = [{"finish_reason": "stop", "n_new_tokens": 5}, {"finish_reason": "length", "n_new_tokens": 9}]
-    assert caption.summary("flickr", rows) == (
-        "flickr: 2 photos, finish reasons {'stop': 1, 'length': 1}, longest 9 tokens"
-    )
-    assert caption.summary("kartaview", []).endswith("longest 0 tokens")
+def test_caption_batch_makes_one_call_for_all_its_shards_and_splits_the_rows_back():
+    captioner = FakeCaptioner()
+    batch = [
+        ("flickr/shard-00000.parquet", caption.prepare(_photo_table([("flickr", "1", "ok", _jpeg())]))),
+        ("flickr/shard-00001.parquet", caption.prepare(_photo_table([("flickr", "2", "ok", _jpeg())] * 2))),
+    ]
+    tables = caption.caption_batch(captioner, batch, SETTINGS)
+    assert len(captioner.calls) == 1
+    assert [t.num_rows for t in tables] == [1, 2]
+    assert tables[1].column("photo_id").to_pylist() == ["2", "2"]
 
 
-def test_run_captions_the_shards_of_its_part_that_have_no_caption_file(tmp_path):
-    root = tmp_path / "hub"
-    for n in range(4):
-        _put(
-            root / f"data/flickr/shard-{n:05d}.parquet",
-            _photo_table([("flickr", f"{n}-a", "ok", _jpeg()), ("flickr", f"{n}-b", "ok", None)]),
-        )
-    _put(root / "captions/flickr/shard-00002.parquet", _photo_table([("flickr", "x", "ok", _jpeg())]))
-    api = FakeHub(root)
-    count = caption.run(api, api, "flickr", FakeCaptioner(), tmp_path / "work", SETTINGS, part=(0, 2))
-    assert count == 1
-    assert api.uploads == [("captions/flickr/shard-00000.parquet", "captions flickr")]
-    written = pq.read_table(root / "captions" / "flickr" / "shard-00000.parquet")
-    assert written.column("photo_id").to_pylist() == ["0-a"]
+def _hub_with_shards(tmp_path, count, photos=1):
+    for n in range(count):
+        rows = [("flickr", f"{n}-{k}", "ok", _jpeg()) for k in range(photos)]
+        _put(tmp_path / "hub" / f"data/flickr/shard-{n:05d}.parquet", _photo_table(rows))
+    return FakeHub(tmp_path / "hub")
 
 
-def test_run_starts_no_shard_once_the_budget_is_spent(tmp_path):
-    root = tmp_path / "hub"
-    _put(root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
-    api = FakeHub(root)
-    assert caption.run(api, api, "flickr", FakeCaptioner(), tmp_path / "w", SETTINGS, budget_s=-1) == 0
-    assert api.uploads == []
+def _items(count):
+    return [f"flickr/shard-{n:05d}.parquet" for n in range(count)]
 
 
-def test_run_commits_at_each_flush_interval_and_at_the_end(tmp_path):
-    root = tmp_path / "hub"
-    for n in range(2):
-        _put(root / f"data/flickr/shard-{n:05d}.parquet", _photo_table([("flickr", str(n), "ok", _jpeg())]))
-    api = FakeHub(root)
-    commits: list[str] = []
-    original = api.create_commit
-
-    def counting(*args, **kwargs):
-        commits.append(kwargs["commit_message"])
-        return original(*args, **kwargs)
-
-    api.create_commit = counting
-    caption.run(api, api, "flickr", FakeCaptioner(), tmp_path / "w1", SETTINGS, flush_s=0)
-    assert len(commits) == 2
-    commits.clear()
-    caption.run(api, api, "flickr", FakeCaptioner(), tmp_path / "w2", SETTINGS)
-    assert commits == []
+def test_work_captions_every_queued_shard_into_the_outbox(tmp_path):
+    hub = _hub_with_shards(tmp_path, 3, photos=2)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(3))
+    done = caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, idle_s=0, sleep=lambda s: None)
+    assert done == 3
+    snap = site.snapshot()
+    assert snap["outbox"] == _items(3) and snap["queue"] == [] and snap["claimed"] == {}
+    assert snap["stats"] == {"7": 3}
+    table = pq.read_table(site.outbox_file(_items(3)[1]))
+    assert table.schema == caption.SCHEMA
+    assert table.column("photo_id").to_pylist() == ["1-0", "1-1"]
 
 
-def test_run_with_nothing_to_do_commits_nothing(tmp_path):
-    api = FakeHub(tmp_path / "hub")
-    assert caption.run(api, api, "flickr", FakeCaptioner(), tmp_path / "w", SETTINGS) == 0
-    assert api.uploads == []
+def test_work_takes_several_shards_per_batch(tmp_path):
+    hub = _hub_with_shards(tmp_path, 4)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(4))
+    captioner = FakeCaptioner()
+    caption.work(site, "7", captioner, hub, SETTINGS, shards_per_batch=2, idle_s=0, sleep=lambda s: None)
+    assert [len(seeds) for _, seeds in captioner.calls] == [2, 2]
 
 
-def test_pilot_writes_local_captions_and_thumbnails_and_uploads_nothing(tmp_path):
-    root = tmp_path / "hub"
-    _put(
-        root / "data/flickr/shard-00000.parquet",
-        _photo_table(
-            [
-                ("flickr", "1", "ok", _jpeg((40, 30))),
-                ("flickr", "2", "ok", _jpeg()),
-                ("flickr", "3", "ok", None),
-            ]
-        ),
-    )
-    api = FakeHub(root)
-    out = tmp_path / "pilot"
-    caption.pilot(api, api, FakeCaptioner(), out, SETTINGS, per_source=2, sources=("flickr",))
-    rows = pq.read_table(out / "captions-flickr.parquet").to_pylist()
-    assert [row["photo_id"] for row in rows] == ["1", "2"]
-    assert sorted(p.name for p in (out / "thumbs" / "flickr").iterdir()) == ["00000.jpg", "00001.jpg"]
-    assert Image.open(out / "thumbs" / "flickr" / "00000.jpg").size == (40, 30)
-    assert api.uploads == []
+def test_work_waits_for_more_shards_before_it_stops(tmp_path):
+    hub = _hub_with_shards(tmp_path, 2)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(1))
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            site.enqueue(_items(2)[1:])
+
+    done = caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, idle_s=30, poll_s=10, sleep=sleep)
+    assert done == 2
+    assert sleeps == [10, 10, 10, 10]
 
 
-def test_pilot_keeps_the_photos_of_a_source_with_fewer_than_asked(tmp_path):
-    root = tmp_path / "hub"
-    _put(root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
-    api = FakeHub(root)
-    out = tmp_path / "pilot"
-    caption.pilot(api, api, FakeCaptioner(), out, SETTINGS, per_source=5, sources=("flickr", "kartaview"))
-    assert pq.read_table(out / "captions-flickr.parquet").num_rows == 1
-    assert pq.read_table(out / "captions-kartaview.parquet").num_rows == 0
+def test_work_starts_no_batch_once_the_budget_is_spent(tmp_path):
+    hub = _hub_with_shards(tmp_path, 3)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(3))
+    assert caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, deadline=0.0, sleep=lambda s: None) == 0
+    assert site.snapshot()["queue"] == _items(3)
 
 
-def test_main_captions_one_source_into_the_work_folder(tmp_path, monkeypatch):
-    api = FakeHub(tmp_path / "hub")
-    _put(tmp_path / "hub/data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
-    monkeypatch.setattr(caption, "HfApi", lambda token: api)
-    monkeypatch.setattr(caption, "HfFileSystem", lambda token: api)
-    monkeypatch.setattr(caption, "VllmCaptioner", lambda prompt: FakeCaptioner())
-    monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
+def test_work_gives_a_prefetched_batch_back_when_the_budget_ends(tmp_path, monkeypatch):
+    hub = _hub_with_shards(tmp_path, 3)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(3))
+    ticks = iter([True, True, False])
+    monkeypatch.setattr(caption, "_budget_left", lambda deadline: next(ticks, False))
+    assert caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, deadline=1.0, sleep=lambda s: None) == 1
+    snap = site.snapshot()
+    assert len(snap["outbox"]) == 1 and len(snap["queue"]) == 2 and snap["claimed"] == {}
+
+
+def test_a_shard_that_cannot_be_read_goes_back_to_the_queue(tmp_path, monkeypatch):
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(1))
+    monkeypatch.setattr(caption, "READ_RETRY_S", 0)
+    with pytest.raises(FileNotFoundError):
+        caption.work(site, "7", FakeCaptioner(), FakeHub(tmp_path / "empty"), SETTINGS, sleep=lambda s: None)
+    assert site.snapshot()["queue"] == _items(1)
+
+
+def test_a_read_that_fails_once_is_tried_again(tmp_path, monkeypatch):
+    hub = _hub_with_shards(tmp_path, 1)
+    real = caption.hub.read_columns
+    calls = []
+
+    def flaky(fs, path, columns):
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError("reset")
+        return real(fs, path, columns)
+
+    monkeypatch.setattr(caption.hub, "read_columns", flaky)
+    monkeypatch.setattr(caption, "READ_RETRY_S", 0)
+    assert caption.read_shard(hub, "flickr/shard-00000.parquet").num_rows == 1
+    assert len(calls) == 2
+
+
+def test_main_runs_a_worker_and_drops_the_model_files(tmp_path, monkeypatch):
+    hub = _hub_with_shards(tmp_path, 2)
+    work = tmp_path / "work"
+    WorkSite(work).enqueue(_items(2))
+    model = tmp_path / "model"
+    model.mkdir()
+    made = {}
+
+    def fake_captioner(prompt, model_dir, tuning):
+        made.update(prompt=prompt, model_dir=model_dir, tuning=tuning)
+        return FakeCaptioner()
+
+    monkeypatch.setattr(caption, "VllmCaptioner", fake_captioner)
+    monkeypatch.setattr(caption, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr(caption, "IDLE_S", 0)
     caption.main(
         [
-            "--source",
-            "flickr",
-            "--part",
-            "0/1",
+            "--work-dir",
+            str(work),
+            "--job",
+            "9",
+            "--model-dir",
+            str(model),
+            "--gpu-memory-gb",
+            "96",
             "--budget-minutes",
-            "5",
+            "30",
             "--code-commit",
-            "abc",
-            "--prompt-version",
-            "caption-v2",
+            "c0ffee",
         ]
     )
-    assert api.uploads == [("captions/flickr/shard-00000.parquet", "captions flickr")]
+    assert made["tuning"] == caption.tuning(96)
+    assert made["prompt"] == caption.load_prompt(caption.PROMPT_VERSION)
+    assert not model.exists()
+    out = pq.read_table(WorkSite(work).outbox_file(_items(2)[0]))
+    assert out.column("code_commit").to_pylist() == ["c0ffee"]
+    assert out.column("prompt_version").to_pylist() == [caption.PROMPT_VERSION]
 
 
-def test_main_runs_the_pilot_when_asked(tmp_path, monkeypatch):
-    api = FakeHub(tmp_path / "hub")
-    _put(tmp_path / "hub/data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
-    monkeypatch.setattr(caption, "HfApi", lambda token: api)
-    monkeypatch.setattr(caption, "HfFileSystem", lambda token: api)
-    monkeypatch.setattr(caption, "VllmCaptioner", lambda prompt: FakeCaptioner())
-    caption.main(
-        [
-            "--pilot",
-            str(tmp_path / "pilot"),
-            "--per-source",
-            "1",
-            "--max-new-tokens",
-            "4",
-            "--prompt-version",
-            "caption-v1",
-        ]
-    )
-    assert pq.read_table(tmp_path / "pilot" / "captions-flickr.parquet").num_rows == 1
-
-
-def test_main_needs_a_source_or_a_pilot(tmp_path, monkeypatch):
-    monkeypatch.setattr(caption, "HfApi", lambda token: FakeHub(tmp_path))
-    monkeypatch.setattr(caption, "HfFileSystem", lambda token: FakeHub(tmp_path))
-    monkeypatch.setattr(caption, "VllmCaptioner", lambda prompt: FakeCaptioner())
-    with pytest.raises(SystemExit, match="--source is needed, or --pilot"):
-        caption.main(["--prompt-version", "caption-v1"])
-
-
-def test_the_prompt_version_is_required(monkeypatch):
-    with pytest.raises(SystemExit):
-        caption.main(["--source", "flickr"])
-
-
-def test_part_is_k_of_n():
-    assert caption._part("1/3") == (1, 3)
-    with pytest.raises(argparse.ArgumentTypeError, match="expected K/N"):
-        caption._part("3/3")
+def test_work_claims_nothing_ahead_once_the_budget_ends_during_a_batch(tmp_path, monkeypatch):
+    hub = _hub_with_shards(tmp_path, 3)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(3))
+    ticks = iter([True, False])
+    monkeypatch.setattr(caption, "_budget_left", lambda deadline: next(ticks, False))
+    assert caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, deadline=1.0, sleep=lambda s: None) == 1
+    assert len(site.snapshot()["queue"]) == 2

@@ -1,0 +1,373 @@
+"""The dispatcher: keeps caption workers running on Grid'5000 GPUs until every photo shard has its caption.
+
+It runs in an Abaca CPU job (scripts/g5k/dispatch.sh), never on a frontend, and reaches the sites through
+their frontends over ssh. Every POLL_S seconds it reads each site's jobs and work folder, takes the finished
+captions out of the outboxes, and applies one step of `plan`. It is the only process that writes to the Hub:
+it commits the collected captions at most every PUBLISH_S seconds, COMMIT_FILES files per commit, far within
+the Hub's 128 commits per hour.
+
+A cluster whose workers end MAX_FAILURES times in a row without a finished shard is left alone for BLOCK; a
+site whose preparation fails is not prepared again for PREPARE_BLOCK.
+
+Exit status: 0 when every caption is on the Hub, 3 when the time budget is spent (the next dispatcher job
+takes over), 4 when an older dispatcher is running (this one steps aside).
+
+  python -m recovery dispatch --site nancy --job-id $OAR_JOB_ID --budget-minutes 700
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import time
+from collections import Counter
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Protocol
+
+from huggingface_hub import HfApi
+
+from recovery import hub
+from recovery.config import hf_token
+from recovery.g5k import oar
+from recovery.g5k.oar import Job
+from recovery.g5k.plan import Plan, SiteView, plan
+from recovery.g5k.policy import PARIS, POOLS, Limits, Pool
+from recovery.hub import HubApi
+
+POLL_S = 60
+PUBLISH_S = 600
+COMMIT_FILES = 1000
+MAX_FAILURES = 2
+BLOCK = timedelta(hours=2)
+PREPARE_BLOCK = timedelta(minutes=30)
+WORKER_MARGIN_MIN = 20  # a worker starts no shard in the last minutes of its walltime
+ROOT = "georeset-work"
+WORKSITE = "georeset/src/recovery/g5k/worksite.py"
+WORKER_SCRIPT = "georeset/scripts/g5k/caption_worker.sh"
+PREPARE_SCRIPT = "georeset/scripts/g5k/prepare.sh"
+SEPARATOR = "@@"
+ENV_FILES = (
+    "scripts/g5k/caption-env/pyproject.toml",
+    "scripts/g5k/caption-env/uv.lock",
+    "scripts/g5k/prepare.sh",
+    "src/recovery/model.txt",
+)
+LIMITS = Limits()
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"]
+
+
+class GridError(Exception):
+    """A site did not answer, or a command failed there."""
+
+
+class Grid(Protocol):
+    def snapshot(self, site: str) -> tuple[dict[str, Any], list[Job]]: ...
+
+    def worksite(self, site: str, command: str, payload: list[str]) -> Any: ...
+
+    def submit(self, site: str, argv: list[str]) -> str | None: ...
+
+    def cancel(self, site: str, ids: list[str]) -> None: ...
+
+    def pull_outbox(self, site: str, dest: Path) -> None: ...
+
+    def push_code(self, site: str, source: Path) -> None: ...
+
+
+Runner = Callable[[list[str], str], str]
+
+
+def _subprocess(argv: list[str], stdin: str) -> str:  # pragma: no cover
+    return subprocess.run(argv, input=stdin, capture_output=True, text=True, check=True, timeout=300).stdout  # noqa: S603
+
+
+class SshGrid:
+    """Every operation through the frontend of the site, with ssh or rsync."""
+
+    def __init__(self, runner: Runner = _subprocess) -> None:
+        self._runner = runner
+
+    def _run(self, argv: list[str], stdin: str = "") -> str:
+        try:
+            return self._runner(argv, stdin)
+        except subprocess.SubprocessError as error:
+            raise GridError(getattr(error, "stderr", None) or str(error)) from error
+
+    def _ssh(self, site: str, argv: list[str], stdin: str = "") -> str:
+        return self._run([*SSH, f"{site}.grid5000.fr", shlex.join(argv)], stdin)
+
+    def snapshot(self, site: str) -> tuple[dict[str, Any], list[Job]]:
+        script = f"python3 {WORKSITE} {ROOT} snapshot && echo {SEPARATOR} && oarstat -u -J"
+        text = self._ssh(site, ["sh", "-c", script])
+        snapshot, _, jobs = text.partition(f"\n{SEPARATOR}\n")
+        try:
+            return json.loads(snapshot), oar.parse_jobs(jobs)
+        except ValueError as error:
+            raise GridError(f"{site}: unreadable snapshot") from error
+
+    def worksite(self, site: str, command: str, payload: list[str]) -> Any:
+        out = self._ssh(site, ["python3", WORKSITE, ROOT, command], json.dumps(payload))
+        return json.loads(out) if out.strip() else None
+
+    def submit(self, site: str, argv: list[str]) -> str | None:
+        return oar.submitted_id(self._ssh(site, argv))
+
+    def cancel(self, site: str, ids: list[str]) -> None:
+        self._ssh(site, ["oardel", *ids])
+
+    def _rsync(self, *args: str) -> None:
+        self._run(["rsync", "-a", "-e", shlex.join(SSH), *args])
+
+    def pull_outbox(self, site: str, dest: Path) -> None:
+        self._rsync("--exclude=.*", f"{site}.grid5000.fr:{ROOT}/outbox/", f"{dest}/")
+
+    def push_code(self, site: str, source: Path) -> None:
+        excludes = [f"--exclude={name}" for name in (".git", ".venv", "__pycache__", "*.pyc")]
+        self._rsync("--delete", *excludes, f"{source}/", f"{site}.grid5000.fr:georeset/")
+        self._ssh(site, ["mkdir", "-p", f"{ROOT}/logs"])
+
+
+@dataclass
+class Tracked:
+    key: str  # "site/cluster" of a worker, "site/prepare" of a preparation
+    role: str
+    started: bool = False
+
+
+class Dispatcher:
+    def __init__(
+        self,
+        grid: Grid,
+        api: HubApi,
+        items: Sequence[str],
+        finished: set[str],
+        *,
+        stage: Path,
+        fingerprint: str,
+        code_commit: str,
+        limits: Limits = LIMITS,
+        pools: Sequence[Pool] = POOLS,
+    ) -> None:
+        self.grid, self.api, self.items, self.finished = grid, api, list(items), finished
+        self.stage, self.fingerprint, self.code_commit = stage, fingerprint, code_commit
+        self.limits, self.pools = limits, pools
+        self.sites = sorted({p.site for p in pools})
+        self.tracked: dict[tuple[str, str], Tracked] = {}
+        self.failures: Counter[str] = Counter()
+        self.blocked: dict[str, datetime] = {}
+        self.staged: dict[str, set[str]] = {}
+        self._published_at: datetime | None = None
+
+    def _try(self, action: Callable[[], object]) -> Any:
+        try:
+            return action()
+        except GridError as error:
+            print(f"grid: {error}", flush=True)
+            return None
+
+    def _observe(self) -> dict[str, SiteView]:
+        views = {}
+        for site in self.sites:
+            seen = self._try(lambda site=site: self.grid.snapshot(site))
+            views[site] = SiteView([], None) if seen is None else SiteView(seen[1], seen[0])
+        return views
+
+    def _ended(self, site: str, job_id: str, job: Tracked, snapshot: dict[str, Any], now: datetime) -> None:
+        if job.role == "prepare":
+            if snapshot["ready"] != self.fingerprint:
+                self.blocked[job.key] = now + PREPARE_BLOCK
+            return
+        if not job.started:
+            return
+        if snapshot["stats"].get(job_id, 0):
+            self.failures[job.key] = 0
+            return
+        self.failures[job.key] += 1
+        if self.failures[job.key] >= MAX_FAILURES:
+            self.blocked[job.key] = now + BLOCK
+            self.failures[job.key] = 0
+
+    def _track(self, views: dict[str, SiteView], now: datetime) -> None:
+        for site, view in views.items():
+            if view.snapshot is None:
+                continue
+            present = {job.id: job for job in view.jobs}
+            for (where, job_id), job in list(self.tracked.items()):
+                if where != site:
+                    continue
+                if job_id in present:
+                    job.started |= not present[job_id].waiting
+                else:
+                    del self.tracked[(where, job_id)]
+                    self._ended(site, job_id, job, view.snapshot, now)
+
+    def _collect(self, views: dict[str, SiteView]) -> None:
+        for site, view in views.items():
+            outbox = (view.snapshot or {}).get("outbox", [])
+            if old := [item for item in outbox if item in self.finished]:
+                self._try(lambda site=site, old=old: self.grid.worksite(site, "remove-outbox", old))
+            new = [item for item in outbox if item not in self.finished]
+            if not new:
+                continue
+            try:
+                self.grid.pull_outbox(site, self.stage)
+            except GridError as error:
+                print(f"grid: {error}", flush=True)
+                continue
+            for item in new:
+                self.staged.setdefault(item, set()).add(site)
+
+    def publish(self) -> None:
+        """Commit the collected captions, then clear them from the outboxes they came from."""
+        items = [item for item in sorted(self.staged) if (self.stage / item).exists()]
+        for start in range(0, len(items), COMMIT_FILES):
+            chunk = items[start : start + COMMIT_FILES]
+            adds = [(self.stage / item, f"captions/{item}") for item in chunk]
+            hub.commit(self.api, adds, [], f"Captions: {len(chunk)} shards")
+            for site in sorted({site for item in chunk for site in self.staged[item]}):
+                mine = [item for item in chunk if site in self.staged[item]]
+                self._try(lambda site=site, mine=mine: self.grid.worksite(site, "remove-outbox", mine))
+            for item in chunk:
+                (self.stage / item).unlink()
+                del self.staged[item]
+            self.finished |= set(chunk)
+            print(f"published {len(chunk)} caption shards", flush=True)
+
+    def _submit(self, site: str, argv: list[str], key: str, role: str) -> None:
+        job_id = self._try(lambda: self.grid.submit(site, argv))
+        if job_id:
+            self.tracked[(site, job_id)] = Tracked(key, role)
+
+    def _apply(self, step: Plan) -> None:
+        for site, live in step.reclaim.items():
+            self._try(lambda site=site, live=live: self.grid.worksite(site, "reclaim", sorted(live)))
+        for command, per_site in (("dequeue", step.dequeue), ("enqueue", step.enqueue)):
+            for site, items in per_site.items():
+                self._try(lambda c=command, s=site, i=items: self.grid.worksite(s, c, i))
+        for site, ids in step.cancel.items():
+            self._try(lambda site=site, ids=ids: self.grid.cancel(site, ids))
+        for target, kind, walltime in step.submit:
+            budget = int(walltime.total_seconds() // 60) - WORKER_MARGIN_MIN
+            command = f"bash {WORKER_SCRIPT} {budget} {self.code_commit}"
+            argv = oar.worker_command(target, kind, walltime, command)
+            self._submit(target.site, argv, f"{target.site}/{target.cluster}", "worker")
+        for site, kind in step.prepare:
+            argv = oar.prepare_command(
+                kind, oar.PREPARE_WALLTIME, f"bash {PREPARE_SCRIPT} {self.fingerprint}"
+            )
+            self._submit(site, argv, f"{site}/prepare", "prepare")
+
+    def cycle(self, now: datetime) -> bool:
+        """One step; True once every caption is on the Hub."""
+        views = self._observe()
+        self._track(views, now)
+        self._collect(views)
+        if self._published_at is None:
+            self._published_at = now
+        if (now - self._published_at).total_seconds() >= PUBLISH_S:
+            self.publish()
+            self._published_at = now
+        blocked = {key for key, until in self.blocked.items() if until > now}
+        step = plan(
+            self.items,
+            self.finished,
+            views,
+            now=now,
+            fingerprint=self.fingerprint,
+            blocked=blocked,
+            limits=self.limits,
+            pools=self.pools,
+        )
+        self._apply(step)
+        return step.done
+
+    def duplicate(self, site: str, own: str) -> bool:
+        """Whether an older dispatcher runs on `site`."""
+        _, jobs = self.grid.snapshot(site)
+        return any(j.role == "dispatcher" and not j.waiting and int(j.id) < int(own) for j in jobs)
+
+    def push_code(self, source: Path, own: str) -> None:
+        for site in self.sites:
+            if site != own:
+                self._try(lambda site=site: self.grid.push_code(site, source))
+
+
+def run(
+    dispatcher: Dispatcher,
+    clock: Callable[[], datetime],
+    sleep: Callable[[float], None],
+    *,
+    budget_s: float,
+    poll_s: float = POLL_S,
+) -> int:
+    """Cycle until done (0) or until `budget_s` seconds have passed (3). Publishes before returning."""
+    start = clock()
+    while True:
+        now = clock()
+        done = dispatcher.cycle(now)
+        if done or (now - start).total_seconds() >= budget_s:
+            dispatcher.publish()
+            return 0 if done else 3
+        sleep(poll_s)
+
+
+def order(shards: Sequence[str], finished: set[str]) -> list[str]:
+    """The items of the photo shards without a caption, the sources with the fewest left first."""
+    items = [path.removeprefix("data/") for path in shards]
+    left = [item for item in items if item not in finished]
+    count = Counter(item.split("/")[0] for item in left)
+    return sorted(left, key=lambda item: (count[item.split("/")[0]], item.split("/")[0]))
+
+
+def fingerprint(code_dir: Path) -> str:
+    """The version of the caption environment: a hash of the files it is built from."""
+    digest = hashlib.sha256()
+    for name in ENV_FILES:
+        digest.update((code_dir / name).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m recovery dispatch",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--site", required=True, help="the site this dispatcher runs on")
+    parser.add_argument("--job-id", required=True, help="the OAR job of this dispatcher")
+    parser.add_argument("--budget-minutes", type=float, required=True, help="stop after this many minutes")
+    parser.add_argument("--poll-seconds", type=float, default=POLL_S)
+    parser.add_argument("--code-dir", type=Path, default=Path.home() / "georeset")
+    parser.add_argument("--stage", type=Path, required=True, help="local folder for the collected captions")
+    parser.add_argument("--code-commit", default=os.environ.get("CODE_COMMIT", "unknown"))
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = _parser().parse_args(argv)
+    api = HfApi(token=hf_token())
+    finished = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
+    dispatcher = Dispatcher(
+        SshGrid(),
+        api,
+        order(hub.list_shards(api), finished),
+        finished,
+        stage=args.stage,
+        fingerprint=fingerprint(args.code_dir),
+        code_commit=args.code_commit,
+        pools=POOLS,
+    )
+    if dispatcher.duplicate(args.site, args.job_id):
+        raise SystemExit(4)
+    dispatcher.push_code(args.code_dir, own=args.site)
+    clock = lambda: datetime.now(PARIS)  # noqa: E731
+    raise SystemExit(
+        run(dispatcher, clock, time.sleep, budget_s=args.budget_minutes * 60, poll_s=args.poll_seconds)
+    )

@@ -1,33 +1,34 @@
 """One paragraph per stored photo, written by Gemma 4 E4B served by vLLM, as Parquet on the Hub.
 
-Model: google/gemma-4-E4B-it at MODEL_REVISION, bfloat16, thinking off, IMAGE_BUDGET visual tokens per photo.
+Model: the repository and revision of model.txt, bfloat16, thinking off, IMAGE_BUDGET visual tokens per photo.
 Sampling: the model card's standard configuration (temperature 1.0, top_p 0.95, top_k 64), with a seed that
 depends on the photo only (its platform and photo_id), so a photo gets the same seed in every run.
-The prompt is prompts/<version>.md, the version given by --prompt-version. Every row records the prompt
-version and its SHA-256, the model
-revision, the code commit, the sampling settings, the seed and the token counts.
+The prompt is prompts/<version>.md (PROMPT_VERSION for the dataset). Every row records the prompt version and
+its SHA-256, the model revision, the code commit, the sampling settings, the seed and the token counts.
 A caption cut at its token budget is generated again with twice the budget, up to MAX_NEW_TOKENS_CAP;
 `finish_reason` says whether the last try stopped on its own ("stop") or was cut ("length").
 
 Each photo shard data/<source>/shard-NNNNN.parquet gets a caption shard captions/<source>/shard-NNNNN.parquet,
-with one row per photo that has an image. A shard that already has its caption file is skipped, so the job
-resumes from the Hub. --part K/N and --budget-minutes work as in `embed`: no new shard starts once the budget
-is spent.
+with one row per photo that has an image.
 
-Run (GPU job, see scripts/g5k/caption_job.sh):
-  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption --source mapillary --part 0/4 --budget-minutes 40
-Pilot (local Parquet and thumbnails, nothing uploaded):
-  python -m recovery caption --pilot DIR --per-source 400 --max-new-tokens 1024
+This module is the GPU worker of Grid'5000 (scripts/g5k/caption_worker.sh). It takes shards from the work
+queue of its site (recovery.g5k.worksite), reads them from the Hub, and writes their captions to the site's
+outbox; the dispatcher (recovery.g5k.dispatch) commits them. The next batch is claimed and decoded while the
+GPU works on the current one. vLLM is sized to the GPU's memory (`tuning`): bigger GPUs run more sequences
+at once and get several shards per call, so the batch never drains between shards.
+
+  python -m recovery caption --work-dir ~/georeset-work --job $OAR_JOB_ID --model-dir /dev/shm/model \\
+      --gpu-memory-gb 48 --budget-minutes 220 --code-commit <sha>
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import io
+import shutil
 import time
-from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,16 +36,16 @@ from typing import Any, Protocol
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
+from huggingface_hub import HfFileSystem
 from PIL import Image
 
 from recovery import embed, hub
-from recovery.config import hf_token, work_root
-from recovery.hub import CommitBuffer, HubApi, HubFs
-from recovery.schema import SOURCES
+from recovery.config import hf_token
+from recovery.g5k.worksite import WorkSite
+from recovery.hub import HubFs
 
-MODEL = "google/gemma-4-E4B-it"
-MODEL_REVISION = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
+MODEL, MODEL_REVISION = (Path(__file__).parent / "model.txt").read_text().strip().split("@")
+PROMPT_VERSION = "caption-v2"  # the prompt of the dataset, chosen from a pilot against caption-v1
 PROMPT_VERSIONS = ("caption-v1", "caption-v2")
 PROMPT_DIR = Path(__file__).parent / "prompts"
 TEMPERATURE = 1.0
@@ -54,11 +55,15 @@ IMAGE_BUDGET = 280
 MAX_NEW_TOKENS = 1024
 MAX_NEW_TOKENS_CAP = 4096
 MAX_MODEL_LEN = 8192
-FLUSH_SECONDS = 10 * 60  # captions reach the dataset at least every 10 minutes while a job runs
-PILOT_SHARDS = 3
-THUMB_SIDE = 320
+GPU_MEMORY_UTILIZATION = 0.92  # a worker has its GPU to itself
 IMAGE_COLUMNS = ["platform", "photo_id", "status", "image"]
+IDLE_S = 300  # a worker with an empty queue waits this long for more shards before it stops
+POLL_S = 15
+READ_ATTEMPTS = 5
+READ_RETRY_S = 30
 Row = dict[str, Any]
+Photo = tuple[str, str, Image.Image]
+Batch = list[tuple[str, list[Photo]]]
 
 SCHEMA = pa.schema(
     [
@@ -98,6 +103,25 @@ class Captioner(Protocol):
     def __call__(
         self, images: list[Image.Image], seeds: list[int], max_new_tokens: int
     ) -> list[Completion]: ...
+
+
+@dataclass(frozen=True)
+class Tuning:
+    """vLLM sizes for one GPU: sequences decoded at once, tokens per scheduler step, shards per call."""
+
+    max_num_seqs: int
+    max_num_batched_tokens: int
+    shards_per_batch: int
+
+
+def tuning(memory_gb: float) -> Tuning:
+    """Sizes for a GPU of `memory_gb`: the model takes about 16 GB, the rest holds the cache of the
+    sequences (about 0.1 GB each), so larger GPUs decode more photos at once."""
+    if memory_gb >= 120:
+        return Tuning(512, 32768, 3)
+    if memory_gb >= 64:
+        return Tuning(384, 16384, 2)
+    return Tuning(192, 8192, 1)
 
 
 @dataclass(frozen=True)
@@ -176,165 +200,164 @@ def _generate_with_retries(
         budget = min(settings.cap, 2 * budget)
 
 
-def caption_photos(
-    captioner: Captioner, photos: list[tuple[str, str, bytes]], settings: Settings
-) -> list[Row]:
-    """The caption rows of (platform, photo_id, image bytes) photos, in the same order."""
+def caption_images(captioner: Captioner, photos: list[Photo], settings: Settings) -> list[Row]:
+    """The caption rows of decoded (platform, photo_id, image) photos, in the same order."""
     if not photos:
         return []
-    images = [embed.decode(data) for _, _, data in photos]
     seeds = [seed_for(platform, photo_id) for platform, photo_id, _ in photos]
-    results = _generate_with_retries(captioner, images, seeds, settings)
+    results = _generate_with_retries(captioner, [image for _, _, image in photos], seeds, settings)
     return [
         settings.row(platform, photo_id, seeds[k], *results[k])
         for k, (platform, photo_id, _) in enumerate(photos)
     ]
 
 
+def caption_photos(
+    captioner: Captioner, photos: list[tuple[str, str, bytes]], settings: Settings
+) -> list[Row]:
+    """The caption rows of (platform, photo_id, image bytes) photos, in the same order."""
+    return caption_images(captioner, [(p, i, embed.decode(data)) for p, i, data in photos], settings)
+
+
+def prepare(table: pa.Table) -> list[Photo]:
+    """The decoded photos of one photo shard that have an image."""
+    return [(p, i, embed.decode(data)) for p, i, data in embed.ok_photos(table)]
+
+
 def caption_table(captioner: Captioner, table: pa.Table, settings: Settings) -> pa.Table:
     """The caption table of one photo shard, with one row per photo that has an image."""
-    return pa.Table.from_pylist(caption_photos(captioner, embed.ok_photos(table), settings), schema=SCHEMA)
+    return pa.Table.from_pylist(caption_images(captioner, prepare(table), settings), schema=SCHEMA)
 
 
-def _deadline(budget_s: float | None) -> float | None:
-    return None if budget_s is None else time.monotonic() + budget_s
+def caption_batch(captioner: Captioner, batch: Batch, settings: Settings) -> list[pa.Table]:
+    """The caption tables of several shards, generated in one call so the GPU stays full."""
+    rows = caption_images(captioner, [photo for _, photos in batch for photo in photos], settings)
+    tables, start = [], 0
+    for _, photos in batch:
+        tables.append(pa.Table.from_pylist(rows[start : start + len(photos)], schema=SCHEMA))
+        start += len(photos)
+    return tables
 
 
-def _caption_shard(
-    captioner: Captioner, fs: HubFs, source: str, path: str, work: Path, settings: Settings
-) -> Path:
-    """Writes the caption shard of one photo shard into the work folder, and returns its local path."""
-    local = work / "captions" / source / Path(path).name
-    local.parent.mkdir(parents=True, exist_ok=True)
-    table = hub.read_columns(fs, path, IMAGE_COLUMNS)
-    pq.write_table(caption_table(captioner, table, settings), local, compression="zstd")
-    return local
+def read_shard(fs: HubFs, item: str) -> pa.Table:
+    """The image columns of the photo shard `item` (`<source>/<shard>`), tried READ_ATTEMPTS times."""
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        try:
+            return hub.read_columns(fs, f"data/{item}", IMAGE_COLUMNS)
+        except Exception:
+            if attempt == READ_ATTEMPTS:
+                raise
+            time.sleep(READ_RETRY_S)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
-def run(
-    api: HubApi,
-    fs: HubFs,
-    source: str,
+def _fetch(site: WorkSite, job: str, fs: HubFs, count: int) -> Batch:
+    """Claim up to `count` shards and decode their photos; an empty batch when the queue is empty.
+
+    A shard that cannot be read goes back to the queue, with the others of the batch, and the error is raised.
+    """
+    batch: Batch = []
+    for _ in range(count):
+        item = site.claim(job)
+        if item is None:
+            break
+        try:
+            batch.append((item, prepare(read_shard(fs, item))))
+        except Exception:
+            _release(site, job, [*batch, (item, [])])
+            raise
+    return batch
+
+
+def _release(site: WorkSite, job: str, batch: Batch) -> None:
+    for item, _ in batch:
+        site.release(job, item)
+
+
+def _finish(site: WorkSite, job: str, captioner: Captioner, batch: Batch, settings: Settings) -> int:
+    start = time.monotonic()
+    for (item, _), table in zip(batch, caption_batch(captioner, batch, settings), strict=True):
+        site.complete(job, item, lambda path, table=table: pq.write_table(table, path, compression="zstd"))
+    photos = sum(len(photos) for _, photos in batch)
+    seconds = time.monotonic() - start
+    print(
+        f"{len(batch)} shards, {photos} photos in {seconds:.0f} s ({photos / max(seconds, 1e-9):.1f}/s)",
+        flush=True,
+    )
+    return len(batch)
+
+
+def _budget_left(deadline: float | None) -> bool:
+    return deadline is None or time.monotonic() < deadline
+
+
+def work(
+    site: WorkSite,
+    job: str,
     captioner: Captioner,
-    work: Path,
+    fs: HubFs,
     settings: Settings,
     *,
-    part: tuple[int, int] = (0, 1),
-    budget_s: float | None = None,
-    flush_s: float = FLUSH_SECONDS,
+    shards_per_batch: int = 1,
+    deadline: float | None = None,
+    idle_s: float = IDLE_S,
+    poll_s: float = POLL_S,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Caption every photo shard of `source` in `part` that has no caption file yet.
+    """Caption the shards of the site's queue until it stays empty for `idle_s` or the deadline passes.
 
-    No new shard starts once `budget_s` seconds have passed (None: no limit). Captions are committed to the
-    Hub at least every `flush_s` seconds and at the end. Returns the shards captioned.
+    Returns the shards captioned. No batch is claimed after the deadline; a batch claimed ahead is given back.
     """
-    deadline = _deadline(budget_s)
-    done = {Path(p).name for p in hub.list_files(api, f"captions/{source}/")}
-    buffer = CommitBuffer(api, f"captions {source}")
-    count, flushed = 0, time.monotonic()
-    for path in embed.todo(hub.list_shards(api, source), done, part):
-        if not embed.budget_left(deadline):
-            break
-        buffer.add(
-            _caption_shard(captioner, fs, source, path, work, settings),
-            f"captions/{source}/{Path(path).name}",
-        )
-        count += 1
-        print(f"{source} {Path(path).name}: captioned ({count} in this job)", flush=True)
-        if time.monotonic() - flushed >= flush_s:
-            buffer.flush()
-            flushed = time.monotonic()
-    buffer.flush()
-    return count
+    if not _budget_left(deadline):
+        return 0
+    done, idle = 0, 0.0
+    with ThreadPoolExecutor(max_workers=1) as pool:
 
+        def fetch() -> Future[Batch]:
+            return pool.submit(_fetch, site, job, fs, shards_per_batch)
 
-def spread(paths: list[str], count: int) -> list[str]:
-    """`count` of the paths, evenly spread over the list (all of them when there are no more than `count`)."""
-    if len(paths) <= count:
-        return paths
-    step = len(paths) / count
-    return [paths[int(i * step)] for i in range(count)]
-
-
-def thumbnail(data: bytes) -> bytes:
-    """A JPEG of the photo, at most THUMB_SIDE pixels on its longer side, for the review sheet."""
-    image = embed.decode(data)
-    image.thumbnail((THUMB_SIDE, THUMB_SIDE))
-    buffer = io.BytesIO()
-    image.save(buffer, format="JPEG", quality=85)
-    return buffer.getvalue()
-
-
-def summary(source: str, rows: list[Row]) -> str:
-    stops = Counter(row["finish_reason"] for row in rows)
-    longest = max((row["n_new_tokens"] for row in rows), default=0)
-    return f"{source}: {len(rows)} photos, finish reasons {dict(stops)}, longest {longest} tokens"
-
-
-def _pilot_photos(
-    api: HubApi, fs: HubFs, captioner: Captioner, source: str, settings: Settings, per_source: int
-) -> tuple[list[Row], list[bytes]]:
-    """The caption rows and the thumbnails of the first `per_source` photos of evenly spread shards."""
-    rows: list[Row] = []
-    thumbs: list[bytes] = []
-    for path in spread(hub.list_shards(api, source), PILOT_SHARDS):
-        table = hub.read_columns(fs, path, IMAGE_COLUMNS)
-        photos = embed.ok_photos(table)[: per_source - len(rows)]
-        rows += caption_photos(captioner, photos, settings)
-        thumbs += [thumbnail(data) for _, _, data in photos]
-        if len(rows) >= per_source:
-            break
-    return rows, thumbs
-
-
-def _write_thumbs(folder: Path, thumbs: list[bytes]) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    for k, data in enumerate(thumbs):
-        (folder / f"{k:05d}.jpg").write_bytes(data)
-
-
-def pilot(
-    api: HubApi,
-    fs: HubFs,
-    captioner: Captioner,
-    out: Path,
-    settings: Settings,
-    *,
-    per_source: int,
-    sources: Sequence[str] = SOURCES,
-) -> None:
-    """Caption the first `per_source` photos of evenly spread shards of each source, into `out`.
-
-    Uploads nothing. Writes captions-<source>.parquet, and thumbs/<source>/NNNNN.jpg for the rows in order.
-    """
-    out.mkdir(parents=True, exist_ok=True)
-    for source in sources:
-        rows, thumbs = _pilot_photos(api, fs, captioner, source, settings, per_source)
-        _write_thumbs(out / "thumbs" / source, thumbs)
-        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), out / f"captions-{source}.parquet")
-        print(summary(source, rows), flush=True)
+        pending = fetch()
+        while True:
+            batch = pending.result()
+            if not batch:
+                if idle >= idle_s or not _budget_left(deadline):
+                    return done
+                sleep(poll_s)
+                idle += poll_s
+                pending = fetch()
+                continue
+            idle = 0.0
+            more = _budget_left(deadline)
+            if more:
+                pending = fetch()
+            done += _finish(site, job, captioner, batch, settings)
+            if not more:
+                return done
+            if not _budget_left(deadline):
+                _release(site, job, pending.result())
+                return done
 
 
 class VllmCaptioner:  # pragma: no cover
     """Gemma 4 E4B served by vLLM on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
 
-    Needs the caption-env project (vllm, transformers). The model files must be in the Hugging Face cache
-    already (scripts/g5k/caption_job.sh prepare), so loading never reaches the network.
+    Needs the caption environment (scripts/g5k/caption-env: vllm, transformers) and the model files in
+    `model_dir`; loading never reaches the network.
     """
 
-    def __init__(self, prompt: str) -> None:
-        from huggingface_hub import snapshot_download
+    def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
         from transformers import AutoProcessor
         from vllm import LLM  # ty: ignore[import-not-found]
 
-        path = snapshot_download(MODEL, revision=MODEL_REVISION, local_files_only=True)
-        self._processor = AutoProcessor.from_pretrained(path)
+        self._processor = AutoProcessor.from_pretrained(str(model_dir))
         self._llm = LLM(
-            model=path,
+            model=str(model_dir),
             dtype="bfloat16",
             max_model_len=MAX_MODEL_LEN,
             limit_mm_per_prompt={"image": 1},
-            gpu_memory_utilization=0.9,
+            gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
+            max_num_seqs=sizes.max_num_seqs,
+            max_num_batched_tokens=sizes.max_num_batched_tokens,
             seed=0,
         )
         text = self._processor.apply_chat_template(
@@ -374,35 +397,20 @@ class VllmCaptioner:  # pragma: no cover
         ]
 
 
-def _part(text: str) -> tuple[int, int]:
-    """'K/N' as (K, N), with 0 <= K < N."""
-    index, _, parts = text.partition("/")
-    if not (parts.isdigit() and index.isdigit() and int(index) < int(parts) and int(parts) > 0):
-        raise argparse.ArgumentTypeError(f"expected K/N with 0 <= K < N, got {text!r}")
-    return int(index), int(parts)
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m recovery caption",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--source", choices=SOURCES, help="the source to caption (not needed for a pilot)")
+    parser.add_argument("--work-dir", type=Path, required=True, help="the work folder of the site")
+    parser.add_argument("--job", required=True, help="the OAR job id of this worker")
     parser.add_argument(
-        "--part", type=_part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
+        "--model-dir", type=Path, required=True, help="local model files, deleted once loaded"
     )
-    parser.add_argument(
-        "--budget-minutes", type=float, default=None, help="start no shard after this many minutes"
-    )
-    parser.add_argument("--pilot", type=Path, default=None, help="folder for a pilot: local files only")
-    parser.add_argument("--per-source", type=int, default=400, help="pilot: photos per source")
-    parser.add_argument(
-        "--prompt-version",
-        required=True,
-        choices=PROMPT_VERSIONS,
-        help="the prompt file prompts/<version>.md",
-    )
+    parser.add_argument("--gpu-memory-gb", type=float, required=True, help="memory of the GPU, sizes vLLM")
+    parser.add_argument("--budget-minutes", type=float, required=True, help="claim no shard after this")
+    parser.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=PROMPT_VERSION)
     parser.add_argument(
         "--max-new-tokens", type=int, default=MAX_NEW_TOKENS, help="token budget of the first try"
     )
@@ -412,20 +420,27 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    deadline = time.monotonic() + args.budget_minutes * 60
     settings = Settings(
         args.prompt_version, load_prompt(args.prompt_version), args.code_commit, args.max_new_tokens
     )
-    captioner = VllmCaptioner(settings.prompt)
-    if args.pilot is not None:
-        pilot(api, fs, captioner, args.pilot, settings, per_source=args.per_source)
-        return
-    if args.source is None:
-        raise SystemExit("caption: --source is needed, or --pilot")
-    budget_s = None if args.budget_minutes is None else args.budget_minutes * 60
-    captioned = run(api, fs, args.source, captioner, work_root(), settings, part=args.part, budget_s=budget_s)
-    print(f"{args.source}: {captioned} shards captioned", flush=True)
+    sizes = tuning(args.gpu_memory_gb)
+    print(f"GPU {args.gpu_memory_gb:.0f} GB: {sizes}", flush=True)
+    captioner = VllmCaptioner(settings.prompt, args.model_dir, sizes)
+    shutil.rmtree(args.model_dir)  # the weights are on the GPU now; free the memory they used
+    site = WorkSite(args.work_dir)
+    fs = HfFileSystem(token=hf_token())
+    done = work(
+        site,
+        args.job,
+        captioner,
+        fs,
+        settings,
+        shards_per_batch=sizes.shards_per_batch,
+        deadline=deadline,
+        idle_s=IDLE_S,
+    )
+    print(f"job {args.job}: {done} shards captioned", flush=True)
 
 
 if __name__ == "__main__":
