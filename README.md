@@ -16,7 +16,7 @@ manifest          every photo with a public https link                       -> 
 landscape         the iNaturalist landscape subset, as manifest rows (source inat_landscape)
 fetch             download per source, shards of about 40 MB of images       -> data/<source>/shard-NNNNN.parquet
 mapillary-fetch   the mapillary:// rows through the Graph API, capped         -> data/mapillary/shard-NNNNN.parquet
-index-recovered   mark those recovered Mapillary photos as stored in the index
+index-recovered   mark the recovered Mapillary photos as stored and embedded in the index
 embed             SigLIP2 embedding of each stored photo (GPU if any)        -> embeddings/<source>/shard-NNNNN.parquet
 landscape-embeddings  the subset's embeddings, copied read only             -> embeddings/inat_landscape/part-NNNNN.parquet
 reshard           split any Parquet file above 50 MB, same rows              -> replaces the big files, one commit per group

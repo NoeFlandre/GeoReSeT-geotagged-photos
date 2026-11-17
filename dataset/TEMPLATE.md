@@ -47,7 +47,7 @@ The photos come from the public links of the photo table behind
 | | |
 |---|---:|
 | photos stored | **{stored}** of {photos} links ({share}) |
-| photos with a caption | **{captioned_photos}** |
+| photos with a caption | **{caption_count}** |
 | words of captions | **{caption_words_total}** |
 | photos with an embedding | **{embedded}** |
 

@@ -16,6 +16,7 @@ def _index(rows):
             "status": list(status),
             "bytes": [None] * len(rows),
             "shard": [None] * len(rows),
+            "embedded": [False] * len(rows),
         },
         schema_overrides={"bytes": pl.Int64, "shard": pl.String},
     )
@@ -46,6 +47,10 @@ def _hub(tmp_path, write_table):
     write_table(root / "index/part-00001.parquet", _index([("flickr", "9", "ok")]).to_arrow())
     shard = pa.table({"platform": ["mapillary"], "photo_id": ["2"], "status": ["ok"], "bytes": [123]})
     write_table(root / "data/mapillary/shard-00000.parquet", shard)
+    write_table(
+        root / "embeddings/mapillary/shard-00000.parquet",
+        pa.table({"platform": ["mapillary"], "photo_id": ["2"]}),
+    )
     return FakeHub(root)
 
 
@@ -55,6 +60,7 @@ def test_run_commits_only_the_parts_that_changed(tmp_path, write_table):
     assert [path for path, _ in hub.uploads] == ["index/part-00000.parquet"]
     part = pl.read_parquet(tmp_path / "hub/index/part-00000.parquet")
     assert part["status"].to_list() == ["ok"]
+    assert part["embedded"].to_list() == [True]
 
 
 def test_run_commits_nothing_when_the_count_is_not_the_expected_one(tmp_path, write_table):
@@ -71,3 +77,24 @@ def test_main_reads_the_expected_count(tmp_path, write_table, monkeypatch):
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
     index_recovered.main(["--expected", "1"])
     assert len(hub.uploads) == 1
+
+
+def test_mark_embedded_sets_the_rows_that_have_an_embedding():
+    part = _index([("mapillary", "1", "ok"), ("mapillary", "2", "ok"), ("flickr", "2", "ok")])
+    keys = pl.DataFrame({"platform": ["mapillary", "mapillary"], "photo_id": ["2", "3"]})
+    updated, changed = index_recovered.mark_embedded(part, keys)
+    assert changed == 1
+    assert updated.columns == part.columns
+    assert updated["embedded"].to_list() == [False, True, False]
+
+
+def test_run_commits_a_part_whose_only_change_is_an_embedding(tmp_path, write_table):
+    root = tmp_path / "hub"
+    write_table(root / "index/part-00000.parquet", _index([("mapillary", "2", "ok")]).to_arrow())
+    write_table(
+        root / "embeddings/mapillary/shard-00000.parquet",
+        pa.table({"platform": ["mapillary"], "photo_id": ["2"]}),
+    )
+    hub = FakeHub(root)
+    assert index_recovered.run(hub, hub, tmp_path / "work") == 0
+    assert pl.read_parquet(root / "index/part-00000.parquet")["embedded"].to_list() == [True]
