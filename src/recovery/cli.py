@@ -30,6 +30,14 @@ COMMANDS: dict[str, Command] = {
     "embed": Command(
         "recovery.embed", "SigLIP2 embeddings of the stored photos (GPU if any)", takes_options=True
     ),
+    "caption": Command(
+        "recovery.caption", "Gemma 4 E4B captions of the stored photos (GPU, vLLM)", takes_options=True
+    ),
+    "caption-pending": Command(
+        "recovery.caption_pending",
+        "the caption work of each source, as JSON for g5k-dispatch",
+        takes_options=False,
+    ),
     "landscape-embeddings": Command(
         "recovery.landscape_embeddings", "copy the embeddings of the landscape subset", takes_options=False
     ),
