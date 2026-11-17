@@ -84,9 +84,15 @@ class WorkSite:
             removed.append(item)
         return removed
 
+    def _oldest(self) -> list[str]:
+        """The CLAIM_WINDOW shards queued first (the dispatcher queues them in the order they should run)."""
+        queue = self.root / "queue"
+        dated = sorted((self._queued(item).stat().st_mtime_ns, item) for item in _items(queue))
+        return [item for _, item in dated[:CLAIM_WINDOW]]
+
     def claim(self, job: str, rng: random.Random | None = None) -> str | None:
         """One queued shard for the worker of `job`, or None when the queue is empty."""
-        candidates = _items(self.root / "queue")[:CLAIM_WINDOW]
+        candidates = self._oldest()
         (rng or random.Random()).shuffle(candidates)  # noqa: S311 (spreads workers, no secret)
         for item in candidates:
             target = self._claim_path(job, item)

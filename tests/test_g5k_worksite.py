@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import random
 
 import pytest
@@ -180,3 +181,11 @@ def test_main_runs_each_command_with_json_in_and_out(tmp_path, monkeypatch, caps
 def test_main_rejects_an_unknown_command(tmp_path):
     with pytest.raises(SystemExit):
         worksite.main([str(tmp_path), "explode"])
+
+
+def test_claim_takes_the_shards_queued_first(site, monkeypatch):
+    monkeypatch.setattr(worksite, "CLAIM_WINDOW", 1)
+    site.enqueue([C, A])
+    os.utime(site.root / "queue" / C, ns=(1, 1))
+    os.utime(site.root / "queue" / A, ns=(2, 2))
+    assert site.claim("7") == C
