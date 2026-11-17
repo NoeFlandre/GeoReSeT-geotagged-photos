@@ -106,10 +106,16 @@ def test_a_site_with_a_prepare_job_gets_no_second_one():
     assert make(sites).prepare == []
 
 
-def test_a_default_queue_site_is_prepared_only_at_night():
+def test_a_default_queue_site_is_prepared_besteffort_in_restricted_time():
     sites = views(lille=SiteView([], snap(ready=None)))
     assert ("lille", "default") in make(sites).prepare
-    assert all(site != "lille" for site, _ in make(sites, now=DAY).prepare)
+    assert ("lille", "besteffort") in make(sites, now=DAY).prepare
+
+
+def test_besteffort_preparations_count_against_the_besteffort_cap():
+    prep = Job("9", "gprep", "Running", "besteffort", 3600)
+    sites = views(lille=SiteView([prep, worker("1", "chuc", queue="besteffort")], snap()))
+    assert all(t.site != "lille" for t, _, _ in make(sites, now=DAY).submit)
 
 
 def test_blocked_clusters_and_prepares_are_skipped():

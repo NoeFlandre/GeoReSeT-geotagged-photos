@@ -10,7 +10,8 @@ in an outbox, in flight while queued on a site or claimed by a worker, and unass
 * cancels waiting workers the work left no longer needs, and default-queue workers that could cross 09:00,
 * submits workers while the work left gives each `shards_per_worker` shards: on every pool of a prepared
   site, up to `waiting_per_cluster` waiting jobs per cluster and the cap of each queue,
-* submits a job that prepares the caption environment of a site that lacks it.
+* submits a job that prepares the caption environment of a site that lacks it (on a default-queue site,
+  besteffort in restricted time).
 """
 
 from __future__ import annotations
@@ -142,8 +143,9 @@ def _submit(
     limits: Limits,
     pools: Sequence[Pool],
 ) -> list[tuple[Pool, str, timedelta]]:
-    jobs = [job for view in sites.values() for job in view.workers()]
-    per_queue = Counter(job.queue for job in jobs)
+    per_queue = Counter(
+        job.queue for view in sites.values() for job in view.jobs if job.role in ("worker", "prepare")
+    )
     waiting = Counter(
         (name, job.cluster) for name, view in sites.items() for job in view.workers() if job.waiting
     )
@@ -172,8 +174,8 @@ def _prepare(
             continue
         if "abaca" in kinds:
             result.append((name, "abaca"))
-        elif default_walltime(now) is not None:
-            result.append((name, "default"))
+        else:
+            result.append((name, "besteffort" if default_walltime(now) is None else "default"))
     return result
 
 

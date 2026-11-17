@@ -53,8 +53,8 @@ class Limits:
     besteffort: int = 12
     default: int = 48
     waiting_per_cluster: int = 2  # jobs waiting at once on one cluster, so the queues are not flooded
-    shards_per_worker: int = 3  # no new worker unless the work left gives each worker this many shards
-    queue_depth: int = 3  # shards queued on a site per running worker there
+    shards_per_worker: int = 10  # no new worker unless the work left gives each worker this many shards
+    queue_depth: int = 12  # shards queued on a site per running worker: a full batch and the next one
 
 
 POOLS: tuple[Pool, ...] = (
