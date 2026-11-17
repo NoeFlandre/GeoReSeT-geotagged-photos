@@ -180,3 +180,55 @@ def test_write_card_counts_the_captioned_shards(tmp_path):
     (dataset / "TEMPLATE.md").write_text("{captioned_photos}", encoding="utf-8")
     target = card.write_card(folder, dataset, captioned={"flickr/shard-00000.parquet"})
     assert target.read_text(encoding="utf-8") == "1"
+
+
+CAPTIONS = pl.DataFrame(
+    {
+        "platform": ["flickr", "flickr", "kartaview"],
+        "caption": ["A red barn. Green fields!", "Snow on a hill, e.g. winter.", "A road"],
+        "finish_reason": ["stop", "stop", "length"],
+        "n_new_tokens": [10, 20, 30],
+    }
+)
+
+
+def test_caption_lengths_count_characters_words_and_sentences():
+    lengths = card.caption_lengths(CAPTIONS.lazy()).collect()
+    assert lengths["chars"].to_list() == [25, 28, 6]
+    assert lengths["words"].to_list() == [5, 6, 2]
+    assert lengths["sentences"].to_list() == [2, 1, 0]
+    assert lengths["cut"].to_list() == [False, False, True]
+
+
+def test_caption_text_stats_sum_and_average_the_lengths():
+    stats = card.caption_text_stats(card.caption_lengths(CAPTIONS.lazy()).collect())
+    assert stats["caption_count"] == "3"
+    assert stats["caption_words_total"] == "13"
+    assert stats["caption_chars_total"] == "59"
+    assert stats["caption_words_mean"] == "4.3"
+    assert stats["caption_words_range"] == "2 to 6"
+    table = stats["caption_length_table"]
+    assert "| flickr | 2 | 5.5 | 6 | 26.5 | 1.5 | 15 | 0 |" in table
+    assert "| kartaview | 1 | 2.0 | 2 | 6.0 | 0.0 | 30 | 1 |" in table
+    assert "| **all** | 3 | 4.3 | 5 | 19.7 | 1.0 | 20 | 1 |" in table
+
+
+def test_caption_text_stats_without_captions_are_zero():
+    stats = card.caption_text_stats(card.NO_LENGTHS)
+    assert stats["caption_count"] == "0"
+    assert stats["caption_words_range"] == "n/a"
+    assert "| **all** | 0 |" in stats["caption_length_table"]
+
+
+def test_write_card_reads_the_caption_files_beside_the_index(tmp_path):
+    work = tmp_path / "work"
+    (work / "index").mkdir(parents=True)
+    (work / "captions" / "flickr").mkdir(parents=True)
+    INDEX.write_parquet(work / "index" / "part-00000.parquet")
+    CAPTIONS.with_columns(model=pl.lit("m")).write_parquet(
+        work / "captions" / "flickr" / "shard-00000.parquet"
+    )
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "TEMPLATE.md").write_text("{caption_count} {caption_words_total}", encoding="utf-8")
+    assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 13"

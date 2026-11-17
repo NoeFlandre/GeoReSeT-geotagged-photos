@@ -8,9 +8,10 @@ from __future__ import annotations
 import shutil
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem
+from huggingface_hub import HfApi, HfFileSystem, snapshot_download
 
 from recovery import hub
 from recovery.config import hf_token, work_root
@@ -24,6 +25,19 @@ TOP_LICENSES = 8
 NO_SHAPE = pl.DataFrame(schema={"platform": pl.String, "candidate": pl.Boolean, "score": pl.Float64})
 NO_SCORES = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64})
 LANDSCAPE_RANKS = ("1st", "2nd", "3rd")
+CAPTION_COLUMNS = ["platform", "caption", "finish_reason", "n_new_tokens"]
+NO_LENGTHS = pl.DataFrame(
+    schema={
+        "platform": pl.String,
+        "chars": pl.UInt32,
+        "words": pl.UInt32,
+        "sentences": pl.UInt32,
+        "tokens": pl.Int64,
+        "cut": pl.Boolean,
+    }
+)
+# A sentence ends with . ! or ? before a capital letter, a quote, or the end of the text ("e.g. snow" is one).
+SENTENCE_END = r"""[.!?]+(?:\s+["'A-Z]|\s*$)"""
 
 
 def _markdown(headers: list[str], rows: list[list[str]]) -> str:
@@ -167,6 +181,67 @@ def caption_stats(index: pl.DataFrame, captioned: set[str]) -> dict[str, str]:
     }
 
 
+def caption_lengths(captions: pl.LazyFrame) -> pl.LazyFrame:
+    """Per caption: characters, words (separated by spaces), sentences, tokens, and whether it was cut."""
+    text = pl.col("caption")
+    return captions.select(
+        "platform",
+        chars=text.str.len_chars(),
+        words=text.str.count_matches(r"\S+"),
+        sentences=text.str.count_matches(SENTENCE_END),
+        tokens=pl.col("n_new_tokens"),
+        cut=pl.col("finish_reason") == "length",
+    )
+
+
+def _number(value: Any, digits: int) -> str:
+    """`value` with `digits` decimals and thousands separators, or n/a when there is none."""
+    return "n/a" if value is None else f"{value:,.{digits}f}"
+
+
+def _length_row(name: str, lengths: pl.DataFrame) -> list[str]:
+    """One row of the caption length table."""
+    return [
+        name,
+        f"{lengths.height:,}",
+        _number(lengths["words"].mean(), 1),
+        _number(lengths["words"].median(), 0),
+        _number(lengths["chars"].mean(), 1),
+        _number(lengths["sentences"].mean(), 1),
+        _number(lengths["tokens"].mean(), 0),
+        f"{int(lengths['cut'].sum()):,}",
+    ]
+
+
+def caption_text_stats(lengths: pl.DataFrame) -> dict[str, str]:
+    """Totals and averages of the caption lengths, with a table per platform and a row for all."""
+    words = lengths["words"]
+    rows = [
+        _length_row(source, lengths.filter(pl.col("platform") == source))
+        for source in sorted(set(lengths["platform"]))
+    ]
+    rows.append(_length_row("**all**", lengths))
+    headers = [
+        "platform",
+        "captions",
+        "words, mean",
+        "words, median",
+        "characters, mean",
+        "sentences, mean",
+        "tokens, mean",
+        "cut at the budget",
+    ]
+    return {
+        "caption_count": f"{lengths.height:,}",
+        "caption_words_total": f"{int(words.sum()):,}",
+        "caption_chars_total": f"{int(lengths['chars'].sum()):,}",
+        "caption_words_mean": _number(words.mean(), 1),
+        "caption_sentences_mean": _number(lengths["sentences"].mean(), 1),
+        "caption_words_range": "n/a" if words.is_empty() else f"{words.min():,} to {words.max():,}",
+        "caption_length_table": _markdown(headers, rows),
+    }
+
+
 def render(
     index: pl.DataFrame,
     template: str,
@@ -175,9 +250,10 @@ def render(
     scores: pl.DataFrame = NO_SCORES,
     thresholds: dict[str, tuple[float, ...]] | None = None,
     captioned: set[str] | frozenset[str] = frozenset(),
+    lengths: pl.DataFrame = NO_LENGTHS,
 ) -> str:
-    """The card: template text with every statistic filled from the index, the shape flags, the scores and
-    the captioned shards."""
+    """The card: template text with every statistic filled from the index, the shape flags, the scores, the
+    captioned shards and the caption lengths."""
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
     embedded = int((index["embedded"] & (index["status"] == "ok")).sum())
@@ -197,6 +273,7 @@ def render(
         landscape_scored=f"{scores.height:,}",
         landscape_score_table=landscape_score_table(scores, thresholds or {}),
         **caption_stats(index, set(captioned)),
+        **caption_text_stats(lengths),
     )
 
 
@@ -213,6 +290,14 @@ def _read_scores(folder: Path) -> pl.DataFrame:
     return pl.read_parquet(files, columns=["platform", "photo_id", SCORE])
 
 
+def _read_lengths(folder: Path) -> pl.DataFrame:
+    """The lengths of every caption under `folder` (captions/<source>/*.parquet), or none."""
+    files = sorted(folder.glob("*/*.parquet"))
+    if not files:
+        return NO_LENGTHS
+    return caption_lengths(pl.scan_parquet(files).select(CAPTION_COLUMNS)).collect(engine="streaming")
+
+
 def write_card(
     index_folder: Path, card_dir: Path, captioned: set[str] | frozenset[str] = frozenset()
 ) -> Path:
@@ -227,7 +312,8 @@ def write_card(
     thresholds = load_thresholds(thresholds_file) if thresholds_file.exists() else {}
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
-    text = render(index, template, date.today(), shape, scores, thresholds, captioned)
+    lengths = _read_lengths(index_folder.parent / "captions")
+    text = render(index, template, date.today(), shape, scores, thresholds, captioned, lengths)
     target.write_text(text, encoding="utf-8")
     return target
 
@@ -243,10 +329,23 @@ def pull_inputs(api: HubApi, fs: HubFs, work: Path) -> None:  # pragma: no cover
             shutil.copyfileobj(source, target)
 
 
+def pull_captions(work: Path, token: str | None) -> None:  # pragma: no cover
+    """Copy every caption file of the Hub into `work/captions`, many at a time."""
+    snapshot_download(
+        hub.REPO,
+        repo_type="dataset",
+        allow_patterns="captions/*/*.parquet",
+        local_dir=work,
+        token=token,
+        max_workers=16,
+    )
+
+
 def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     pull_inputs(api, fs, work_root())
+    pull_captions(work_root(), token)
     captioned = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
     card = write_card(work_root() / "index", CARD_DIR, captioned)
     hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
