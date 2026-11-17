@@ -25,6 +25,11 @@ def test_parse_jobs_reads_oarstat_json():
     ]
 
 
+def test_a_job_without_walltime_or_name_yet_is_read_with_defaults():
+    text = json.dumps({"14": {"name": None, "state": "Waiting", "queue": "p3", "walltime": None}})
+    assert oar.parse_jobs(text) == [Job("14", "", "Waiting", "abaca", 0)]
+
+
 def test_parse_jobs_of_no_job():
     assert oar.parse_jobs("") == []
     assert oar.parse_jobs("{}") == []

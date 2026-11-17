@@ -55,7 +55,13 @@ def parse_jobs(text: str) -> list[Job]:
     """The jobs in the output of `oarstat -u -J`."""
     raw = json.loads(text) if text.strip() else {}
     return [
-        Job(job_id, job["name"] or "", job["state"], queue_kind(job["queue"]), int(job["walltime"]))
+        Job(
+            job_id,
+            job.get("name") or "",
+            job["state"],
+            queue_kind(job["queue"]),
+            int(job.get("walltime") or 0),
+        )
         for job_id, job in raw.items()
     ]
 

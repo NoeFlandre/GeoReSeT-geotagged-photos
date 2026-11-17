@@ -1,4 +1,5 @@
 import itertools
+import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -439,6 +440,8 @@ def _main_args(tmp_path, job_id):
         str(tmp_path / "code"),
         "--stage",
         str(tmp_path / "stage"),
+        "--status",
+        str(tmp_path / "status.json"),
     ]
 
 
@@ -452,3 +455,15 @@ def test_a_successful_preparation_unlocks_the_site(grid, tmp_path):
     dispatcher.cycle(NOW)
     assert dispatcher.blocked == {}
     assert [argv[argv.index("-n") + 1] for _, argv in grid.submitted] == ["gcap-musa"]
+
+
+def test_each_cycle_writes_the_progress_report(grid, tmp_path):
+    dispatcher = make(grid, tmp_path, finished=ITEMS[:1])
+    dispatcher.items = ITEMS[1:]
+    dispatcher.status_path = tmp_path / "status.json"
+    dispatcher.cycle(NOW)
+    dispatcher.cycle(NOW + timedelta(minutes=1))
+    report = json.loads((tmp_path / "status.json").read_text())
+    assert (report["done"], report["total"]) == (1, 3)
+    assert report["workers"] == {"nancy/gres": [0, 1], "sophia/musa": [0, 1]}
+    assert report["rate_per_hour"] == 0.0

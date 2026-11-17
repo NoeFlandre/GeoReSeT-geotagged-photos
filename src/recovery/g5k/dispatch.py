@@ -35,7 +35,7 @@ from huggingface_hub import HfApi
 
 from recovery import hub
 from recovery.config import hf_token
-from recovery.g5k import oar
+from recovery.g5k import oar, status
 from recovery.g5k.oar import Job
 from recovery.g5k.plan import Plan, SiteView, plan
 from recovery.g5k.policy import PARIS, POOLS, Limits, Pool
@@ -154,6 +154,7 @@ class Dispatcher:
         code_commit: str,
         limits: Limits = LIMITS,
         pools: Sequence[Pool] = POOLS,
+        status_path: Path | None = None,
     ) -> None:
         self.grid, self.api, self.items, self.finished = grid, api, list(items), finished
         self.stage, self.fingerprint, self.code_commit = stage, fingerprint, code_commit
@@ -164,6 +165,8 @@ class Dispatcher:
         self.blocked: dict[str, datetime] = {}
         self.staged: dict[str, set[str]] = {}
         self._published_at: datetime | None = None
+        self.status_path = status_path
+        self._history: list[tuple[datetime, int]] = []
 
     def _try(self, action: Callable[[], object]) -> Any:
         try:
@@ -286,7 +289,19 @@ class Dispatcher:
             pools=self.pools,
         )
         self._apply(step)
+        self._write_status(views, now)
         return step.done
+
+    def _write_status(self, views: dict[str, SiteView], now: datetime) -> None:
+        """The progress report of this cycle, for `python3 status.py` (written whole, then renamed)."""
+        if self.status_path is None:
+            return
+        every = sorted(set(self.items) | self.finished)
+        report = status.summary(every, self.finished, views, now, history=self._history)
+        self._history = status.record(self._history, now, report["done"])
+        part = self.status_path.with_suffix(".part")
+        part.write_text(json.dumps(report, indent=1))
+        part.replace(self.status_path)
 
     def duplicate(self, site: str, own: str) -> bool:
         """Whether an older dispatcher runs on `site`."""
@@ -346,6 +361,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--poll-seconds", type=float, default=POLL_S)
     parser.add_argument("--code-dir", type=Path, default=Path.home() / "georeset")
     parser.add_argument("--stage", type=Path, required=True, help="local folder for the collected captions")
+    parser.add_argument(
+        "--status", type=Path, default=Path.home() / ROOT / "status.json", help="progress report"
+    )
     parser.add_argument("--code-commit", default=os.environ.get("CODE_COMMIT", "unknown"))
     return parser
 
@@ -363,6 +381,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         fingerprint=fingerprint(args.code_dir),
         code_commit=args.code_commit,
         pools=POOLS,
+        status_path=args.status,
     )
     if dispatcher.duplicate(args.site, args.job_id):
         raise SystemExit(4)
