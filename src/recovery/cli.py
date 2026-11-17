@@ -49,6 +49,11 @@ COMMANDS: dict[str, Command] = {
     "mapillary-fetch": Command(
         "recovery.mapillary_fetch", "capped fetch of the mapillary:// photos (Graph API)", takes_options=True
     ),
+    "index-recovered": Command(
+        "recovery.index_recovered",
+        "mark the recovered Mapillary photos as stored in the index",
+        takes_options=True,
+    ),
     "landscape-score": Command(
         "recovery.landscape_score", "landscape score of the embedded photos (one prompt)", takes_options=True
     ),

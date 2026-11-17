@@ -144,12 +144,13 @@ def test_caption_table_has_one_row_per_photo_with_an_image():
 
 
 @pytest.mark.parametrize(
-    ("memory_gb", "seqs", "shards"),
-    [(40, 192, 1), (48, 192, 1), (80, 384, 2), (96, 384, 2), (140, 512, 3)],
+    ("memory_gb", "seqs"),
+    [(40, 256), (44, 256), (80, 512), (94, 512), (140, 768)],
 )
-def test_tuning_grows_with_the_memory_of_the_gpu(memory_gb, seqs, shards):
+def test_tuning_grows_with_the_memory_of_the_gpu(memory_gb, seqs):
     tuning = caption.tuning(memory_gb)
-    assert (tuning.max_num_seqs, tuning.shards_per_batch) == (seqs, shards)
+    assert tuning.max_num_seqs == seqs
+    assert tuning.photos_per_batch == 2 * seqs
     assert tuning.max_num_batched_tokens >= 8192
 
 
@@ -195,13 +196,23 @@ def test_work_captions_every_queued_shard_into_the_outbox(tmp_path):
     assert table.column("photo_id").to_pylist() == ["1-0", "1-1"]
 
 
-def test_work_takes_several_shards_per_batch(tmp_path):
-    hub = _hub_with_shards(tmp_path, 4)
+def test_work_takes_shards_until_the_batch_has_its_photos(tmp_path):
+    hub = _hub_with_shards(tmp_path, 5, photos=2)
     site = WorkSite(tmp_path / "work")
-    site.enqueue(_items(4))
+    site.enqueue(_items(5))
     captioner = FakeCaptioner()
-    caption.work(site, "7", captioner, hub, SETTINGS, shards_per_batch=2, idle_s=0, sleep=lambda s: None)
-    assert [len(seeds) for _, seeds in captioner.calls] == [2, 2]
+    caption.work(site, "7", captioner, hub, SETTINGS, photos_per_batch=3, idle_s=0, sleep=lambda s: None)
+    assert [len(seeds) for _, seeds in captioner.calls] == [4, 4, 2]
+
+
+def test_a_batch_has_at_most_its_number_of_shards(tmp_path, monkeypatch):
+    monkeypatch.setattr(caption, "MAX_SHARDS_PER_BATCH", 2)
+    hub = _hub_with_shards(tmp_path, 3)
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(_items(3))
+    captioner = FakeCaptioner()
+    caption.work(site, "7", captioner, hub, SETTINGS, photos_per_batch=100, idle_s=0, sleep=lambda s: None)
+    assert [len(seeds) for _, seeds in captioner.calls] == [2, 1]
 
 
 def test_work_waits_for_more_shards_before_it_stops(tmp_path):
@@ -265,12 +276,14 @@ def test_a_read_that_fails_once_is_tried_again(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
-def test_main_runs_a_worker_and_drops_the_model_files(tmp_path, monkeypatch):
+def test_main_runs_a_worker_and_drops_the_model_weights(tmp_path, monkeypatch):
     hub = _hub_with_shards(tmp_path, 2)
     work = tmp_path / "work"
     WorkSite(work).enqueue(_items(2))
     model = tmp_path / "model"
     model.mkdir()
+    (model / "model.safetensors").write_text("w")
+    (model / "processor_config.json").write_text("{}")
     made = {}
 
     def fake_captioner(prompt, model_dir, tuning):
@@ -298,7 +311,7 @@ def test_main_runs_a_worker_and_drops_the_model_files(tmp_path, monkeypatch):
     )
     assert made["tuning"] == caption.tuning(96)
     assert made["prompt"] == caption.load_prompt(caption.PROMPT_VERSION)
-    assert not model.exists()
+    assert sorted(p.name for p in model.iterdir()) == ["processor_config.json"]
     out = pq.read_table(WorkSite(work).outbox_file(_items(2)[0]))
     assert out.column("code_commit").to_pylist() == ["c0ffee"]
     assert out.column("prompt_version").to_pylist() == [caption.PROMPT_VERSION]

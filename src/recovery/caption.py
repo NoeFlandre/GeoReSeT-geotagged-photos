@@ -15,7 +15,7 @@ This module is the GPU worker of Grid'5000 (scripts/g5k/caption_worker.sh). It t
 queue of its site (recovery.g5k.worksite), reads them from the Hub, and writes their captions to the site's
 outbox; the dispatcher (recovery.g5k.dispatch) commits them. The next batch is claimed and decoded while the
 GPU works on the current one. vLLM is sized to the GPU's memory (`tuning`): bigger GPUs run more sequences
-at once and get several shards per call, so the batch never drains between shards.
+at once, and each call gets whole shards up to a number of photos that keeps every sequence slot busy.
 
   python -m recovery caption --work-dir ~/georeset-work --job $OAR_JOB_ID --model-dir /dev/shm/model \\
       --gpu-memory-gb 48 --budget-minutes 220 --code-commit <sha>
@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import shutil
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -61,6 +60,7 @@ IDLE_S = 300  # a worker with an empty queue waits this long for more shards bef
 POLL_S = 15
 READ_ATTEMPTS = 5
 READ_RETRY_S = 30
+MAX_SHARDS_PER_BATCH = 16
 Row = dict[str, Any]
 Photo = tuple[str, str, Image.Image]
 Batch = list[tuple[str, list[Photo]]]
@@ -107,21 +107,23 @@ class Captioner(Protocol):
 
 @dataclass(frozen=True)
 class Tuning:
-    """vLLM sizes for one GPU: sequences decoded at once, tokens per scheduler step, shards per call."""
+    """vLLM sizes for one GPU: sequences decoded at once, tokens per scheduler step, and the photos each
+    generate call gets (whole shards are claimed until they reach it)."""
 
     max_num_seqs: int
     max_num_batched_tokens: int
-    shards_per_batch: int
+    photos_per_batch: int
 
 
 def tuning(memory_gb: float) -> Tuning:
-    """Sizes for a GPU of `memory_gb`: the model takes about 16 GB, the rest holds the cache of the
-    sequences (about 0.1 GB each), so larger GPUs decode more photos at once."""
+    """Sizes for a GPU of `memory_gb`. The model takes about 16 GB; a photo with its prompt and caption takes
+    about 900 tokens of cache (24 GB hold 450,000 tokens on an L40S), so the sequences grow with the memory.
+    Each call gets twice the sequences in photos, so the batch stays full while the longest captions end."""
     if memory_gb >= 120:
-        return Tuning(512, 32768, 3)
+        return Tuning(768, 32768, 1536)
     if memory_gb >= 64:
-        return Tuning(384, 16384, 2)
-    return Tuning(192, 8192, 1)
+        return Tuning(512, 16384, 1024)
+    return Tuning(256, 8192, 512)
 
 
 @dataclass(frozen=True)
@@ -251,13 +253,12 @@ def read_shard(fs: HubFs, item: str) -> pa.Table:
     raise AssertionError("unreachable")  # pragma: no cover
 
 
-def _fetch(site: WorkSite, job: str, fs: HubFs, count: int) -> Batch:
-    """Claim up to `count` shards and decode their photos; an empty batch when the queue is empty.
-
-    A shard that cannot be read goes back to the queue, with the others of the batch, and the error is raised.
-    """
+def _fetch(site: WorkSite, job: str, fs: HubFs, photos: int) -> Batch:
+    """Claim shards until they hold `photos` photos (at most MAX_SHARDS_PER_BATCH), and decode them; an empty
+    batch when the queue is empty. A shard that cannot be read goes back to the queue with the others of the
+    batch, and the error is raised."""
     batch: Batch = []
-    for _ in range(count):
+    while len(batch) < MAX_SHARDS_PER_BATCH and sum(len(p) for _, p in batch) < photos:
         item = site.claim(job)
         if item is None:
             break
@@ -298,7 +299,7 @@ def work(
     fs: HubFs,
     settings: Settings,
     *,
-    shards_per_batch: int = 1,
+    photos_per_batch: int = 1,
     deadline: float | None = None,
     idle_s: float = IDLE_S,
     poll_s: float = POLL_S,
@@ -314,7 +315,7 @@ def work(
     with ThreadPoolExecutor(max_workers=1) as pool:
 
         def fetch() -> Future[Batch]:
-            return pool.submit(_fetch, site, job, fs, shards_per_batch)
+            return pool.submit(_fetch, site, job, fs, photos_per_batch)
 
         pending = fetch()
         while True:
@@ -397,6 +398,13 @@ class VllmCaptioner:  # pragma: no cover
         ]
 
 
+def drop_weights(model_dir: Path) -> None:
+    """Delete the weight files once they are on the GPU, to free the memory they take in /dev/shm. The
+    configuration files stay: vLLM reads the image processor from them at the first request."""
+    for weights in model_dir.glob("*.safetensors"):
+        weights.unlink()
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m recovery caption",
@@ -406,7 +414,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--work-dir", type=Path, required=True, help="the work folder of the site")
     parser.add_argument("--job", required=True, help="the OAR job id of this worker")
     parser.add_argument(
-        "--model-dir", type=Path, required=True, help="local model files, deleted once loaded"
+        "--model-dir", type=Path, required=True, help="local model files; the weights are deleted once loaded"
     )
     parser.add_argument("--gpu-memory-gb", type=float, required=True, help="memory of the GPU, sizes vLLM")
     parser.add_argument("--budget-minutes", type=float, required=True, help="claim no shard after this")
@@ -427,7 +435,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     sizes = tuning(args.gpu_memory_gb)
     print(f"GPU {args.gpu_memory_gb:.0f} GB: {sizes}", flush=True)
     captioner = VllmCaptioner(settings.prompt, args.model_dir, sizes)
-    shutil.rmtree(args.model_dir)  # the weights are on the GPU now; free the memory they used
+    drop_weights(args.model_dir)
     site = WorkSite(args.work_dir)
     fs = HfFileSystem(token=hf_token())
     done = work(
@@ -436,7 +444,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         captioner,
         fs,
         settings,
-        shards_per_batch=sizes.shards_per_batch,
+        photos_per_batch=sizes.photos_per_batch,
         deadline=deadline,
         idle_s=IDLE_S,
     )

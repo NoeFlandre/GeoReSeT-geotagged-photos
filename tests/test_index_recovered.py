@@ -1,0 +1,73 @@
+import polars as pl
+import pyarrow as pa
+import pytest
+from fakes import FakeHub
+
+from recovery import index_recovered
+from recovery.index_recovered import NO_LINK
+
+
+def _index(rows):
+    platform, photo_id, status = zip(*rows, strict=True)
+    return pl.DataFrame(
+        {
+            "platform": list(platform),
+            "photo_id": list(photo_id),
+            "status": list(status),
+            "bytes": [None] * len(rows),
+            "shard": [None] * len(rows),
+        },
+        schema_overrides={"bytes": pl.Int64, "shard": pl.String},
+    )
+
+
+STORED = pl.DataFrame(
+    {"platform": ["mapillary"], "photo_id": ["2"], "status": ["ok"], "bytes": [123], "shard": ["s-0"]}
+)
+
+
+def test_mark_stored_sets_only_the_unlinked_rows_that_are_stored():
+    part = _index([("mapillary", "1", NO_LINK), ("mapillary", "2", NO_LINK), ("flickr", "2", "http_404")])
+    updated, changed = index_recovered.mark_stored(part, STORED)
+    assert changed == 1
+    assert updated.columns == part.columns
+    assert updated["status"].to_list() == [NO_LINK, "ok", "http_404"]
+    assert updated["bytes"].to_list() == [None, 123, None]
+    assert updated["shard"].to_list() == [None, "s-0", None]
+
+
+def test_mapillary_ok_counts_the_stored_mapillary_rows():
+    assert index_recovered.mapillary_ok(_index([("mapillary", "1", "ok"), ("flickr", "2", "ok")])) == 1
+
+
+def _hub(tmp_path, write_table):
+    root = tmp_path / "hub"
+    write_table(root / "index/part-00000.parquet", _index([("mapillary", "2", NO_LINK)]).to_arrow())
+    write_table(root / "index/part-00001.parquet", _index([("flickr", "9", "ok")]).to_arrow())
+    shard = pa.table({"platform": ["mapillary"], "photo_id": ["2"], "status": ["ok"], "bytes": [123]})
+    write_table(root / "data/mapillary/shard-00000.parquet", shard)
+    return FakeHub(root)
+
+
+def test_run_commits_only_the_parts_that_changed(tmp_path, write_table):
+    hub = _hub(tmp_path, write_table)
+    assert index_recovered.run(hub, hub, tmp_path / "work", expected=1) == 1
+    assert [path for path, _ in hub.uploads] == ["index/part-00000.parquet"]
+    part = pl.read_parquet(tmp_path / "hub/index/part-00000.parquet")
+    assert part["status"].to_list() == ["ok"]
+
+
+def test_run_commits_nothing_when_the_count_is_not_the_expected_one(tmp_path, write_table):
+    hub = _hub(tmp_path, write_table)
+    with pytest.raises(SystemExit, match="expected 5"):
+        index_recovered.run(hub, hub, tmp_path / "work", expected=5)
+    assert hub.uploads == []
+
+
+def test_main_reads_the_expected_count(tmp_path, write_table, monkeypatch):
+    hub = _hub(tmp_path, write_table)
+    monkeypatch.setattr(index_recovered, "HfApi", lambda token: hub)
+    monkeypatch.setattr(index_recovered, "HfFileSystem", lambda token: hub)
+    monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
+    index_recovered.main(["--expected", "1"])
+    assert len(hub.uploads) == 1
