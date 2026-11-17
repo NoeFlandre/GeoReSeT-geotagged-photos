@@ -72,7 +72,8 @@ def _walltime(walltime: timedelta) -> str:
 
 
 def _queue(kind: str) -> list[str]:
-    return ["-t", "besteffort"] if kind == "besteffort" else ["-q", kind]
+    """The queue option; besteffort is a queue too (some clusters refuse `-t besteffort`)."""
+    return ["-q", kind]
 
 
 def _logs() -> list[str]:

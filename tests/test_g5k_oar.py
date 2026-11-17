@@ -62,10 +62,9 @@ def test_worker_submission_in_the_abaca_queue():
     assert argv[-1] == "cmd arg"
 
 
-def test_besteffort_submission_uses_the_besteffort_type():
+def test_besteffort_submission_uses_the_besteffort_queue():
     argv = oar.worker_command(CHUC, "besteffort", timedelta(hours=4), "cmd")
-    assert argv[1:3] == ["-t", "besteffort"]
-    assert "-q" not in argv
+    assert argv[1:3] == ["-q", "besteffort"]
 
 
 def test_default_submission_on_an_exotic_cluster_asks_for_exotic():

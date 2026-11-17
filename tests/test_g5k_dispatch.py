@@ -196,21 +196,29 @@ def test_a_site_that_does_not_answer_is_left_out(grid, tmp_path):
     assert [site for site, _ in grid.submitted] == ["nancy"]
 
 
-def test_a_failed_action_does_not_stop_the_cycle(grid, tmp_path, monkeypatch):
+def test_a_failed_submission_does_not_stop_the_cycle(grid, tmp_path, monkeypatch):
     dispatcher = make(grid, tmp_path)
 
     def fail(name, argv):
-        raise GridError("ssh failed")
+        raise GridError("no resources")
 
     monkeypatch.setattr(grid, "submit", fail)
-    dispatcher.cycle(NOW)  # no exception
+    dispatcher.cycle(NOW)
+    assert "nancy/gres" in dispatcher.blocked
 
 
-def test_a_refused_submission_is_not_tracked(grid, tmp_path):
+def test_a_refused_submission_is_not_tracked_and_blocks_its_cluster_for_a_while(grid, tmp_path):
     grid.refuse = True
     dispatcher = make(grid, tmp_path)
     dispatcher.cycle(NOW)
     assert dispatcher.tracked == {}
+    assert dispatcher.blocked == {
+        "nancy/gres": NOW + dispatch.REFUSED_BLOCK,
+        "sophia/musa": NOW + dispatch.REFUSED_BLOCK,
+    }
+    grid.submitted.clear()
+    dispatcher.cycle(NOW + timedelta(minutes=1))
+    assert grid.submitted == []
 
 
 def test_a_cluster_whose_workers_end_twice_without_a_shard_is_blocked(grid, tmp_path):

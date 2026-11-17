@@ -47,6 +47,7 @@ COMMIT_FILES = 1000
 MAX_FAILURES = 2
 BLOCK = timedelta(hours=2)
 PREPARE_BLOCK = timedelta(minutes=30)
+REFUSED_BLOCK = timedelta(hours=1)
 WORKER_MARGIN_MIN = 20  # a worker starts no shard in the last minutes of its walltime
 ROOT = "georeset-work"
 WORKSITE = "georeset/src/recovery/g5k/worksite.py"
@@ -243,12 +244,19 @@ class Dispatcher:
             self.finished |= set(chunk)
             print(f"published {len(chunk)} caption shards", flush=True)
 
-    def _submit(self, site: str, argv: list[str], key: str, role: str) -> None:
-        job_id = self._try(lambda: self.grid.submit(site, argv))
+    def _submit(self, site: str, argv: list[str], key: str, role: str, now: datetime) -> None:
+        """Submit one job. A cluster or a site preparation that refuses it waits REFUSED_BLOCK."""
+        try:
+            job_id = self.grid.submit(site, argv)
+        except GridError as error:
+            print(f"{key}: refused: {str(error).strip()[-300:]}", flush=True)
+            job_id = None
         if job_id:
             self.tracked[(site, job_id)] = Tracked(key, role)
+        else:
+            self.blocked[key] = now + REFUSED_BLOCK
 
-    def _apply(self, step: Plan) -> None:
+    def _apply(self, step: Plan, now: datetime) -> None:
         for site, live in step.reclaim.items():
             self._try(lambda site=site, live=live: self.grid.worksite(site, "reclaim", sorted(live)))
         for command, per_site in (("dequeue", step.dequeue), ("enqueue", step.enqueue)):
@@ -260,12 +268,12 @@ class Dispatcher:
             budget = int(walltime.total_seconds() // 60) - WORKER_MARGIN_MIN
             command = f"bash {WORKER_SCRIPT} {budget} {self.code_commit}"
             argv = oar.worker_command(target, kind, walltime, command)
-            self._submit(target.site, argv, f"{target.site}/{target.cluster}", "worker")
+            self._submit(target.site, argv, f"{target.site}/{target.cluster}", "worker", now)
         for site, kind in step.prepare:
             argv = oar.prepare_command(
                 kind, oar.PREPARE_WALLTIME, f"bash {PREPARE_SCRIPT} {self.fingerprint}"
             )
-            self._submit(site, argv, f"{site}/prepare", "prepare")
+            self._submit(site, argv, f"{site}/prepare", "prepare", now)
 
     def cycle(self, now: datetime) -> bool:
         """One step; True once every caption is on the Hub."""
@@ -288,7 +296,7 @@ class Dispatcher:
             limits=self.limits,
             pools=self.pools,
         )
-        self._apply(step)
+        self._apply(step, now)
         self._write_status(views, now)
         return step.done
 
