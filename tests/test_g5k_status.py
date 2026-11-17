@@ -35,7 +35,8 @@ def test_rate_and_eta_come_from_the_last_hour_of_history():
     history = [(NOW - timedelta(minutes=60), 0), (NOW - timedelta(minutes=30), 1)]
     summary = status.summary(ITEMS, {"flickr/a", "flickr/b"}, {}, NOW, history=history)
     assert summary["rate_per_hour"] == 2.0
-    assert summary["eta"] == (NOW + timedelta(hours=1)).isoformat(timespec="minutes")
+    assert summary["eta"] == "2026-11-17T13:00"
+    assert summary["updated"] == "2026-11-17T12:00"
 
 
 def test_history_keeps_one_hour_of_samples():

@@ -61,15 +61,20 @@ def summary(
     left = len(items) - count
     eta = now + timedelta(hours=left / rate) if rate else None
     return {
-        "updated": now.isoformat(timespec="minutes"),
+        "updated": _minute(now),
         "done": count,
         "total": len(items),
         "sources": {source: [done[source], total[source]] for source in sorted(total)},
         "workers": workers,
         "unreachable": sorted(site for site, view in views.items() if view.snapshot is None),
         "rate_per_hour": rate,
-        "eta": eta.isoformat(timespec="minutes") if eta else None,
+        "eta": _minute(eta) if eta else None,
     }
+
+
+def _minute(moment: datetime) -> str:
+    """Paris time to the minute, as 2026-11-17T12:30."""
+    return moment.astimezone(PARIS).strftime("%Y-%m-%dT%H:%M")
 
 
 def _bar(done: int, total: int) -> str:
