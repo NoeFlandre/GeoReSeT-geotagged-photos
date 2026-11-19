@@ -7,7 +7,7 @@ write goes through `commit`, and `CommitBuffer` groups many files into one commi
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Protocol
@@ -15,6 +15,7 @@ from typing import Any, Protocol
 import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+from huggingface_hub.errors import EntryNotFoundError
 
 from recovery.download import FINAL_STATUSES
 from recovery.schema import shard_name, shard_number
@@ -33,6 +34,15 @@ class HubApi(Protocol):
     """The part of huggingface_hub.HfApi this package uses. Tests pass a fake with the same methods."""
 
     def list_repo_files(self, repo_id: str, *, repo_type: str | None = None) -> list[str]: ...
+
+    def list_repo_tree(
+        self,
+        repo_id: str,
+        *,
+        path_in_repo: str | None = None,
+        recursive: bool = False,
+        repo_type: str | None = None,
+    ) -> Iterable[Any]: ...
 
     def create_commit(
         self, repo_id: str, operations: list[Any], *, commit_message: str, repo_type: str | None = None
@@ -123,10 +133,23 @@ class CommitBuffer:
         self._staged, self._size = [], 0
 
 
+def _folder_paths(api: HubApi, folder: str | None) -> list[str]:
+    """Paths of every entry under `folder` on the Hub (none when the folder is not there yet)."""
+    try:
+        entries = api.list_repo_tree(REPO, path_in_repo=folder, recursive=True, repo_type="dataset")
+        return [entry.path for entry in entries]
+    except EntryNotFoundError:
+        return []
+
+
 def list_files(api: HubApi, prefix: str) -> list[str]:
-    """Parquet files of the dataset repo whose path starts with `prefix`."""
-    files = api.list_repo_files(REPO, repo_type="dataset")
-    return sorted(f for f in files if f.startswith(prefix) and f.endswith(".parquet"))
+    """Parquet files of the dataset repo whose path starts with `prefix`.
+
+    Only the folder of the prefix is listed: a listing of the whole repo costs one Hub API request per page of
+    entries, every time, and many jobs list at once.
+    """
+    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
+    return sorted(p for p in _folder_paths(api, folder) if p.startswith(prefix) and p.endswith(".parquet"))
 
 
 def list_shards(api: HubApi, source: str | None = None) -> list[str]:

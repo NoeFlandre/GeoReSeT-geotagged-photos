@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
@@ -32,6 +33,22 @@ class FakeHub:
         prefix = f"datasets/{REPO}/"
         assert path.startswith(prefix), path
         return self.root / path.removeprefix(prefix)
+
+    def list_repo_tree(
+        self,
+        repo_id: str,
+        *,
+        path_in_repo: str | None = None,
+        recursive: bool = False,
+        repo_type: str | None = None,
+    ) -> list[SimpleNamespace]:
+        """The files under `path_in_repo` (or all of them), as the Hub's tree entries with a path."""
+        under = f"{path_in_repo}/" if path_in_repo else ""
+        return [
+            SimpleNamespace(path=p)
+            for p in self.list_repo_files(repo_id, repo_type=repo_type)
+            if p.startswith(under)
+        ]
 
     def list_repo_files(self, repo_id: str, *, repo_type: str | None = None) -> list[str]:
         assert (repo_id, repo_type) == (REPO, "dataset")

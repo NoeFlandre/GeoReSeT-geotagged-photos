@@ -1,7 +1,10 @@
+from types import SimpleNamespace
+
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
+from huggingface_hub.errors import EntryNotFoundError
 
 from recovery import hub
 from recovery.hub import REPO
@@ -288,3 +291,28 @@ def test_read_each_raises_other_read_errors_at_once(monkeypatch, tmp_path, hub_r
     monkeypatch.setattr(hub, "read_columns", broken)
     with pytest.raises(OSError):
         hub.read_each(FakeHub(hub_root), ["data/x/shard-00000.parquet"], ["a"])
+
+
+def test_list_files_asks_the_hub_only_for_the_folder_of_the_prefix(hub_root):
+    asked = []
+
+    class Api(FakeHub):
+        def list_repo_tree(self, repo_id, *, path_in_repo=None, recursive=False, repo_type=None):
+            asked.append((path_in_repo, recursive))
+            return [
+                SimpleNamespace(path=f"{path_in_repo}/{name}")
+                for name in ["shard-00000.parquet", "notes.txt"]
+            ]
+
+    assert hub.list_files(Api(hub_root), "embeddings/mapillary/") == [
+        "embeddings/mapillary/shard-00000.parquet"
+    ]
+    assert asked == [("embeddings/mapillary", True)]
+
+
+def test_list_files_of_a_folder_that_is_not_on_the_hub_is_empty(hub_root):
+    class Api(FakeHub):
+        def list_repo_tree(self, repo_id, *, path_in_repo=None, recursive=False, repo_type=None):
+            raise EntryNotFoundError("no such folder")
+
+    assert hub.list_files(Api(hub_root), "embeddings/wikimedia/") == []
