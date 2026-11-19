@@ -38,7 +38,7 @@ from recovery.config import hf_token
 from recovery.g5k import oar, status
 from recovery.g5k.oar import Job
 from recovery.g5k.plan import Plan, SiteView, plan
-from recovery.g5k.policy import PARIS, POOLS, Limits, Pool
+from recovery.g5k.policy import ABACA_LIMITS, ABACA_POOLS, PARIS, POOLS, Limits, Pool
 from recovery.hub import HubApi
 
 POLL_S = 60
@@ -403,11 +403,13 @@ def _parser() -> argparse.ArgumentParser:
         "--status", type=Path, default=Path.home() / ROOT / "status.json", help="progress report"
     )
     parser.add_argument("--code-commit", default=os.environ.get("CODE_COMMIT", "unknown"))
+    parser.add_argument("--abaca-only", action="store_true", help="workers on the Abaca queue only")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
+    pools, limits = (ABACA_POOLS, ABACA_LIMITS) if args.abaca_only else (POOLS, LIMITS)
     api = HfApi(token=hf_token())
     finished = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
     dispatcher = Dispatcher(
@@ -418,7 +420,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         stage=args.stage,
         fingerprint=fingerprint(args.code_dir),
         code_commit=args.code_commit,
-        pools=POOLS,
+        limits=limits,
+        pools=pools,
         status_path=args.status,
     )
     if dispatcher.duplicate(args.site, args.job_id):

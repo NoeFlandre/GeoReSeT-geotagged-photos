@@ -9,6 +9,8 @@ import pyarrow as pa
 
 LANDSCAPE = "inat_landscape"
 SOURCES: tuple[str, ...] = ("mapillary", "inaturalist", "kartaview", "flickr", LANDSCAPE)
+# Sources of photo shards that only the caption and embedding steps know (the others skip them).
+EXTRA_SOURCES: tuple[str, ...] = ("wikimedia", "iwildcam")
 SHARD_IMAGE_BYTES = 40_000_000
 MAX_FILE_BYTES = 50_000_000
 

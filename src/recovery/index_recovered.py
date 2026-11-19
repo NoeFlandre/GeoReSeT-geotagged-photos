@@ -4,7 +4,7 @@ rebuild.
 A full rebuild (`python -m recovery index`) needs the audit folder (scene ids, cluster samples), which is not
 on the Hub. So this changes only the index rows of Mapillary photos that now have a stored image (status
 no_public_link_mapillary_key -> ok, with bytes and shard as in the shards, after `mapillary-fetch`), sets
-`embedded` for the Mapillary photos with an embedding (after `embed`), and leaves every other row as it is.
+`embedded` for the photos with an embedding (after `embed`), and leaves every other row as it is.
 One commit, same part names. With --expected N, nothing is committed unless exactly N rows become stored.
 
   HF_TOKEN=... RECOVERY_ROOT=... python -m recovery index-recovered --expected 2000
@@ -57,8 +57,10 @@ def mark_embedded(part: pl.DataFrame, keys: pl.DataFrame) -> tuple[pl.DataFrame,
 
 
 def _embedded_keys(api: HubApi, fs: HubFs) -> pl.DataFrame:
-    """(platform, photo_id) of every Mapillary photo with an embedding on the Hub."""
-    tables = hub.read_each(fs, hub.list_files(api, "embeddings/mapillary/"), ["platform", "photo_id"])
+    """(platform, photo_id) of every photo with an embedding on the Hub, whatever its source."""
+    tables = hub.read_each(fs, hub.list_files(api, "embeddings/"), ["platform", "photo_id"])
+    if not tables:
+        return pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String})
     return pl.concat([pl.DataFrame(table) for table in tables])
 
 

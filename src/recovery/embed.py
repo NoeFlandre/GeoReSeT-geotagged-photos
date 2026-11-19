@@ -31,7 +31,7 @@ from PIL import Image
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
-from recovery.schema import LANDSCAPE, SOURCES
+from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 MODEL = "google/siglip2-base-patch16-224"
 DIM = 768
@@ -202,7 +202,9 @@ def _parser() -> argparse.ArgumentParser:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--source", required=True, choices=[s for s in SOURCES if s != LANDSCAPE])
+    parser.add_argument(
+        "--source", required=True, choices=[s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE]
+    )
     parser.add_argument(
         "--part", type=_part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
     )

@@ -180,3 +180,8 @@ def test_part_option_parses_and_refuses_bad_values():
     for bad in ["8/8", "x/2", "1/0", "1"]:
         with pytest.raises(SystemExit):
             embed._parser().parse_args(["--source", "flickr", "--part", bad])
+
+
+def test_parser_accepts_the_sources_that_only_embedding_and_captioning_know():
+    assert embed._parser().parse_args(["--source", "wikimedia"]).source == "wikimedia"
+    assert embed._parser().parse_args(["--source", "iwildcam"]).source == "iwildcam"

@@ -98,3 +98,20 @@ def test_run_commits_a_part_whose_only_change_is_an_embedding(tmp_path, write_ta
     hub = FakeHub(root)
     assert index_recovered.run(hub, hub, tmp_path / "work") == 0
     assert pl.read_parquet(root / "index/part-00000.parquet")["embedded"].to_list() == [True]
+
+
+def test_run_marks_the_embedded_photos_of_every_source(tmp_path, write_table):
+    root = tmp_path / "hub"
+    write_table(root / "index/part-00000.parquet", _index([("wikimedia", "7", "ok")]).to_arrow())
+    keys = pa.table({"platform": ["wikimedia"], "photo_id": ["7"]})
+    write_table(root / "embeddings/wikimedia/shard-00000.parquet", keys)
+    hub = FakeHub(root)
+    index_recovered.run(hub, hub, tmp_path / "work")
+    assert pl.read_parquet(root / "index/part-00000.parquet")["embedded"].to_list() == [True]
+
+
+def test_run_with_no_embedding_marks_nothing(tmp_path, write_table):
+    root = tmp_path / "hub"
+    write_table(root / "index/part-00000.parquet", _index([("flickr", "1", "ok")]).to_arrow())
+    hub = FakeHub(root)
+    assert index_recovered.run(hub, hub, tmp_path / "work") == 0

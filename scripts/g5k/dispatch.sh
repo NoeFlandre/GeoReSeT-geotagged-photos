@@ -29,7 +29,7 @@ export CODE_COMMIT="$(git -C "$HOME/georeset" rev-parse HEAD 2>/dev/null || echo
 
 START=$(date +%s)
 "$BASE/venv/bin/python" -m recovery dispatch --site "$SITE" --job-id "$JOB" --budget-minutes 690 \
-    --stage "$BASE/stage"
+    --abaca-only --stage "$BASE/stage"
 STATUS=$?
 echo "dispatcher $JOB stopped with status $STATUS: $(date)"
 case "$STATUS" in

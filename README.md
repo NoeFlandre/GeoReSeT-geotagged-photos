@@ -16,8 +16,8 @@ manifest          every photo with a public https link                       -> 
 landscape         the iNaturalist landscape subset, as manifest rows (source inat_landscape)
 fetch             download per source, shards of about 40 MB of images       -> data/<source>/shard-NNNNN.parquet
 mapillary-fetch   the mapillary:// rows through the Graph API, capped         -> data/mapillary/shard-NNNNN.parquet
-index-recovered   mark the recovered Mapillary photos as stored and embedded in the index
-embed             SigLIP2 embedding of each stored photo (GPU if any)        -> embeddings/<source>/shard-NNNNN.parquet
+index-recovered   mark the stored photos that have an embedding as embedded in the index (one pass)
+embed             SigLIP2 embedding of each stored photo (CPU jobs on Abaca)  -> embeddings/<source>/shard-NNNNN.parquet
 landscape-embeddings  the subset's embeddings, copied read only             -> embeddings/inat_landscape/part-NNNNN.parquet
 reshard           split any Parquet file above 50 MB, same rows              -> replaces the big files, one commit per group
 index             status of every photo of the source table                 -> index/part-NNNNN.parquet
@@ -67,8 +67,9 @@ Every minute the dispatcher (`src/recovery/g5k/plan.py` decides, `dispatch.py` a
 - gives the shards of ended workers back to their queue, and keeps a dozen shards queued per running worker,
   taking shards back from sites with no running worker so the end of the run is never stuck on one site;
 - collects the outboxes and commits their captions to the Hub every 10 minutes;
-- submits one-GPU workers on every pool of `src/recovery/g5k/policy.py` (NVIDIA, bfloat16, 40 GB or more: 36
-  clusters on 7 sites), keeping at most 2 waiting jobs per cluster, and none the work left does not need;
+- submits one-GPU workers on the Abaca pools of `src/recovery/g5k/policy.py` (NVIDIA, bfloat16, 40 GB or more: 31
+  clusters on 4 sites; `--abaca-only`, so no default queue and no besteffort), at most 100 at once, keeping at most 2
+  waiting jobs per cluster, and none the work left does not need;
 - prepares a site that lacks the caption environment (`scripts/g5k/prepare.sh`: the vLLM virtualenv packed as
   one file and the model files, about 20 GB, under the 25 GB home quota);
 - leaves a cluster alone for 2 hours after two of its workers ended without a shard.
@@ -89,7 +90,7 @@ The rules come from the [usage policy](https://www.grid5000.fr/w/Grid5000:UsageP
 [Abaca page](https://www.grid5000.fr/w/Production), and are tested in `tests/test_g5k_policy.py`:
 
 - Abaca clusters (Grenoble, Nancy, Rennes, Sophia): the Abaca queue at any time, 4-hour jobs; no advance
-  reservations.
+  reservations. All caption and embedding work runs here (`dispatch --abaca-only`, `cpu_job.sh embed`).
 - Other clusters: the default queue only outside working days 09:00-19:00 (Paris), with a walltime that ends 30
   minutes before the next 09:00; a waiting job that could still cross 09:00 is cancelled. In working hours they are
   used only in the besteffort queue.
@@ -126,7 +127,17 @@ Logs: `~/georeset-work/logs/<job id>.{out,err}` on each site.
 ### Other heavy steps
 
 `scripts/g5k/cpu_job.sh COMMAND [OPTIONS]` runs any pipeline command on a CPU node, with the dependencies in the
-node's `/tmp`:
+node's `/tmp`. Embeddings of new shards run this way, one job per part of a source, on Abaca:
+
+```bash
+oarsub -q abaca -p gpu_count=0 -l core=8,walltime=4:00 -O georeset-work/logs/%jobid%.out \
+    -E georeset-work/logs/%jobid%.err "bash georeset/scripts/g5k/cpu_job.sh embed --source mapillary --part 0/8 --budget-minutes 200"
+```
+
+`scripts/g5k/when_done.sh "JOB IDS" COMMAND` waits until the given jobs have ended, then runs COMMAND. Use it to run
+`index-recovered` once a copy job that rewrites the index has finished.
+
+Any other command runs the same way, for example `card`:
 
 ```bash
 oarsub -q abaca -p gpu_count=0 -l host=1,walltime=1:00 -O georeset-work/logs/%jobid%.out \

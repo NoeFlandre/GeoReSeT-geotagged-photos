@@ -101,6 +101,12 @@ POOLS: tuple[Pool, ...] = (
 )
 
 
+# The production queue only, no default queue and no besteffort: the safest use of Grid'5000 here. Up to 100
+# caption workers, so the embedding jobs and the rest stay within the 128 Abaca jobs of the policy.
+ABACA_POOLS: tuple[Pool, ...] = tuple(p for p in POOLS if p.queue == "abaca")
+ABACA_LIMITS = Limits(abaca=100, default=0, besteffort=0)
+
+
 def pool(site: str, cluster: str) -> Pool | None:
     return next((p for p in POOLS if (p.site, p.cluster) == (site, cluster)), None)
 

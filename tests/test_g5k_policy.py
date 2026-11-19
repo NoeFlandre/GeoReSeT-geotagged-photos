@@ -107,3 +107,13 @@ def test_pool_lookup_by_site_and_cluster():
     found = policy.pool("nancy", "gres")
     assert found is not None and found.gpu == "L40S"
     assert policy.pool("nancy", "nope") is None
+
+
+def test_abaca_only_limits_allow_no_default_queue_and_no_besteffort():
+    assert policy.ABACA_LIMITS.default == 0 and policy.ABACA_LIMITS.besteffort == 0
+    assert policy.ABACA_LIMITS.abaca <= 100  # 128 Abaca jobs at most, the embedding jobs take the rest
+
+
+def test_abaca_only_pools_are_the_production_clusters():
+    assert policy.ABACA_POOLS and all(p.queue == "abaca" for p in policy.ABACA_POOLS)
+    assert {p.site for p in policy.ABACA_POOLS} == {"nancy", "grenoble", "rennes", "sophia"}

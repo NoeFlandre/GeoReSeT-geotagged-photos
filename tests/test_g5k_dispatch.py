@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fakes import FakeHub
 
-from recovery.g5k import dispatch
+from recovery.g5k import dispatch, policy
 from recovery.g5k.dispatch import Dispatcher, GridError
 from recovery.g5k.oar import Job
 from recovery.g5k.policy import PARIS, Limits, Pool
@@ -475,3 +475,20 @@ def test_each_cycle_writes_the_progress_report(grid, tmp_path):
     assert (report["done"], report["total"]) == (1, 3)
     assert report["workers"] == {"nancy/gres": [0, 1], "sophia/musa": [0, 1]}
     assert report["rate_per_hour"] == 0.0
+
+
+def test_main_abaca_only_gives_the_dispatcher_the_production_pools_and_limits(grid, tmp_path, monkeypatch):
+    _main_setup(grid, tmp_path, monkeypatch)
+    monkeypatch.setattr(dispatch, "ABACA_POOLS", (GRES,))
+    seen = []
+
+    class Spy(Dispatcher):
+        def __init__(self, *args, **kwargs):
+            seen.append(kwargs)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(dispatch, "Dispatcher", Spy)
+    with pytest.raises(SystemExit):
+        dispatch.main([*_main_args(tmp_path, "8"), "--abaca-only"])
+    assert seen[0]["pools"] == (GRES,)
+    assert seen[0]["limits"] == policy.ABACA_LIMITS
