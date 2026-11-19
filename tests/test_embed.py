@@ -53,6 +53,14 @@ def test_decode_returns_an_rgb_image():
     assert image.mode == "RGB" and image.size == (8, 6)
 
 
+def test_decode_keeps_what_a_truncated_photo_has():
+    buf = io.BytesIO()
+    Image.effect_noise((64, 64), 64).convert("RGB").save(buf, format="JPEG")
+    whole = buf.getvalue()
+    image = embed.decode(whole[: len(whole) - 80])
+    assert image.mode == "RGB" and image.size == (64, 64)
+
+
 def test_normalise_gives_unit_rows_and_keeps_a_zero_row_zero():
     out = embed.normalise(np.array([[3.0, 4.0], [0.0, 0.0]]))
     assert np.allclose(out[0], [0.6, 0.8]) and np.allclose(out[1], [0.0, 0.0])

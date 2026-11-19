@@ -26,7 +26,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
-from PIL import Image
+from PIL import Image, ImageFile
 
 from recovery import hub
 from recovery.config import hf_token, work_root
@@ -73,6 +73,14 @@ class SiglipEncoder:  # pragma: no cover
                 pixel_values=pixels.to(self._device, self._torch.bfloat16)
             )
         return features.pooler_output.float().cpu().numpy()
+
+
+def _decode_truncated_photos() -> None:
+    """Some photos on the Hub are cut short: decode what there is, instead of failing a whole worker batch."""
+    setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)  # noqa: B010 -- PIL reads this flag on each load
+
+
+_decode_truncated_photos()
 
 
 def decode(image: bytes) -> Image.Image:
