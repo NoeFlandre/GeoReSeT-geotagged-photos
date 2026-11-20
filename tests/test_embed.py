@@ -67,10 +67,16 @@ def test_normalise_gives_unit_rows_and_keeps_a_zero_row_zero():
 
 
 def test_ok_photos_keeps_only_ok_rows_that_have_an_image():
+    jpeg = _jpeg()
     table = _photo_table(
-        [("flickr", "1", "ok", b"a"), ("flickr", "2", "http_404", None), ("flickr", "3", "ok", None)]
+        [("flickr", "1", "ok", jpeg), ("flickr", "2", "http_404", None), ("flickr", "3", "ok", None)]
     )
-    assert embed.ok_photos(table) == [("flickr", "1", b"a")]
+    assert embed.ok_photos(table) == [("flickr", "1", jpeg)]
+
+
+def test_ok_photos_skips_bytes_that_are_not_an_image():
+    table = _photo_table([("flickr", "1", "ok", _jpeg()), ("flickr", "2", "ok", b"not an image")])
+    assert [(p, i) for p, i, _ in embed.ok_photos(table)] == [("flickr", "1")]
 
 
 def test_embed_table_has_one_unit_vector_per_stored_image():

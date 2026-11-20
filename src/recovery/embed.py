@@ -26,7 +26,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
-from PIL import Image, ImageFile
+from PIL import Image, ImageFile, UnidentifiedImageError
 
 from recovery import hub
 from recovery.config import hf_token, work_root
@@ -94,8 +94,17 @@ def normalise(features: np.ndarray) -> np.ndarray:
     return features / np.clip(norms, 1e-12, None)
 
 
+def is_image(image: bytes) -> bool:
+    """Whether PIL identifies the bytes as an image: only the header is read, so a cut-short photo counts."""
+    try:
+        Image.open(io.BytesIO(image)).close()
+    except UnidentifiedImageError:
+        return False
+    return True
+
+
 def ok_photos(table: pa.Table) -> list[tuple[str, str, bytes]]:
-    """(platform, photo_id, image bytes) of the photos of a shard that have an image."""
+    """(platform, photo_id, image bytes) of the photos of a shard that have an image and are images."""
     images = table["image"].to_pylist()
     return [
         (p, i, image["bytes"])
@@ -106,7 +115,7 @@ def ok_photos(table: pa.Table) -> list[tuple[str, str, bytes]]:
             images,
             strict=True,
         )
-        if s == "ok" and image is not None
+        if s == "ok" and image is not None and is_image(image["bytes"])
     ]
 
 
