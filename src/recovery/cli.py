@@ -60,9 +60,12 @@ COMMANDS: dict[str, Command] = {
     "landscape-mosaic": Command(
         "recovery.landscape_mosaic", "mosaics of the landscape score bands, for the card", takes_options=True
     ),
-    "maps": Command("recovery.maps", "the two maps of the landscape subset", takes_options=False),
+    "maps": Command("recovery.maps", "the maps of each subset", takes_options=False),
     "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
+    "purge": Command(
+        "recovery.purge", "drop the photos whose index row names a missing shard", takes_options=False
+    ),
     "origin": Command(
         "recovery.origin", "fill the empty origin column of the stored shards", takes_options=False
     ),
