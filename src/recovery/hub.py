@@ -24,7 +24,7 @@ REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
 COMMIT_BYTES = 1_000_000_000
 COMMIT_ATTEMPTS = 24
 COMMIT_RETRY_S = 600
-READ_WORKERS = 4
+READ_WORKERS = 8
 READ_ATTEMPTS = 12
 READ_RETRY_S = 30
 READ_BATCH = 8
@@ -173,7 +173,9 @@ def read_columns(fs: HubFs, path: str, columns: list[str]) -> pa.Table:
         return pq.read_table(handle, columns=columns)
 
 
-def read_each(fs: HubFs, paths: list[str], columns: list[str] | None = None) -> list[pa.Table]:
+def read_each(
+    fs: HubFs, paths: list[str], columns: list[str] | None = None, workers: int = READ_WORKERS
+) -> list[pa.Table]:
     """Read many files at once, in the order of `paths`: only `columns` of each, or whole files when None.
 
     Use it for small reads. For whole files, pass a few paths at a time: each table is held in memory.
@@ -182,11 +184,11 @@ def read_each(fs: HubFs, paths: list[str], columns: list[str] | None = None) -> 
     def read(path: str) -> pa.Table:
         return read_table(fs, path) if columns is None else read_columns(fs, path, columns)
 
-    with ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(lambda path: _retry_reads(lambda: read(path)), paths))
 
 
-def _retry_reads(read_once: Callable[[], pa.Table]) -> pa.Table:
+def _retry_reads[T](read_once: Callable[[], T]) -> T:
     """Run a read again, after a wait, when the Hub rate-limits it (429). Other errors are raised at once."""
     attempt = 1
     while True:
@@ -203,6 +205,18 @@ def read_table(fs: HubFs, path: str) -> pa.Table:
     """Read a whole Parquet file on the Hub, metadata included."""
     with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
         return pq.read_table(handle)
+
+
+def read_bytes(fs: HubFs, path: str) -> bytes:
+    """A whole file of the Hub as bytes, in one download (no ranged reads, which the Hub may refuse)."""
+    with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
+        return handle.read()
+
+
+def read_bytes_each(fs: HubFs, paths: list[str], workers: int = READ_WORKERS) -> list[bytes]:
+    """`read_bytes` of many files at once, in the order of `paths`, rate-limit retries included."""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(lambda path: _retry_reads(lambda: read_bytes(fs, path)), paths))
 
 
 def file_size(fs: HubFs, path: str) -> int:

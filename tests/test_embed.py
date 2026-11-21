@@ -199,3 +199,6 @@ def test_part_option_parses_and_refuses_bad_values():
 def test_parser_accepts_the_sources_that_only_embedding_and_captioning_know():
     assert embed._parser().parse_args(["--source", "wikimedia"]).source == "wikimedia"
     assert embed._parser().parse_args(["--source", "iwildcam"]).source == "iwildcam"
+    assert embed._parser().parse_args(["--source", "snapshotusa"]).source == "snapshotusa"
+    assert embed._parser().parse_args(["--source", "wildobs"]).source == "wildobs"
+    assert embed._parser().parse_args(["--source", "wildlife_insights"]).source == "wildlife_insights"

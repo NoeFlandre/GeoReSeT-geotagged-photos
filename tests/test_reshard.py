@@ -49,7 +49,7 @@ def test_publish_adds_the_pieces_and_removes_the_originals_in_one_commit(tmp_pat
     entry = reshard.Staged(
         "data/kartaview/shard-00000.parquet", 3, ((local, "data/kartaview/shard-00001.parquet"),)
     )
-    replaced = reshard.publish(fake, "kartaview", [entry])
+    replaced = reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
     assert replaced == ["data/kartaview/shard-00000.parquet"]
     assert [p for p, _ in fake.uploads] == ["data/kartaview/shard-00001.parquet"]
     assert fake.deletes == ["data/kartaview/shard-00000.parquet"]
@@ -64,7 +64,7 @@ def test_publish_refuses_before_any_commit_when_the_rows_do_not_add_up(tmp_path,
         "data/kartaview/shard-00000.parquet", 3, ((local, "data/kartaview/shard-00001.parquet"),)
     )
     with pytest.raises(RuntimeError):
-        reshard.publish(fake, "kartaview", [entry])
+        reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
     assert fake.uploads == [] and fake.deletes == []
     assert (hub_root / "data/kartaview/shard-00000.parquet").exists()
 
@@ -143,7 +143,7 @@ def test_publish_commits_with_a_message_that_names_the_source(tmp_path, hub_root
     entry = reshard.Staged(
         "data/kartaview/shard-00000.parquet", 3, ((local, "data/kartaview/shard-00001.parquet"),)
     )
-    reshard.publish(fake, "kartaview", [entry])
+    reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
     assert fake.uploads == [
         ("data/kartaview/shard-00001.parquet", "reshard kartaview: replace 1 big files by smaller ones")
     ]
@@ -169,6 +169,139 @@ def test_publish_discards_the_staged_pieces_when_the_commit_fails(tmp_path, hub_
 
     monkeypatch.setattr(reshard.hub, "commit", rate_limited)
     with pytest.raises(ConnectionError):
-        reshard.publish(fake, "kartaview", [entry])
+        reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
     assert not local.exists()
     assert (hub_root / "data/kartaview/shard-00000.parquet").exists()
+
+
+def test_stage_file_splits_the_captions_and_embeddings_with_their_photos(tmp_path, hub_root, write_table):
+    big = _shard(tmp_path / "big.parquet", [10] * 5)
+    captions = write_table(
+        tmp_path / "c.parquet", {"photo_id": ["0", "1", "2", "3", "4"], "caption": ["a", "b", "c", "d", "e"]}
+    )
+    fake = FakeHub(
+        hub_root,
+        {"data/kartaview/shard-00000.parquet": big, "captions/kartaview/shard-00000.parquet": captions},
+    )
+    entry = reshard.stage_file(
+        fake,
+        "data/kartaview/shard-00000.parquet",
+        itertools.count(1),
+        tmp_path,
+        budget=25,
+        companions=frozenset({"captions/kartaview/shard-00000.parquet"}),
+    )
+    assert entry.homes == (
+        ("0", "kartaview/shard-00001.parquet"),
+        ("1", "kartaview/shard-00001.parquet"),
+        ("2", "kartaview/shard-00002.parquet"),
+        ("3", "kartaview/shard-00002.parquet"),
+        ("4", "kartaview/shard-00003.parquet"),
+    )
+    [companion] = entry.companions
+    assert companion.original == "captions/kartaview/shard-00000.parquet" and companion.rows == 5
+    assert [repo for _, repo in companion.pieces] == [
+        "captions/kartaview/shard-00001.parquet",
+        "captions/kartaview/shard-00002.parquet",
+        "captions/kartaview/shard-00003.parquet",
+    ]
+    assert [pq.read_table(local)["caption"].to_pylist() for local, _ in companion.pieces] == [
+        ["a", "b"],
+        ["c", "d"],
+        ["e"],
+    ]
+
+
+def test_check_staged_refuses_companion_rows_that_do_not_add_up(tmp_path):
+    local = _shard(tmp_path / "piece.parquet", [1, 2, 3])
+    companion = reshard.Companion("captions/x/a.parquet", 4, ((local, "captions/x/b.parquet"),))
+    entry = reshard.Staged("data/x/a.parquet", 3, ((local, "data/x/b.parquet"),), companions=(companion,))
+    with pytest.raises(RuntimeError, match=r"captions/x/a\.parquet"):
+        reshard.check_staged([entry])
+
+
+def test_publish_moves_the_companions_and_the_index_rows_in_one_commit(tmp_path, hub_root, write_table):
+    big = _shard(tmp_path / "big.parquet", [10] * 3)
+    captions = write_table(tmp_path / "c.parquet", {"photo_id": ["0", "1", "2"], "caption": ["a", "b", "c"]})
+    index = write_table(
+        tmp_path / "i.parquet",
+        {
+            "platform": ["kartaview"] * 3,
+            "photo_id": ["0", "1", "2"],
+            "status": ["ok"] * 3,
+            "bytes": [10] * 3,
+            "shard": ["kartaview/shard-00000.parquet"] * 3,
+        },
+    )
+    fake = FakeHub(
+        hub_root,
+        {
+            "data/kartaview/shard-00000.parquet": big,
+            "captions/kartaview/shard-00000.parquet": captions,
+            "index/part-00000.parquet": index,
+        },
+    )
+    piece = _shard(tmp_path / "piece.parquet", [10] * 3)
+    piece_captions = write_table(
+        tmp_path / "pc.parquet", {"photo_id": ["0", "1", "2"], "caption": ["a", "b", "c"]}
+    )
+    entry = reshard.Staged(
+        "data/kartaview/shard-00000.parquet",
+        3,
+        ((piece, "data/kartaview/shard-00001.parquet"),),
+        companions=(
+            reshard.Companion(
+                "captions/kartaview/shard-00000.parquet",
+                3,
+                ((piece_captions, "captions/kartaview/shard-00001.parquet"),),
+            ),
+        ),
+        homes=tuple((photo, "kartaview/shard-00001.parquet") for photo in ["0", "1", "2"]),
+    )
+    reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
+    assert sorted(fake.deletes) == [
+        "captions/kartaview/shard-00000.parquet",
+        "data/kartaview/shard-00000.parquet",
+    ]
+    assert sorted(path for path, _ in fake.uploads) == [
+        "captions/kartaview/shard-00001.parquet",
+        "data/kartaview/shard-00001.parquet",
+        "index/part-00000.parquet",
+    ]
+    assert pq.read_table(hub_root / "index/part-00000.parquet")["shard"].to_pylist() == [
+        "kartaview/shard-00001.parquet"
+    ] * 3
+
+
+def test_publish_leaves_the_index_parts_without_moved_photos_alone(tmp_path, hub_root, write_table):
+    big = _shard(tmp_path / "big.parquet", [10] * 2)
+    index = write_table(
+        tmp_path / "i.parquet",
+        {
+            "platform": ["flickr"],
+            "photo_id": ["9"],
+            "status": ["ok"],
+            "bytes": [1],
+            "shard": ["flickr/shard-00009.parquet"],
+        },
+    )
+    fake = FakeHub(hub_root, {"data/kartaview/shard-00000.parquet": big, "index/part-00000.parquet": index})
+    piece = _shard(tmp_path / "piece.parquet", [10] * 2)
+    entry = reshard.Staged(
+        "data/kartaview/shard-00000.parquet",
+        2,
+        ((piece, "data/kartaview/shard-00001.parquet"),),
+        homes=(("0", "kartaview/shard-00001.parquet"), ("1", "kartaview/shard-00001.parquet")),
+    )
+    reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
+    assert [path for path, _ in fake.uploads] == ["data/kartaview/shard-00001.parquet"]
+
+
+def test_shard_numbers_are_handed_out_once_each_across_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    numbers = reshard._Numbers(10)
+    assert iter(numbers) is numbers
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        drawn = list(pool.map(lambda _: next(numbers), range(400)))
+    assert sorted(drawn) == list(range(10, 410))
