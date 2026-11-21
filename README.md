@@ -26,7 +26,7 @@ landscape-score   landscape score of each embedded photo (one prompt)        -> 
 landscape-mosaic  three thresholds per source, one mosaic each               -> assets/landscape_score_<source>.jpg
 dispatch          caption workers on Grid'5000 GPUs until every shard is done -> captions/<source>/shard-NNNNN.parquet
 caption           one caption worker (run by dispatch, one GPU)
-maps              the two maps of the landscape subset                      -> dataset/assets/*.png
+maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
 card              dataset card, statistics computed from the index           -> README.md of the dataset
 verify            every file under 50 MB, every photo stored once            -> report, exit status 1 on failure
 origin            fill the empty origin column of old shards (once)

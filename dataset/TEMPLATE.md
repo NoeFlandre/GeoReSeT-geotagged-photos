@@ -144,6 +144,34 @@ dataset. The two maps use only this subset.
 
 ![What the photos of each H3 cell show, as a colour (PCA of their embeddings)](assets/inat_landscape_pca.png)
 
+## Maps by platform
+
+The same two maps for each platform, from its stored photos: photos per H3 cell, then what they show.
+
+### Flickr
+
+![Photos per H3 cell, flickr](assets/flickr_counts.png)
+
+![What the photos of each H3 cell show, flickr](assets/flickr_pca.png)
+
+### iNaturalist
+
+![Photos per H3 cell, inaturalist](assets/inaturalist_counts.png)
+
+![What the photos of each H3 cell show, inaturalist](assets/inaturalist_pca.png)
+
+### Mapillary
+
+![Photos per H3 cell, mapillary](assets/mapillary_counts.png)
+
+![What the photos of each H3 cell show, mapillary](assets/mapillary_pca.png)
+
+### KartaView
+
+![Photos per H3 cell, kartaview](assets/kartaview_counts.png)
+
+![What the photos of each H3 cell show, kartaview](assets/kartaview_pca.png)
+
 ## 360° panoramas
 
 `shape360` holds the photos at least 400 px wide, twice as wide as high, whose left and right edges join like a

@@ -331,6 +331,10 @@ embed = [
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
     { name = "transformers" },
 ]
+maps = [
+    { name = "h3" },
+    { name = "matplotlib" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -355,6 +359,10 @@ embed = [
     { name = "pillow", specifier = ">=11.0.0" },
     { name = "torch", specifier = ">=2.5.0", index = "https://download.pytorch.org/whl/cpu" },
     { name = "transformers", specifier = ">=4.49.0" },
+]
+maps = [
+    { name = "h3", specifier = ">=4.1.0" },
+    { name = "matplotlib", specifier = ">=3.9.0" },
 ]
 
 [[package]]

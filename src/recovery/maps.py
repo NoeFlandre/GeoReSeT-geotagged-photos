@@ -1,14 +1,14 @@
-"""Maps of the landscape subset, drawn as the maps of the inat card are drawn.
+"""Maps of each subset (the landscape subset and each platform), drawn as the maps of the inat card are drawn.
 
-Two maps, both of the subset only, written to dataset/assets/:
-  inat_landscape_counts.png  photos per H3 cell (resolution 5), each resolution-4 cell the mean of its
-                             children
-  inat_landscape_pca.png     the mean SigLIP2 embedding of each cell's first 50 photos (cell_rank < 50),
-                             projected on the 3 first principal components of all cells, as red, green,
-                             blue
+Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
+  counts  photos per H3 cell (resolution 5), each resolution-4 cell the mean of its children
+  pca     the mean SigLIP2 embedding of each cell's first 50 photos (cell_rank < 50), projected on the 3
+          first principal components of all cells, as red, green, blue
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery maps   (then uploads the two PNG files)
-Needs the subset (recovery.landscape) and the landscape embeddings (recovery.landscape_embeddings).
+The landscape subset comes from recovery.landscape and recovery.landscape_embeddings; a platform's photos
+come from its data shards (lat, lon) and its embeddings.
+
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery maps   (then uploads the PNG files)
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import Any
 import h3.api.basic_int as h3_int
 import numpy as np
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem
+from huggingface_hub import HfApi, HfFileSystem, hf_hub_download
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import LinearSegmentedColormap, LogNorm
@@ -31,18 +31,19 @@ from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.embed import DIM
 from recovery.hub import HubApi, HubFs
-from recovery.landscape import SUBSET_COLUMNS, SUBSET_FILE, unique_photos
+from recovery.landscape import SOURCE_REPO, SUBSET_COLUMNS, SUBSET_FILE, unique_photos
 from recovery.landscape_embeddings import OUT_PREFIX, float_rows
-from recovery.schema import LANDSCAPE
+from recovery.schema import LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
 DISPLAY_RESOLUTION = 4
 MAP_RANK = 50
+PLATFORMS: tuple[str, ...] = tuple(source for source in SOURCES if source != LANDSCAPE)
+LANDSCAPE_LABEL = "the landscape subset (score_contrast >= 0.04, at most 1,000 per H3 cell)"
 LATITUDES = (-60, 85)
 LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"
 ASSETS = Path("dataset") / "assets"
-COUNTS_PNG = "inat_landscape_counts.png"
-PCA_PNG = "inat_landscape_pca.png"
+_EMPTY_PHOTOS = pl.DataFrame(schema={"photo_id": pl.String, "lat": pl.Float64, "lon": pl.Float64})
 RAMP = ["#b7d3f6", "#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d2b5e"]
 SURFACE = "#fcfcfb"
 EMPTY = "#e3e2de"
@@ -152,7 +153,7 @@ def _save(fig: Figure, path: Path) -> Path:
     return path
 
 
-def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path) -> Path:
+def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path, label: str) -> Path:
     """Photos per H3 cell, each display cell the mean of its children, on a log scale."""
     keys, means = display_means(cells, counts)
     values = means[:, 0]
@@ -167,15 +168,13 @@ def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path) -> Path:
     colourbar.set_label("photos per cell, log scale")
     _caption(
         fig,
-        "Photos of the landscape subset (score_contrast >= 0.04, at most 1,000 per H3 cell) per H3 cell "
-        f"(resolution {CELL_RESOLUTION}), each resolution-{DISPLAY_RESOLUTION} cell the mean of its "
-        "children. "
-        "Light grey: land with no value; white: sea.",
+        f"Photos of {label} per H3 cell (resolution {CELL_RESOLUTION}), each resolution-{DISPLAY_RESOLUTION} "
+        "cell the mean of its children. Light grey: land with no value; white: sea.",
     )
     return _save(fig, path)
 
 
-def pca_map(cells: np.ndarray, means: np.ndarray, path: Path) -> Path:
+def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Path:
     """Each cell's mean embedding projected on the 3 first principal components of all cells, as RGB."""
     mean, axes = principal_axes(means)
     keys, scores = display_means(cells, (means - mean) @ axes)
@@ -186,10 +185,10 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path) -> Path:
     _extent(ax)
     _caption(
         fig,
-        "Mean SigLIP2 embedding of the first 50 photos of each H3 cell (resolution 5) of the landscape "
-        "subset, projected on the 3 first principal components of all cells, as red, green and blue, each "
-        "resolution-4 cell the mean of its children. Places with similar colours have similar photos; a "
-        "colour has no fixed meaning.",
+        f"Mean SigLIP2 embedding of the first 50 photos of each H3 cell (resolution 5) of {label}, projected "
+        "on the 3 first principal components of all cells, as red, green and blue, each resolution-4 cell "
+        "the mean of its children. Places with similar colours have similar photos; a colour has no fixed "
+        "meaning.",
     )
     return _save(fig, path)
 
@@ -204,8 +203,8 @@ def _add_part(sums: np.ndarray, counts: np.ndarray, table: Any, slot: dict[str, 
         np.add.at(counts, slots, 1)
 
 
-def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """(cells, mean embedding of their photos) read from the landscape embeddings in the Hub.
+def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame, prefix: str) -> tuple[np.ndarray, np.ndarray]:
+    """(cells, mean embedding of their photos) read from the embedding files under `prefix` in the Hub.
 
     `ranked` has one row per photo: photo_id (string) and h3_cell. Reads one part at a time.
     """
@@ -214,31 +213,71 @@ def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame) -> tuple[np.ndarray
     slot = dict(zip(ranked["photo_id"].to_list(), np.searchsorted(cells, cell_of).tolist(), strict=True))
     sums = np.zeros((len(cells), DIM), dtype=np.float64)
     counts = np.zeros(len(cells))
-    paths = hub.list_files(api, OUT_PREFIX)
+    paths = hub.list_files(api, prefix)
     for start in range(0, len(paths), hub.READ_BATCH):
         for table in hub.read_each(fs, paths[start : start + hub.READ_BATCH], ["photo_id", "embedding"]):
             _add_part(sums, counts, table, slot)
     return cells, sums / np.maximum(counts, 1)[:, None]
 
 
+def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
+    """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5) and its rank in that cell.
+
+    Photos without coordinates are left out.
+    """
+    tables = hub.read_each(fs, hub.list_shards(api, source), ["photo_id", "lat", "lon"])
+    frames = [_EMPTY_PHOTOS, *(pl.DataFrame(table) for table in tables)]
+    photos = pl.concat(frames).drop_nulls(["lat", "lon"])
+    cells = [
+        h3_int.latlng_to_cell(lat, lon, CELL_RESOLUTION)
+        for lat, lon in zip(photos["lat"].to_list(), photos["lon"].to_list(), strict=True)
+    ]
+    return photos.with_columns(h3_cell=pl.Series(cells, dtype=pl.UInt64)).select(
+        "photo_id", "h3_cell", cell_rank=pl.int_range(pl.len()).over("h3_cell")
+    )
+
+
+def subset_maps(
+    api: HubApi, fs: HubFs, name: str, photos: pl.DataFrame, prefix: str, label: str
+) -> list[tuple[Path, str]]:
+    """The counts map and the PCA map of one subset: (local file, Hub path) pairs.
+
+    `photos` has photo_id, h3_cell (UInt64) and cell_rank; `prefix` is the folder of the subset's embeddings.
+    """
+    per_cell = photos.group_by("h3_cell").len().sort("h3_cell")
+    counts = counts_map(
+        per_cell["h3_cell"].to_numpy(),
+        per_cell["len"].to_numpy().astype(float),
+        ASSETS / f"{name}_counts.png",
+        label,
+    )
+    cells, means = cell_means(api, fs, photos.filter(pl.col("cell_rank") < MAP_RANK), prefix)
+    pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label)
+    return [(counts, f"assets/{counts.name}"), (pca, f"assets/{pca.name}")]
+
+
+def subset_uploads(
+    api: HubApi, fs: HubFs, subset: pl.DataFrame, platforms: tuple[str, ...] = PLATFORMS
+) -> list[tuple[Path, str]]:
+    """The maps of the landscape subset, then of each platform, as (local file, Hub path) pairs."""
+    landscape = unique_photos(subset).with_columns(
+        photo_id=pl.col("photo_id").cast(pl.String), h3_cell=pl.col("h3_cell").cast(pl.UInt64)
+    )
+    uploads = subset_maps(api, fs, LANDSCAPE, landscape, OUT_PREFIX, LANDSCAPE_LABEL)
+    for source in platforms:
+        photos = platform_photos(api, fs, source)
+        uploads += subset_maps(api, fs, source, photos, f"embeddings/{source}/", f"the {source} photos")
+    return uploads
+
+
 def main() -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    subset = pl.read_parquet(work_root() / "landscape" / SUBSET_FILE, columns=SUBSET_COLUMNS)
-    photos = unique_photos(subset).with_columns(photo_id=pl.col("photo_id").cast(pl.String))
-    per_cell = photos.group_by(pl.col("h3_cell").cast(pl.UInt64)).len().sort("h3_cell")
-    counts = counts_map(
-        per_cell["h3_cell"].to_numpy(), per_cell["len"].to_numpy().astype(float), ASSETS / COUNTS_PNG
+    path = hf_hub_download(
+        SOURCE_REPO, SUBSET_FILE, repo_type="dataset", token=token, local_dir=work_root() / "landscape"
     )
-    ranked = photos.filter(pl.col("cell_rank") < MAP_RANK)
-    cells, means = cell_means(api, fs, ranked)
-    pca = pca_map(cells, means, ASSETS / PCA_PNG)
-    hub.commit(
-        api,
-        [(counts, f"assets/{COUNTS_PNG}"), (pca, f"assets/{PCA_PNG}")],
-        [],
-        f"Add the {LANDSCAPE} maps",
-    )
+    subset = pl.read_parquet(path, columns=SUBSET_COLUMNS)
+    hub.commit(api, subset_uploads(api, fs, subset), [], "Add the maps of each subset")
 
 
 if __name__ == "__main__":

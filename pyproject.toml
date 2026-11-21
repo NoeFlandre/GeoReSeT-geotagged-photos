@@ -27,10 +27,13 @@ embed = [
     "torch>=2.5.0",
     "transformers>=4.49.0",
 ]
-dev = [
+maps = [
     "h3>=4.1.0",
-    "hypothesis>=6.170.15",
     "matplotlib>=3.9.0",
+]
+dev = [
+    {include-group = "maps"},
+    "hypothesis>=6.170.15",
     "mutmut>=3.8.0",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
