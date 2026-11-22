@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -121,3 +123,27 @@ def test_parser_refuses_the_landscape_source():
 def test_parser_takes_one_source_and_a_part():
     args = landscape_score._parser().parse_args(["--source", "flickr", "--part", "1/4"])
     assert (args.source, args.part) == ("flickr", (1, 4))
+
+
+def test_quantile_thresholds_are_the_50th_90th_and_99th_percentiles():
+    scores = np.linspace(0.0, 1.0, 101)
+    assert landscape_score.quantile_thresholds(scores) == (0.5, 0.9, 0.99)
+
+
+def test_add_thresholds_keeps_the_existing_sources_and_adds_the_new_ones(tmp_path):
+    path = tmp_path / "thresholds.json"
+    path.write_text(json.dumps({"prompt": "p", "thresholds": {"flickr": [0.1, 0.2, 0.3]}}), encoding="utf-8")
+    added = landscape_score.add_thresholds(path, {"flickr": np.zeros(3), "wikimedia": np.linspace(0, 1, 101)})
+    assert added == {"wikimedia": (0.5, 0.9, 0.99)}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["prompt"] == "p"
+    assert data["thresholds"] == {"flickr": [0.1, 0.2, 0.3], "wikimedia": [0.5, 0.9, 0.99]}
+
+
+def test_score_values_reads_the_landscape_scores_of_a_source(tmp_path, hub_root, write_table):
+    shard = write_table(
+        hub_root / "scores/wikimedia/shard-00001.parquet",
+        {"platform": ["wikimedia", "wikimedia"], "photo_id": ["1", "2"], "score_landscape": [0.25, 0.5]},
+    )
+    api = FakeHub(hub_root, {"scores/wikimedia/shard-00001.parquet": shard})
+    assert landscape_score.score_values(api, api, "wikimedia").tolist() == [0.25, 0.5]

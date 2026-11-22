@@ -142,6 +142,12 @@ def _folder_paths(api: HubApi, folder: str | None) -> list[str]:
         return []
 
 
+def list_paths(api: HubApi, prefix: str) -> list[str]:
+    """Every file of the dataset repo whose path starts with `prefix`, Parquet or not."""
+    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
+    return sorted(p for p in _folder_paths(api, folder) if p.startswith(prefix))
+
+
 def list_files(api: HubApi, prefix: str) -> list[str]:
     """Parquet files of the dataset repo whose path starts with `prefix`.
 

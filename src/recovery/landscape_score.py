@@ -27,10 +27,12 @@ from huggingface_hub import HfApi, HfFileSystem
 from recovery import embed, hub
 from recovery.config import hf_token, work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
-from recovery.schema import LANDSCAPE, SOURCES
+from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 PROMPT = "a photo of a landscape"
 SCORE = "score_landscape"
+SCORED_SOURCES: tuple[str, ...] = tuple(s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE)
+QUANTILES = (0.5, 0.9, 0.99)  # the thresholds of a source that has none: its 50th, 90th and 99th percentiles
 SCORES_DIR = "scores"
 THRESHOLDS_PATH = Path("dataset") / "landscape_thresholds.json"
 THRESHOLDS_PER_SOURCE = 3
@@ -141,13 +143,40 @@ def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, tuple[float, ...]
     return thresholds
 
 
+def quantile_thresholds(scores: np.ndarray) -> tuple[float, ...]:
+    """The three landscape-score thresholds of a source: its 50th, 90th and 99th percentiles."""
+    return tuple(float(q) for q in np.quantile(scores, QUANTILES))
+
+
+def add_thresholds(path: Path, scores_by_source: dict[str, np.ndarray]) -> dict[str, tuple[float, ...]]:
+    """Give the sources that have no thresholds their quantile thresholds, and write the file.
+
+    Returns the thresholds added. The sources and values already in the file are kept.
+    """
+    data = json.loads(path.read_text(encoding="utf-8"))
+    added = {s: quantile_thresholds(v) for s, v in scores_by_source.items() if s not in data["thresholds"]}
+    data["thresholds"].update({s: list(t) for s, t in added.items()})
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return added
+
+
+def score_values(api: HubApi, fs: HubFs, source: str) -> np.ndarray:
+    """Every landscape score of a source, from its scores files on the Hub."""
+    paths = hub.list_files(api, f"{SCORES_DIR}/{source}/")
+    tables = hub.read_each(fs, paths, [SCORE], workers=hub.READ_WORKERS)
+    return np.concatenate([t.column(SCORE).to_numpy() for t in tables]) if tables else np.array([])
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m recovery landscape-score",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--source", choices=[s for s in SOURCES if s != LANDSCAPE], help="one source only")
+    parser.add_argument("--source", choices=SCORED_SOURCES, help="one source only")
+    parser.add_argument(
+        "--thresholds", action="store_true", help="give the sources without thresholds their quantiles"
+    )
     parser.add_argument(
         "--part", type=embed._part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
     )
@@ -158,8 +187,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
+    if args.thresholds:
+        scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
+        print(add_thresholds(THRESHOLDS_PATH, scores), flush=True)
+        return
     prompt = load_prompt()
-    sources = [args.source] if args.source else [s for s in SOURCES if s != LANDSCAPE]
+    sources = [args.source] if args.source else list(SCORED_SOURCES)
     for source in sources:
         scored = run(api, fs, source, prompt, work_root(), part=args.part)
         print(f"{source}: {scored} shards scored", flush=True)

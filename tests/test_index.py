@@ -22,7 +22,6 @@ def _status(url, status):
         ("https://a/1.jpg", "http_404", "http_404"),
         ("https://a/1.jpg", None, "not_attempted"),
         ("mapillary://9", None, "no_public_link_mapillary_key"),
-        ("kartaview://9", None, "no_public_link_kartaview_key"),
         ("/home/author/1.jpg", None, "no_public_link_local_path"),
         (None, None, "no_public_link_local_path"),
     ],

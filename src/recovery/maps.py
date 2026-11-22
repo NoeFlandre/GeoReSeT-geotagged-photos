@@ -33,12 +33,12 @@ from recovery.embed import DIM
 from recovery.hub import HubApi, HubFs
 from recovery.landscape import SOURCE_REPO, SUBSET_COLUMNS, SUBSET_FILE, unique_photos
 from recovery.landscape_embeddings import OUT_PREFIX, float_rows
-from recovery.schema import LANDSCAPE, SOURCES
+from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
 DISPLAY_RESOLUTION = 4
 MAP_RANK = 50
-PLATFORMS: tuple[str, ...] = tuple(source for source in SOURCES if source != LANDSCAPE)
+PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset (score_contrast >= 0.04, at most 1,000 per H3 cell)"
 LATITUDES = (-60, 85)
 LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"

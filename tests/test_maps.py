@@ -288,3 +288,10 @@ def test_subset_uploads_passes_each_subset_its_label_and_typed_photos(hub_root, 
         (LANDSCAPE, maps.LANDSCAPE_LABEL, pl.String, pl.UInt64, ["1"]),
         ("flickr", "the flickr photos", pl.String, pl.UInt64, ["1"]),
     ]
+
+
+def test_every_platform_of_the_dataset_gets_its_two_maps():
+    from recovery.schema import EXTRA_SOURCES, SOURCES
+
+    assert set(maps.PLATFORMS) == {source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE}
+    assert {"wikimedia", "wildobs", "wildlife_insights"} <= set(maps.PLATFORMS)

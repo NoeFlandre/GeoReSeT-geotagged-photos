@@ -19,8 +19,6 @@ configs:
   data_files: "data/inaturalist/*.parquet"
 - config_name: flickr
   data_files: "data/flickr/*.parquet"
-- config_name: kartaview
-  data_files: "data/kartaview/*.parquet"
 - config_name: inat_landscape
   data_files: "data/inat_landscape/*.parquet"
 - config_name: captions
@@ -31,13 +29,23 @@ configs:
   data_files: "scores/*/*.parquet"
 - config_name: shape360
   data_files: "shape360/*/*.parquet"
+- config_name: wikimedia
+  data_files: "data/wikimedia/*.parquet"
+- config_name: wildobs
+  data_files: "data/wildobs/*.parquet"
+- config_name: wildlife_insights
+  data_files: "data/wildlife_insights/*.parquet"
+- config_name: iwildcam
+  data_files: "data/iwildcam/*.parquet"
+- config_name: snapshotusa
+  data_files: "data/snapshotusa/*.parquet"
 - config_name: index
   data_files: "index/*.parquet"
 ---
 
 # GeoReSeT geotagged photos
 
-Geotagged outdoor photos from Flickr, iNaturalist, Mapillary and KartaView, each with its coordinates, its license,
+Geotagged outdoor photos from Flickr, iNaturalist and Mapillary, and from other platforms, each with its coordinates, its license,
 an image embedding and a written description.
 
 The photos come from the public links of the photo table behind
@@ -69,7 +77,7 @@ Every table joins on `platform` and `photo_id`.
 
 | config | one row per | content |
 |---|---|---|
-| `flickr`, `inaturalist`, `mapillary`, `kartaview` | photo | the image, its coordinates, date, license and source link |
+| `flickr`, `inaturalist`, `mapillary` | photo | the image, its coordinates, date, license and source link |
 | `inat_landscape` | photo | a landscape subset of iNaturalist (see below), same columns |
 | `captions` | photo | a one-paragraph description written by a vision language model |
 | `embeddings` | photo | a SigLIP2 image embedding, 768 numbers |
@@ -131,7 +139,6 @@ the lowest threshold removes.
 
 ![Landscape score, inaturalist](assets/landscape_score_inaturalist.jpg)
 
-![Landscape score, kartaview](assets/landscape_score_kartaview.jpg)
 
 ## iNaturalist landscape subset
 
@@ -166,11 +173,35 @@ The same two maps for each platform, from its stored photos: photos per H3 cell,
 
 ![What the photos of each H3 cell show, mapillary](assets/mapillary_pca.png)
 
-### KartaView
+### Wikimedia
 
-![Photos per H3 cell, kartaview](assets/kartaview_counts.png)
+![Photos per H3 cell, wikimedia](assets/wikimedia_counts.png)
 
-![What the photos of each H3 cell show, kartaview](assets/kartaview_pca.png)
+![What the photos of each H3 cell show, wikimedia](assets/wikimedia_pca.png)
+
+### wildobs
+
+![Photos per H3 cell, wildobs](assets/wildobs_counts.png)
+
+![What the photos of each H3 cell show, wildobs](assets/wildobs_pca.png)
+
+### wildlife_insights
+
+![Photos per H3 cell, wildlife_insights](assets/wildlife_insights_counts.png)
+
+![What the photos of each H3 cell show, wildlife_insights](assets/wildlife_insights_pca.png)
+
+### iWildCam
+
+![Photos per H3 cell, iwildcam](assets/iwildcam_counts.png)
+
+![What the photos of each H3 cell show, iwildcam](assets/iwildcam_pca.png)
+
+### snapshotusa
+
+![Photos per H3 cell, snapshotusa](assets/snapshotusa_counts.png)
+
+![What the photos of each H3 cell show, snapshotusa](assets/snapshotusa_pca.png)
 
 ## 360° panoramas
 

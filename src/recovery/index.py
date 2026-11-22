@@ -8,7 +8,6 @@ status values
   http_<code> / curl_<code>      the last attempt failed with this code
   not_attempted                  public https link, not downloaded yet
   no_public_link_mapillary_key   Mapillary key: the image needs a Mapillary access token
-  no_public_link_kartaview_key   OpenStreetCam key: the image needs the OpenStreetCam API
   no_public_link_local_path      path on the author's machine, or no link at all
 """
 
@@ -45,8 +44,6 @@ def status_expr() -> pl.Expr:
         .then(pl.lit("not_attempted"))
         .when(url.str.starts_with("mapillary://"))
         .then(pl.lit("no_public_link_mapillary_key"))
-        .when(url.str.starts_with("kartaview://"))
-        .then(pl.lit("no_public_link_kartaview_key"))
         .otherwise(pl.lit("no_public_link_local_path"))
     )
 

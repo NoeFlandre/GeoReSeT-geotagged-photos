@@ -30,9 +30,9 @@ from recovery import embed, hub
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import PROMPT, SCORE, SCORES_DIR, load_thresholds
-from recovery.schema import LANDSCAPE, SOURCES
+from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
-PUBLISHED: tuple[str, ...] = tuple(s for s in SOURCES if s != LANDSCAPE)
+PUBLISHED: tuple[str, ...] = tuple(s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE)
 ASSET = "assets/landscape_score_{source}.jpg"
 SAMPLE = 6  # photos per row
 SEED = 0
