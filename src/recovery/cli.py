@@ -63,6 +63,9 @@ COMMANDS: dict[str, Command] = {
     "maps": Command("recovery.maps", "the maps of each subset", takes_options=False),
     "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
+    "gaps": Command(
+        "recovery.gaps", "stored photos with no caption, per platform and shard", takes_options=False
+    ),
     "dedupe": Command(
         "recovery.dedupe", "drop inaturalist copies of photos stored as inat_landscape", takes_options=False
     ),

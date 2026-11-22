@@ -126,7 +126,7 @@ The captions are written by a machine and nobody checked them: they can be wrong
 photo, scaled to length 1, so the dot product of two embeddings is their cosine similarity.
 
 `scores` compares each embedding with the text "a photo of a landscape" (`score_landscape`, between 0 and 1).
-Three thresholds per platform were picked by eye, not validated:
+Six thresholds per platform are the 25th, 50th, 75th, 90th, 95th and 99th percentiles of its scores:
 
 {landscape_score_table}
 
@@ -138,6 +138,16 @@ the lowest threshold removes.
 ![Landscape score, mapillary](assets/landscape_score_mapillary.jpg)
 
 ![Landscape score, inaturalist](assets/landscape_score_inaturalist.jpg)
+
+![Landscape score, wikimedia](assets/landscape_score_wikimedia.jpg)
+
+![Landscape score, wildobs](assets/landscape_score_wildobs.jpg)
+
+![Landscape score, wildlife_insights](assets/landscape_score_wildlife_insights.jpg)
+
+![Landscape score, iwildcam](assets/landscape_score_iwildcam.jpg)
+
+![Landscape score, snapshotusa](assets/landscape_score_snapshotusa.jpg)
 
 
 ## iNaturalist landscape subset

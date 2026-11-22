@@ -3,7 +3,7 @@ from datetime import date
 import polars as pl
 from fakes import FakeHub
 
-from recovery import card
+from recovery import card, landscape_score
 
 SCORES = pl.DataFrame(
     {
@@ -12,13 +12,20 @@ SCORES = pl.DataFrame(
         "score_landscape": [0.05, 0.2, 0.4, 0.3],
     }
 )
-THRESHOLDS: dict[str, tuple[float, ...]] = {"flickr": (0.1, 0.3, 0.5), "mapillary": (0.2, 0.25, 0.3)}
+THRESHOLDS: dict[str, tuple[float, ...]] = {
+    "flickr": (0.05, 0.1, 0.2, 0.3, 0.4, 0.5),
+    "mapillary": (0.1, 0.2, 0.25, 0.3, 0.35, 0.4),
+}
 
 
 def test_landscape_score_table_counts_the_photos_at_or_above_each_threshold():
     table = card.landscape_score_table(SCORES, THRESHOLDS)
-    assert "| flickr | 3 | 0.1 / 0.3 / 0.5 | 2 | 1 | 0 |" in table
-    assert "| mapillary | 1 | 0.2 / 0.25 / 0.3 | 1 | 1 | 1 |" in table
+    assert "| flickr | 3 | 0.05 / 0.1 / 0.2 / 0.3 / 0.4 / 0.5 | 3 | 2 | 2 | 1 | 1 | 0 |" in table
+    assert "| mapillary | 1 | 0.1 / 0.2 / 0.25 / 0.3 / 0.35 / 0.4 | 1 | 1 | 1 | 1 | 0 | 0 |" in table
+
+
+def test_there_is_a_rank_for_each_threshold():
+    assert len(card.LANDSCAPE_RANKS) == landscape_score.THRESHOLDS_PER_SOURCE
 
 
 def test_landscape_score_table_without_thresholds_has_no_rows():
@@ -72,11 +79,11 @@ def test_write_card_reads_the_scores_and_the_thresholds_beside_the_index(tmp_pat
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{landscape_scored}|{landscape_score_table}", encoding="utf-8")
     (dataset / "landscape_thresholds.json").write_text(
-        '{"thresholds": {"flickr": [0.1, 0.3, 0.5]}}', encoding="utf-8"
+        '{"thresholds": {"flickr": [0.05, 0.1, 0.2, 0.3, 0.4, 0.5]}}', encoding="utf-8"
     )
     text = card.write_card(work / "index", dataset).read_text(encoding="utf-8")
     assert text.startswith("3|")
-    assert "| flickr | 3 | 0.1 / 0.3 / 0.5 | 2 | 1 | 0 |" in text
+    assert "| flickr | 3 | 0.05 / 0.1 / 0.2 / 0.3 / 0.4 / 0.5 | 3 | 2 | 2 | 1 | 1 | 0 |" in text
 
 
 def test_write_card_without_scores_or_thresholds_leaves_the_table_empty(tmp_path):

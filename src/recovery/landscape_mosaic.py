@@ -1,6 +1,6 @@
 """Mosaics of the landscape score: random photos of each score band, one mosaic per source, for the card.
 
-The bands of a source are cut by its three thresholds (dataset/landscape_thresholds.json). They follow
+The bands of a source are cut by its six thresholds (dataset/landscape_thresholds.json). They follow
 NoeFlandre/inat-landscape-filtering: two bands below the lowest threshold show the photos the thresholds
 remove, then one band between each pair of thresholds, and one band above the highest. Each row of a mosaic is
 one band, the highest on top, with SAMPLE random photos of any licence (fixed seed).

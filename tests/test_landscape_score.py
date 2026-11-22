@@ -102,16 +102,16 @@ def test_run_scores_nothing_for_a_source_without_embeddings(tmp_path, hub_root):
     assert landscape_score.run(hub, hub, "kartaview", _prompt(), tmp_path / "work") == 0
 
 
-def test_load_thresholds_reads_three_values_per_source_lowest_first(tmp_path):
+def test_load_thresholds_reads_six_values_per_source_lowest_first(tmp_path):
     path = tmp_path / "thresholds.json"
-    path.write_text('{"thresholds": {"flickr": [0.3, 0.1, 0.2]}}', encoding="utf-8")
-    assert landscape_score.load_thresholds(path) == {"flickr": (0.1, 0.2, 0.3)}
+    path.write_text('{"thresholds": {"flickr": [0.3, 0.1, 0.2, 0.6, 0.5, 0.4]}}', encoding="utf-8")
+    assert landscape_score.load_thresholds(path) == {"flickr": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6)}
 
 
 def test_load_thresholds_refuses_another_count(tmp_path):
     path = tmp_path / "thresholds.json"
     path.write_text('{"thresholds": {"flickr": [0.1, 0.2]}}', encoding="utf-8")
-    with pytest.raises(ValueError, match="expected 3 thresholds"):
+    with pytest.raises(ValueError, match="expected 6 thresholds"):
         landscape_score.load_thresholds(path)
 
 
@@ -125,19 +125,23 @@ def test_parser_takes_one_source_and_a_part():
     assert (args.source, args.part) == ("flickr", (1, 4))
 
 
-def test_quantile_thresholds_are_the_50th_90th_and_99th_percentiles():
+def test_quantile_thresholds_are_the_25th_to_99th_percentiles():
     scores = np.linspace(0.0, 1.0, 101)
-    assert landscape_score.quantile_thresholds(scores) == (0.5, 0.9, 0.99)
+    assert landscape_score.quantile_thresholds(scores) == pytest.approx((0.25, 0.5, 0.75, 0.9, 0.95, 0.99))
 
 
-def test_add_thresholds_keeps_the_existing_sources_and_adds_the_new_ones(tmp_path):
+def test_write_thresholds_gives_every_source_its_quantiles_and_keeps_the_prompt(tmp_path):
     path = tmp_path / "thresholds.json"
-    path.write_text(json.dumps({"prompt": "p", "thresholds": {"flickr": [0.1, 0.2, 0.3]}}), encoding="utf-8")
-    added = landscape_score.add_thresholds(path, {"flickr": np.zeros(3), "wikimedia": np.linspace(0, 1, 101)})
-    assert added == {"wikimedia": (0.5, 0.9, 0.99)}
+    existing = {"prompt": "p", "thresholds": {"flickr": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]}}
+    path.write_text(json.dumps(existing), encoding="utf-8")
+    scores = {"flickr": np.linspace(0, 1, 101), "wikimedia": np.linspace(0, 1, 101)}
+    written = landscape_score.write_thresholds(path, scores)
+    expected = [0.25, 0.5, 0.75, 0.9, 0.95, 0.99]
+    assert written["flickr"] == pytest.approx(expected) and written["wikimedia"] == pytest.approx(expected)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["prompt"] == "p"
-    assert data["thresholds"] == {"flickr": [0.1, 0.2, 0.3], "wikimedia": [0.5, 0.9, 0.99]}
+    assert set(data["thresholds"]) == {"flickr", "wikimedia"}
+    assert data["thresholds"]["flickr"] == pytest.approx(expected)
 
 
 def test_score_values_reads_the_landscape_scores_of_a_source(tmp_path, hub_root, write_table):

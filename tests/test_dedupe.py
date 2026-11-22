@@ -226,3 +226,33 @@ def test_run_within_does_nothing_without_copies_in_several_shards(tmp_path, hub_
     fake = FakeHub(hub_root, {"data/inaturalist/shard-00001.parquet": data})
     assert dedupe.run_within(fake, fake, tmp_path) == 0
     assert fake.uploads == [] and fake.deletes == []
+
+
+def test_run_within_keeps_the_lowest_shard_of_inat_landscape_too(tmp_path, hub_root, write_table):
+    low = write_table(tmp_path / "a.parquet", {"photo_id": ["1"], "bytes": [1]})
+    high = write_table(tmp_path / "b.parquet", {"photo_id": ["1", "3"], "bytes": [1, 1]})
+    index = write_table(
+        tmp_path / "i.parquet",
+        {
+            "platform": ["inat_landscape", "inat_landscape"],
+            "photo_id": ["1", "3"],
+            "status": ["ok", "ok"],
+            "shard": ["inat_landscape/shard-00002.parquet", "inat_landscape/shard-00002.parquet"],
+            "embedded": [True, True],
+        },
+    )
+    fake = FakeHub(
+        hub_root,
+        {
+            "data/inat_landscape/shard-00001.parquet": low,
+            "data/inat_landscape/shard-00002.parquet": high,
+            "index/part-00000.parquet": index,
+        },
+    )
+    assert dedupe.run_within(fake, fake, tmp_path, "inat_landscape") == 1
+    kept_ids = pq.read_table(hub_root / "data/inat_landscape/shard-00002.parquet").column("photo_id")
+    assert kept_ids.to_pylist() == ["3"]
+    assert pq.read_table(hub_root / "index/part-00000.parquet").column("shard").to_pylist() == [
+        "inat_landscape/shard-00001.parquet",
+        "inat_landscape/shard-00002.parquet",
+    ]

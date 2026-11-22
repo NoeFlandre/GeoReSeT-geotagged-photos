@@ -24,7 +24,7 @@ CARD_DIR = Path("dataset")
 TOP_LICENSES = 8
 NO_SHAPE = pl.DataFrame(schema={"platform": pl.String, "candidate": pl.Boolean, "score": pl.Float64})
 NO_SCORES = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64})
-LANDSCAPE_RANKS = ("1st", "2nd", "3rd")
+LANDSCAPE_RANKS = ("1st", "2nd", "3rd", "4th", "5th", "6th")
 CAPTION_COLUMNS = ["platform", "caption", "finish_reason", "n_new_tokens"]
 NO_LENGTHS = pl.DataFrame(
     schema={
@@ -150,7 +150,7 @@ def shape_table(shape: pl.DataFrame) -> str:
 
 
 def landscape_score_table(scores: pl.DataFrame, thresholds: dict[str, tuple[float, ...]]) -> str:
-    """Per platform: scored photos, its three thresholds, and the photos at or above each one."""
+    """Per platform: scored photos, its thresholds, and the photos at or above each one."""
     headers = ["platform", "scored photos", "thresholds", *(f"at or above the {r}" for r in LANDSCAPE_RANKS)]
     rows = []
     for source, values in thresholds.items():
