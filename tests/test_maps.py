@@ -300,3 +300,8 @@ def test_every_platform_of_the_dataset_gets_its_two_maps():
 def test_the_maps_command_takes_one_subset_at_a_time():
     assert maps._parser().parse_args(["--source", "wildobs"]).source == "wildobs"
     assert maps._parser().parse_args([]).source is None
+
+
+def test_photo_pca_caption_describes_the_resolution_4_average_of_all_photos():
+    text = maps.photo_pca_caption("the flickr photos")
+    assert "resolution 4" in text and "resolution 5" not in text and "first 50" not in text

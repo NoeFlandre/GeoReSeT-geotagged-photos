@@ -184,14 +184,17 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Pat
     _land(ax)
     _draw(ax, keys, np.column_stack([rgb, np.ones(len(rgb))]))
     _extent(ax)
-    _caption(
-        fig,
-        f"Mean SigLIP2 embedding of the first 50 photos of each H3 cell (resolution 5) of {label}, projected "
-        "on the 3 first principal components of all cells, as red, green and blue, each resolution-4 cell "
-        "the mean of its children. Places with similar colours have similar photos; a colour has no fixed "
-        "meaning.",
-    )
+    _caption(fig, photo_pca_caption(label))
     return _save(fig, path)
+
+
+def photo_pca_caption(label: str) -> str:
+    """The caption under a photo PCA map."""
+    return (
+        f"Mean SigLIP2 embedding of all photos of each H3 cell (resolution 4) of {label}, projected on the 3 first "
+        "principal components of all cells, as red, green and blue. Places with similar colours have similar "
+        "photos; a colour has no fixed meaning."
+    )
 
 
 def _add_part(sums: np.ndarray, counts: np.ndarray, table: Any, slot: dict[str, int], dim: int = DIM) -> None:
