@@ -166,7 +166,7 @@ def _repoint(api: HubApi, fs: HubFs, kept: dict[str, str], work: Path, source: s
         table = pq.read_table(io.BytesIO(hub.read_bytes(fs, path)))
         moved = repoint_index(table, kept, source)
         if moved != table:
-            adds.append((_write_local(moved, work, f"within-{Path(path).name}"), path))
+            adds.append((hub.stage(moved, work, "dedupe", f"within-{Path(path).name}"), path))
     hub.commit(api, adds, [], f"dedupe: point {len(kept):,} {source} photos at their kept shard")
 
 
@@ -178,7 +178,7 @@ def _shard_changes(fs: HubFs, path: str, photos: set[str], work: Path) -> tuple[
         return None, None
     if left.num_rows == 0:
         return None, path
-    return _write_local(left, work, f"{path.split('/')[0]}-{Path(path).name}"), None
+    return hub.stage(left, work, "dedupe", f"{path.split('/')[0]}-{Path(path).name}"), None
 
 
 def _folder_changes(
@@ -225,13 +225,6 @@ def run_within(api: HubApi, fs: HubFs, work: Path, source: str = DROP) -> int:
         _repoint(api, fs, kept, work, source)
         _rewrite_shard_files(api, fs, drop, work, source)
     return len(kept)
-
-
-def _write_local(table: pa.Table, work: Path, name: str) -> Path:
-    local = work / "dedupe" / name
-    local.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, local, compression="zstd")
-    return local
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover

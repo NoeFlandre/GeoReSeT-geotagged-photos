@@ -24,7 +24,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import embed, hub
+from recovery import embed, hub, shards
 from recovery.config import hf_token, work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
@@ -115,7 +115,7 @@ def run(
     part: tuple[int, int] = (0, 1),
 ) -> int:
     """Score every embedding shard of `source` in `part` with no score file yet. Returns the shards scored."""
-    pending = embed.todo(hub.list_files(api, f"embeddings/{source}/"), scored_names(api, source), part)
+    pending = shards.todo(hub.list_files(api, f"embeddings/{source}/"), scored_names(api, source), part)
     buffer = CommitBuffer(api, f"scores {source}", limit=SCORE_COMMIT_BYTES)
     count = 0
     for start in range(0, len(pending), READ_BATCH):
@@ -179,7 +179,7 @@ def _parser() -> argparse.ArgumentParser:
         "--thresholds", action="store_true", help="give every source its quantile thresholds, in the file"
     )
     parser.add_argument(
-        "--part", type=embed._part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
+        "--part", type=shards.parse_part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
     )
     return parser
 

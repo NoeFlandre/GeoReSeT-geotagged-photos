@@ -97,9 +97,9 @@ def principal_axes(matrix: np.ndarray, components: int = 3) -> tuple[np.ndarray,
     return mean, vectors[:, np.argsort(values)[::-1][:components]]
 
 
-def rgb_from_scores(scores: np.ndarray) -> np.ndarray:
-    """Each score column scaled to [0, 1] between its 1st and 99th percentile (clipped at both ends)."""
-    low, high = np.percentile(scores, [1, 99], axis=0)
+def rgb_from_scores(scores: np.ndarray, low_pct: float = 1, high_pct: float = 99) -> np.ndarray:
+    """Each score column scaled to [0, 1] between its low and high percentiles (clipped at both ends)."""
+    low, high = np.percentile(scores, [low_pct, high_pct], axis=0)
     return np.clip((scores - low) / np.where(high > low, high - low, 1.0), 0.0, 1.0)
 
 
@@ -193,17 +193,19 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Pat
     return _save(fig, path)
 
 
-def _add_part(sums: np.ndarray, counts: np.ndarray, table: Any, slot: dict[str, int]) -> None:
+def _add_part(sums: np.ndarray, counts: np.ndarray, table: Any, slot: dict[str, int], dim: int = DIM) -> None:
     """Add the embeddings of one part to the sum of their cell, for the photos listed in `slot`."""
     ids = table["photo_id"].to_pylist()
     rows = [i for i, photo in enumerate(ids) if photo in slot]
     if rows:
         slots = np.array([slot[ids[i]] for i in rows])
-        np.add.at(sums, slots, float_rows(table["embedding"], rows))
+        np.add.at(sums, slots, float_rows(table["embedding"], rows, dim))
         np.add.at(counts, slots, 1)
 
 
-def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame, prefix: str) -> tuple[np.ndarray, np.ndarray]:
+def cell_means(
+    api: HubApi, fs: HubFs, ranked: pl.DataFrame, prefix: str, dim: int = DIM
+) -> tuple[np.ndarray, np.ndarray]:
     """(cells, mean embedding of their photos) read from the embedding files under `prefix` in the Hub.
 
     `ranked` has one row per photo: photo_id (string) and h3_cell. Reads one part at a time.
@@ -211,12 +213,12 @@ def cell_means(api: HubApi, fs: HubFs, ranked: pl.DataFrame, prefix: str) -> tup
     cell_of = ranked["h3_cell"].cast(pl.UInt64).to_numpy()
     cells = np.unique(cell_of)
     slot = dict(zip(ranked["photo_id"].to_list(), np.searchsorted(cells, cell_of).tolist(), strict=True))
-    sums = np.zeros((len(cells), DIM), dtype=np.float64)
+    sums = np.zeros((len(cells), dim), dtype=np.float64)
     counts = np.zeros(len(cells))
     paths = hub.list_files(api, prefix)
     for start in range(0, len(paths), hub.READ_BATCH):
         for table in hub.read_each(fs, paths[start : start + hub.READ_BATCH], ["photo_id", "embedding"]):
-            _add_part(sums, counts, table, slot)
+            _add_part(sums, counts, table, slot, dim)
     return cells, sums / np.maximum(counts, 1)[:, None]
 
 

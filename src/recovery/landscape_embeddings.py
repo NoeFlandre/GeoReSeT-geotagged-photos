@@ -45,10 +45,12 @@ def part_number(path: str) -> int:
     return int(Path(path).stem.removeprefix("part-"))
 
 
-def float_rows(column: pa.ChunkedArray, rows: list[int]) -> np.ndarray:
-    """The embeddings at `rows` as float32 (one row of DIM values each), in the order of `rows`."""
-    flat = column.take(pa.array(rows)).combine_chunks().values.to_numpy(zero_copy_only=False)
-    return flat.reshape(-1, DIM).astype(np.float32)
+def float_rows(column: pa.ChunkedArray, rows: list[int], dim: int = DIM) -> np.ndarray:
+    """The embeddings at `rows` as float32 (one row of `dim` values each), in the order of `rows`."""
+    if not rows:
+        return np.zeros((0, dim), dtype=np.float32)
+    matrix = column.combine_chunks().values.to_numpy(zero_copy_only=False).reshape(-1, dim)
+    return matrix[rows].astype(np.float32)
 
 
 def copy_source_file(table: pa.Table, remaining: set[int]) -> tuple[list[str], np.ndarray]:

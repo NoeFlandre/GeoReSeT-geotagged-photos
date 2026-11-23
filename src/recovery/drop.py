@@ -33,13 +33,6 @@ def index_without(table: pa.Table, source: str) -> tuple[pa.Table, int]:
     return table.filter(pa.array(keep, pa.bool_())), keep.count(False)
 
 
-def _write(table: pa.Table, work: Path, name: str) -> Path:
-    local = work / "drop" / name
-    local.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, local, compression="zstd")
-    return local
-
-
 def _drop_rows(api: HubApi, fs: HubFs, prefix: str, label: str, source: str, work: Path) -> int:
     """Rewrite the parts under `prefix` without the rows of `source`, in one commit. Returns the count."""
     adds: list[tuple[Path, str]] = []
@@ -48,7 +41,7 @@ def _drop_rows(api: HubApi, fs: HubFs, prefix: str, label: str, source: str, wor
         kept, gone = index_without(pq.read_table(io.BytesIO(hub.read_bytes(fs, path))), source)
         if gone:
             removed += gone
-            adds.append((_write(kept, work, Path(path).name), path))
+            adds.append((hub.stage(kept, work, "drop", Path(path).name), path))
     hub.commit(api, adds, [], f"drop {source} from the {label}: {removed:,} rows")
     return removed
 

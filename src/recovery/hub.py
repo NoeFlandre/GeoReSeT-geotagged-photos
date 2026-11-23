@@ -173,6 +173,14 @@ def next_shard_number(paths: list[str]) -> int:
     return max((shard_number(Path(p).name) for p in paths), default=-1) + 1
 
 
+def stage(table: pa.Table, work: Path, folder: str, name: str) -> Path:
+    """Write `table` as a zstd Parquet file under work/folder, ready to commit. Returns the file."""
+    local = work / folder / name
+    local.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(table, local, compression="zstd")
+    return local
+
+
 def read_columns(fs: HubFs, path: str, columns: list[str]) -> pa.Table:
     """Read some columns of one Parquet file on the Hub."""
     with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:

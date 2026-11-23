@@ -25,7 +25,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
-import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
@@ -63,13 +62,6 @@ class Staged:
     homes: tuple[tuple[str, str], ...] = ()
 
 
-def _write(table: pa.Table, work: Path, name: str) -> Path:
-    local = work / "reshard" / name
-    local.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, local, compression="zstd")
-    return local
-
-
 def _split_companion(fs: HubFs, original: str, pieces: list[tuple[str, set[str]]], work: Path) -> Companion:
     """Write one captions or embeddings file as pieces: each piece keeps the rows of its photos."""
     folder, source = original.split("/")[:2]
@@ -78,7 +70,7 @@ def _split_companion(fs: HubFs, original: str, pieces: list[tuple[str, set[str]]
     for repo_path, photos in pieces:
         rows = pl.DataFrame(table).filter(pl.col("photo_id").is_in(sorted(photos))).to_arrow()
         piece = f"{folder}/{source}/{Path(repo_path).name}"
-        split.append((_write(rows, work, f"{folder}-{Path(repo_path).name}"), piece))
+        split.append((hub.stage(rows, work, "reshard", f"{folder}-{Path(repo_path).name}"), piece))
     return Companion(original, table.num_rows, tuple(split))
 
 
@@ -97,7 +89,8 @@ def stage_file(
     pieces, photos_of_piece, homes = [], [], []
     for start, length in split_offsets(table["bytes"].to_pylist(), budget):
         repo_path = hub.repo_path(source, next(numbers))
-        pieces.append((_write(table.slice(start, length), work, Path(repo_path).name), repo_path))
+        piece = table.slice(start, length)
+        pieces.append((hub.stage(piece, work, "reshard", Path(repo_path).name), repo_path))
         ids = photo_ids[start : start + length]
         photos_of_piece.append((repo_path, set(ids)))
         homes.extend((photo, repo_path.removeprefix("data/")) for photo in ids)

@@ -53,13 +53,6 @@ def dropped_index_rows(index: pa.Table, shards: set[str]) -> tuple[pa.Table, set
     return index.filter(pa.array(keep, pa.bool_())), dropped
 
 
-def _write(table: pa.Table, work: Path, name: str) -> Path:
-    local = work / "purge" / name
-    local.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, local, compression="zstd")
-    return local
-
-
 def purge_index(
     api: HubApi, fs: HubFs, shards: set[str], work: Path
 ) -> tuple[list[tuple[Path, str]], set[tuple[str, str]]]:
@@ -74,7 +67,7 @@ def purge_index(
             kept, gone = dropped_index_rows(pq.read_table(io.BytesIO(blob)), shards)
             if gone:
                 dropped |= gone
-                adds.append((_write(kept, work, Path(path).name), path))
+                adds.append((hub.stage(kept, work, "purge", Path(path).name), path))
         progress.advance(len(batch))
     return adds, dropped
 
@@ -108,7 +101,7 @@ def purge_source_files(
         if kept.num_rows == 0:
             deletes.append(path)
         else:
-            adds.append((_write(kept, work, f"{folder}-{Path(path).name}"), path))
+            adds.append((hub.stage(kept, work, "purge", f"{folder}-{Path(path).name}"), path))
     return adds, deletes
 
 

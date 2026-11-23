@@ -316,3 +316,14 @@ def test_list_files_of_a_folder_that_is_not_on_the_hub_is_empty(hub_root):
             raise EntryNotFoundError("no such folder")
 
     assert hub.list_files(Api(hub_root), "embeddings/wikimedia/") == []
+
+
+def test_stage_writes_a_parquet_file_under_the_folder_of_the_work_dir(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    table = pa.table({"photo_id": ["1", "2"]})
+    local = hub.stage(table, tmp_path, "drop", "shard-00001.parquet")
+    assert local == tmp_path / "drop" / "shard-00001.parquet"
+    assert pq.read_table(local).equals(table)
+    assert pq.ParquetFile(local).metadata.row_group(0).column(0).compression == "ZSTD"

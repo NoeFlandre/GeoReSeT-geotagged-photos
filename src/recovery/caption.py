@@ -38,12 +38,14 @@ import pyarrow.parquet as pq
 from huggingface_hub import HfFileSystem
 from PIL import Image
 
-from recovery import embed, hub
+from recovery import embed, hub, shards
 from recovery.config import hf_token
 from recovery.g5k.worksite import WorkSite
 from recovery.hub import HubFs
 
 MODEL, MODEL_REVISION = (Path(__file__).parent / "model.txt").read_text().strip().split("@")
+QWEN_MODEL = "Qwen/Qwen3.5-9B"
+QWEN_REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
 PROMPT_VERSION = "caption-v2"  # the prompt of the dataset, chosen from a pilot against caption-v1
 PROMPT_VERSIONS = ("caption-v1", "caption-v2")
 PROMPT_DIR = Path(__file__).parent / "prompts"
@@ -135,6 +137,8 @@ class Settings:
     code_commit: str
     max_new_tokens: int = MAX_NEW_TOKENS
     cap: int = MAX_NEW_TOKENS_CAP
+    model: str = MODEL
+    model_revision: str = MODEL_REVISION
 
     def row(self, platform: str, photo_id: str, seed: int, budget: int, done: Completion) -> Row:
         return {
@@ -143,8 +147,8 @@ class Settings:
             "caption": done.text.strip(),
             "prompt_version": self.prompt_version,
             "prompt_sha256": prompt_sha256(self.prompt),
-            "model": MODEL,
-            "model_revision": MODEL_REVISION,
+            "model": self.model,
+            "model_revision": self.model_revision,
             "code_commit": self.code_commit,
             "temperature": TEMPERATURE,
             "top_p": TOP_P,
@@ -303,10 +307,6 @@ def _finish(site: WorkSite, job: str, captioner: Captioner, batch: Batch, settin
     return len(batch)
 
 
-def _budget_left(deadline: float | None) -> bool:
-    return deadline is None or time.monotonic() < deadline
-
-
 @dataclass
 class _Feed:
     """The batches of a site's queue for one worker: the next batch is claimed and decoded in `pool` while the
@@ -330,7 +330,7 @@ class _Feed:
         """The claimed batch, or, while the queue is empty, a new try every `poll_s` for up to `idle_s`."""
         idle = 0.0
         while not (batch := pending.result()):
-            if idle >= self.idle_s or not _budget_left(self.deadline):
+            if idle >= self.idle_s or not shards.budget_left(self.deadline):
                 return []
             self.sleep(self.poll_s)
             idle += self.poll_s
@@ -338,17 +338,17 @@ class _Feed:
         return batch
 
     def first(self) -> Batch:
-        return self._wait(self._claim()) if _budget_left(self.deadline) else []
+        return self._wait(self._claim()) if shards.budget_left(self.deadline) else []
 
     def ahead(self) -> None:
         """Start claiming the next batch, unless the deadline passed."""
-        self.pending = self._claim() if _budget_left(self.deadline) else None
+        self.pending = self._claim() if shards.budget_left(self.deadline) else None
 
     def next(self) -> Batch:
         pending, self.pending = self.pending, None
         if pending is None:
             return []
-        if not _budget_left(self.deadline):
+        if not shards.budget_left(self.deadline):
             _release(self.site, self.job, pending.result())
             return []
         return self._wait(pending)
@@ -496,3 +496,52 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 if __name__ == "__main__":
     main()
+
+
+class QwenCaptioner:  # pragma: no cover
+    """Qwen3.5-9B served by vLLM on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
+
+    The model files are read from `model_dir`, a local copy of the Hub snapshot; no network at load time.
+    """
+
+    def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
+        from transformers import AutoProcessor
+        from vllm import LLM  # ty: ignore[import-not-found]
+
+        self._processor = AutoProcessor.from_pretrained(str(model_dir))
+        self._llm = LLM(
+            model=str(model_dir),
+            dtype="bfloat16",
+            max_model_len=MAX_MODEL_LEN,
+            limit_mm_per_prompt={"image": 1},
+            gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
+            max_num_seqs=sizes.max_num_seqs,
+            max_num_batched_tokens=sizes.max_num_batched_tokens,
+            seed=0,
+        )
+        self._text = self._processor.apply_chat_template(
+            [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}],
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+
+    def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
+        from vllm import SamplingParams  # ty: ignore[import-not-found]
+
+        inputs = [{"prompt": self._text, "multi_modal_data": {"image": image}} for image in images]
+        params = [
+            SamplingParams(
+                temperature=TEMPERATURE, top_p=TOP_P, top_k=TOP_K, max_tokens=max_new_tokens, seed=seed
+            )
+            for seed in seeds
+        ]
+        outputs = self._llm.generate(inputs, params, use_tqdm=False)
+        return [
+            Completion(
+                result.outputs[0].text,
+                len(result.outputs[0].token_ids),
+                result.outputs[0].finish_reason or "",
+            )
+            for result in outputs
+        ]

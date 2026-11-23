@@ -155,63 +155,72 @@ the lowest threshold removes.
 `inat_landscape` holds the photos with `score_contrast` at least 0.04 in
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering): {landscape_stored}
 of {landscape_photos} stored, {landscape_shared} of them also in `inaturalist`. Their embeddings come from that
-dataset. The two maps use only this subset.
+dataset. The three maps use only this subset.
 
 ![Photos per H3 cell, iNaturalist landscape subset](assets/inat_landscape_counts.png)
 
 ![What the photos of each H3 cell show, as a colour (PCA of their embeddings)](assets/inat_landscape_pca.png)
+![What the captions of each H3 cell say, the landscape subset](assets/caption_pca_inat_landscape.png)
 
 ## Maps by platform
 
-The same two maps for each platform, from its stored photos: photos per H3 cell, then what they show.
+The same three maps for each platform, from its stored photos: photos per H3 cell, then what they show, then what their captions say.
 
 ### Flickr
 
 ![Photos per H3 cell, flickr](assets/flickr_counts.png)
 
 ![What the photos of each H3 cell show, flickr](assets/flickr_pca.png)
+![What the captions of each H3 cell say, flickr](assets/caption_pca_flickr.png)
 
 ### iNaturalist
 
 ![Photos per H3 cell, inaturalist](assets/inaturalist_counts.png)
 
 ![What the photos of each H3 cell show, inaturalist](assets/inaturalist_pca.png)
+![What the captions of each H3 cell say, inaturalist](assets/caption_pca_inaturalist.png)
 
 ### Mapillary
 
 ![Photos per H3 cell, mapillary](assets/mapillary_counts.png)
 
 ![What the photos of each H3 cell show, mapillary](assets/mapillary_pca.png)
+![What the captions of each H3 cell say, mapillary](assets/caption_pca_mapillary.png)
 
 ### Wikimedia
 
 ![Photos per H3 cell, wikimedia](assets/wikimedia_counts.png)
 
 ![What the photos of each H3 cell show, wikimedia](assets/wikimedia_pca.png)
+![What the captions of each H3 cell say, wikimedia](assets/caption_pca_wikimedia.png)
 
 ### wildobs
 
 ![Photos per H3 cell, wildobs](assets/wildobs_counts.png)
 
 ![What the photos of each H3 cell show, wildobs](assets/wildobs_pca.png)
+![What the captions of each H3 cell say, wildobs](assets/caption_pca_wildobs.png)
 
 ### wildlife_insights
 
 ![Photos per H3 cell, wildlife_insights](assets/wildlife_insights_counts.png)
 
 ![What the photos of each H3 cell show, wildlife_insights](assets/wildlife_insights_pca.png)
+![What the captions of each H3 cell say, wildlife_insights](assets/caption_pca_wildlife_insights.png)
 
 ### iWildCam
 
 ![Photos per H3 cell, iwildcam](assets/iwildcam_counts.png)
 
 ![What the photos of each H3 cell show, iwildcam](assets/iwildcam_pca.png)
+![What the captions of each H3 cell say, iwildcam](assets/caption_pca_iwildcam.png)
 
 ### snapshotusa
 
 ![Photos per H3 cell, snapshotusa](assets/snapshotusa_counts.png)
 
 ![What the photos of each H3 cell show, snapshotusa](assets/snapshotusa_pca.png)
+![What the captions of each H3 cell say, snapshotusa](assets/caption_pca_snapshotusa.png)
 
 ## 360° panoramas
 

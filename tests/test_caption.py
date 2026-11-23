@@ -7,7 +7,7 @@ import pytest
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import caption
+from recovery import caption, shards
 from recovery.caption import Completion, Settings
 from recovery.g5k.worksite import WorkSite
 
@@ -244,7 +244,7 @@ def test_work_gives_a_prefetched_batch_back_when_the_budget_ends(tmp_path, monke
     site = WorkSite(tmp_path / "work")
     site.enqueue(_items(3))
     ticks = iter([True, True, False])
-    monkeypatch.setattr(caption, "_budget_left", lambda deadline: next(ticks, False))
+    monkeypatch.setattr(shards, "budget_left", lambda deadline: next(ticks, False))
     assert caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, deadline=1.0, sleep=lambda s: None) == 1
     snap = site.snapshot()
     assert len(snap["outbox"]) == 1 and len(snap["queue"]) == 2 and snap["claimed"] == {}
@@ -322,6 +322,6 @@ def test_work_claims_nothing_ahead_once_the_budget_ends_during_a_batch(tmp_path,
     site = WorkSite(tmp_path / "work")
     site.enqueue(_items(3))
     ticks = iter([True, False])
-    monkeypatch.setattr(caption, "_budget_left", lambda deadline: next(ticks, False))
+    monkeypatch.setattr(shards, "budget_left", lambda deadline: next(ticks, False))
     assert caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, deadline=1.0, sleep=lambda s: None) == 1
     assert len(site.snapshot()["queue"]) == 2

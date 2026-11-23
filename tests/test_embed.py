@@ -7,7 +7,7 @@ import pytest
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import embed
+from recovery import embed, shards
 
 
 def _jpeg(color=(10, 20, 30)) -> bytes:
@@ -158,8 +158,8 @@ def test_parser_refuses_the_landscape_source():
 
 
 def test_in_part_takes_the_shard_number_modulo_the_parts():
-    assert [embed.in_part(f"shard-{n:05d}.parquet", (1, 3)) for n in range(4)] == [False, True, False, False]
-    assert embed.in_part("shard-00007.parquet", (0, 1))
+    assert [shards.in_part(f"shard-{n:05d}.parquet", (1, 3)) for n in range(4)] == [False, True, False, False]
+    assert shards.in_part("shard-00007.parquet", (0, 1))
 
 
 def test_run_embeds_only_the_shards_of_its_part(tmp_path, hub_root):

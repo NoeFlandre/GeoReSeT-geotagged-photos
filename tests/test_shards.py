@@ -1,0 +1,69 @@
+import argparse
+from pathlib import Path
+
+import pytest
+
+from recovery import shards
+
+
+def test_parse_part_reads_k_over_n_and_refuses_the_rest():
+    assert shards.parse_part("1/4") == (1, 4)
+    for bad in ["4/4", "-1/4", "x/4", "1/0"]:
+        with pytest.raises(argparse.ArgumentTypeError):
+            shards.parse_part(bad)
+
+
+def test_in_part_takes_the_shards_whose_number_is_k_modulo_n():
+    assert [shards.in_part(f"shard-{n:05d}.parquet", (1, 3)) for n in range(4)] == [False, True, False, False]
+    assert shards.in_part("shard-00007.parquet", (0, 1))
+
+
+def test_todo_keeps_the_shards_of_the_part_that_have_no_output_yet_in_order():
+    paths = ["data/a/shard-00000.parquet", "data/a/shard-00001.parquet", "data/a/shard-00002.parquet"]
+    assert shards.todo(paths, {"shard-00002.parquet"}, (0, 2)) == ["data/a/shard-00000.parquet"]
+
+
+def test_budget_left_without_a_deadline_is_always_true_and_past_a_deadline_it_is_false():
+    assert shards.budget_left(None)
+    assert not shards.budget_left(0.0)
+
+
+def test_add_options_gives_the_part_and_the_budget_minutes():
+    parser = argparse.ArgumentParser()
+    shards.add_options(parser)
+    args = parser.parse_args(["--part", "2/5", "--budget-minutes", "90"])
+    assert (args.part, args.budget_minutes) == ((2, 5), 90.0)
+    assert parser.parse_args([]).part == (0, 1)
+
+
+def test_run_shards_builds_each_pending_shard_of_the_part_and_commits_it(tmp_path, hub_root, write_table):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from fakes import FakeHub
+
+    for n in (1, 2, 3):
+        write_table(hub_root / f"data/flickr/shard-{n:05d}.parquet", {"photo_id": [str(n)]})
+    write_table(hub_root / "out/flickr/shard-00003.parquet", {"photo_id": ["3"]})
+    fake = FakeHub(hub_root)
+    built = []
+
+    def build(path):
+        built.append(path)
+        return pa.table({"photo_id": [Path(path).stem]})
+
+    count = shards.run_shards(
+        fake,
+        "flickr",
+        build=build,
+        listing="data/flickr/",
+        out_folder="out",
+        work=tmp_path / "w",
+        label="test",
+        verb="built",
+        commit_bytes=10**9,
+    )
+    assert count == 2
+    assert [p.rsplit("/", 1)[-1] for p in built] == ["shard-00001.parquet", "shard-00002.parquet"]
+    assert pq.read_table(hub_root / "out/flickr/shard-00002.parquet").column("photo_id").to_pylist() == [
+        "shard-00002"
+    ]

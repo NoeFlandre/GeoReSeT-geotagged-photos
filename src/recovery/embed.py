@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import io
-import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,13 +23,12 @@ from typing import Protocol
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image, ImageFile, UnidentifiedImageError
 
-from recovery import hub
+from recovery import hub, shards
 from recovery.config import hf_token, work_root
-from recovery.hub import CommitBuffer, HubApi, HubFs
+from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 MODEL = "google/siglip2-base-patch16-224"
@@ -147,25 +145,9 @@ def embed_table(encoder: Encoder, table: pa.Table) -> pa.Table:
     return pa.table(columns, schema=SCHEMA)
 
 
-def in_part(name: str, part: tuple[int, int]) -> bool:
-    """Whether the shard `name` belongs to part K of N: its number modulo N is K."""
-    index, parts = part
-    return int(Path(name).stem.rsplit("-", 1)[1]) % parts == index
-
-
-def todo(paths: list[str], done: set[str], part: tuple[int, int]) -> list[str]:
-    """The shard paths of `part` that have no embedding file yet, in order."""
-    return [p for p in paths if Path(p).name not in done and in_part(Path(p).name, part)]
-
-
 def done_names(api: HubApi, source: str) -> set[str]:
     """File names of the embedding shards already on the Hub for a source."""
     return {Path(p).name for p in hub.list_files(api, f"embeddings/{source}/")}
-
-
-def budget_left(deadline: float | None) -> bool:
-    """Whether a new shard may start: always when there is no deadline."""
-    return deadline is None or time.monotonic() < deadline
 
 
 def run(
@@ -181,36 +163,28 @@ def run(
 ) -> int:
     """Embed every photo shard of `source` in `part` that has no embedding file yet.
 
-    Shards are taken in order, or from the last one back when `reverse` is set, so two jobs on one part
-    meet in the middle. No new shard starts once `budget_s` seconds have passed (None: no limit).
-    Returns the shards embedded.
+    Shards are taken in order, or from the last one back when `reverse` is set, so two jobs on one part meet
+    in the middle. No new shard starts once `budget_s` seconds have passed (None: no limit).
+    Returns the count.
     """
-    deadline = None if budget_s is None else time.monotonic() + budget_s
-    done = done_names(api, source)
-    buffer = CommitBuffer(api, f"embeddings {source}", limit=EMBED_COMMIT_BYTES)
-    count = 0
-    pending = todo(hub.list_shards(api, source), done, part)
-    for path in reversed(pending) if reverse else pending:
-        if not budget_left(deadline):
-            break
-        name = Path(path).name
-        table = hub.read_columns(fs, path, ["platform", "photo_id", "status", "image"])
-        local = work / "embeddings" / source / name
-        local.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(embed_table(encoder, table), local, compression="zstd")
-        buffer.add(local, f"embeddings/{source}/{name}")
-        count += 1
-        print(f"{source} {name}: embedded ({count} in this job)", flush=True)
-    buffer.flush()
-    return count
 
+    def build(path: str) -> pa.Table:
+        return embed_table(encoder, hub.read_columns(fs, path, ["platform", "photo_id", "status", "image"]))
 
-def _part(text: str) -> tuple[int, int]:
-    """'K/N' as (K, N), with 0 <= K < N."""
-    index, _, parts = text.partition("/")
-    if not (parts.isdigit() and index.isdigit() and int(index) < int(parts) and int(parts) > 0):
-        raise argparse.ArgumentTypeError(f"expected K/N with 0 <= K < N, got {text!r}")
-    return int(index), int(parts)
+    return shards.run_shards(
+        api,
+        source,
+        build=build,
+        listing=f"data/{source}/",
+        out_folder="embeddings",
+        work=work,
+        label=f"embeddings {source}",
+        verb="embedded",
+        commit_bytes=EMBED_COMMIT_BYTES,
+        part=part,
+        budget_s=budget_s,
+        reverse=reverse,
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -222,12 +196,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--source", required=True, choices=[s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE]
     )
-    parser.add_argument(
-        "--part", type=_part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
-    )
-    parser.add_argument(
-        "--budget-minutes", type=float, default=None, help="start no shard after this many minutes"
-    )
+    shards.add_options(parser)
     parser.add_argument("--reverse", action="store_true", help="take the shards from the last one back")
     return parser
 

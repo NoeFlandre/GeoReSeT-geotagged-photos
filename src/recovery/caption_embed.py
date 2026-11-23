@@ -13,19 +13,17 @@ Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption-embed --source m
 from __future__ import annotations
 
 import argparse
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import embed, hub
+from recovery import hub, shards
 from recovery.config import hf_token, work_root
-from recovery.hub import CommitBuffer, HubApi, HubFs
+from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
 MODEL = "microsoft/harrier-oss-v1-0.6b"
@@ -129,34 +127,29 @@ def run(
 
     No new shard starts once `budget_s` seconds have passed (None: no limit).
     """
-    deadline = None if budget_s is None else time.monotonic() + budget_s
-    done = {Path(p).name for p in hub.list_files(api, f"caption_embeddings/{source}/")}
-    buffer = CommitBuffer(api, f"caption embeddings {source}", limit=COMMIT_BYTES)
-    count = 0
-    for path in embed.todo(hub.list_files(api, f"captions/{source}/"), done, part):
-        if not embed.budget_left(deadline):
-            break
-        name = Path(path).name
-        table = hub.read_columns(fs, path, ["platform", "photo_id", "caption"])
-        local = work / "caption_embeddings" / source / name
-        local.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(embed_table(table, encoder), local, compression="zstd")
-        buffer.add(local, f"caption_embeddings/{source}/{name}")
-        count += 1
-        print(f"{source} {name}: embedded ({count} in this job)", flush=True)
-    buffer.flush()
-    return count
+
+    def build(path: str) -> pa.Table:
+        return embed_table(hub.read_columns(fs, path, ["platform", "photo_id", "caption"]), encoder)
+
+    return shards.run_shards(
+        api,
+        source,
+        build=build,
+        listing=f"captions/{source}/",
+        out_folder="caption_embeddings",
+        work=work,
+        label=f"caption embeddings {source}",
+        verb="embedded",
+        commit_bytes=COMMIT_BYTES,
+        part=part,
+        budget_s=budget_s,
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery caption-embed", description=__doc__)
     parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES))
-    parser.add_argument(
-        "--part", type=embed._part, default=(0, 1), help="K/N: shards whose number is K mod N"
-    )
-    parser.add_argument(
-        "--budget-minutes", type=float, default=None, help="no new shard after this many minutes"
-    )
+    shards.add_options(parser)
     return parser
 
 
