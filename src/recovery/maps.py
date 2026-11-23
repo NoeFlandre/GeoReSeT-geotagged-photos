@@ -191,7 +191,8 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Pat
 def photo_pca_caption(label: str) -> str:
     """The caption under a photo PCA map."""
     return (
-        f"Mean SigLIP2 embedding of all photos of each H3 cell (resolution 4) of {label}, projected on the 3 first "
+        f"Mean SigLIP2 embedding of all photos of each H3 cell (resolution 4) of {label}, projected on the "
+        "3 first "
         "principal components of all cells, as red, green and blue. Places with similar colours have similar "
         "photos; a colour has no fixed meaning."
     )
