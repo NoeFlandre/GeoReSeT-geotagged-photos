@@ -134,7 +134,7 @@ def test_run_twice_embeds_nothing_the_second_time(tmp_path, hub_root):
 
 def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsys):
     _put(
-        hub_root / "data/inaturalist/shard-00000.parquet", _photo_table([("inaturalist", "7", "ok", _jpeg())])
+        hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "7", "ok", _jpeg())])
     )
     fake = FakeHub(hub_root)
     monkeypatch.setenv("HF_TOKEN", "hf_test")
@@ -142,8 +142,8 @@ def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsy
     monkeypatch.setattr(embed, "HfApi", lambda token: fake)
     monkeypatch.setattr(embed, "HfFileSystem", lambda token: fake)
     monkeypatch.setattr(embed, "SiglipEncoder", FakeEncoder)
-    embed.main(["--source", "inaturalist"])
-    assert "inaturalist: 1 shards embedded" in capsys.readouterr().out
+    embed.main(["--source", "flickr"])
+    assert "flickr: 1 shards embedded" in capsys.readouterr().out
 
 
 def test_main_rejects_an_unknown_source():

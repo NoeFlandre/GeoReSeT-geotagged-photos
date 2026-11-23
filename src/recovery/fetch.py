@@ -22,7 +22,6 @@ from huggingface_hub import HfApi, HfFileSystem
 from recovery import hub
 from recovery.config import hf_token, work_root
 from recovery.download import fetch as download_one
-from recovery.download import fetch_url
 from recovery.hub import CommitBuffer
 from recovery.schema import COLUMNS, SCHEMA, SHARD_IMAGE_BYTES, SOURCES, shard_name, split_offsets
 
@@ -58,7 +57,7 @@ def write_shard(rows: list[dict[str, Any]], path: Path) -> None:
 def _fetch_chunk(
     chunk: list[dict[str, Any]], source: str, tmp_dir: Path, workers: int, download: Downloader
 ) -> list[dict[str, Any]]:
-    items = [{**row, "fetch_url": fetch_url(source, row["url"])} for row in chunk]
+    items = [{**row, "fetch_url": row["url"]} for row in chunk]
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(lambda item: download(item, tmp_dir), items))
 

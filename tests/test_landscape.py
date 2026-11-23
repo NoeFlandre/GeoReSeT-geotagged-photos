@@ -38,7 +38,7 @@ def test_landscape_rows_are_manifest_rows_of_the_landscape_source():
 
 def test_replace_landscape_rows_keeps_the_other_rows_and_is_idempotent():
     rows = landscape.landscape_rows(SUBSET)
-    other = rows.with_columns(origin=pl.lit("raw"), platform=pl.lit("inaturalist"))
+    other = rows.with_columns(origin=pl.lit("raw"), platform=pl.lit("flickr"))
     manifest = pl.concat([rows, other])
     once = landscape.replace_landscape_rows(manifest, landscape.landscape_rows(SUBSET.head(1)))
     assert once.filter(pl.col("origin") == "inat_landscape").height == 1

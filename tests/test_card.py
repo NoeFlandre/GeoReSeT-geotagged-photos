@@ -52,10 +52,10 @@ def test_license_table_shows_missing_licenses_as_a_dash():
     assert "| n/a | 1 |" in card.license_table(stored_without_license)
 
 
-def test_landscape_stats_count_the_subset_and_the_photos_it_shares_with_inaturalist():
+def test_landscape_stats_count_the_subset_photos_stored_and_embedded():
     index = pl.DataFrame(
         {
-            "platform": ["inat_landscape", "inat_landscape", "inat_landscape", "inaturalist"],
+            "platform": ["inat_landscape", "inat_landscape", "inat_landscape", "flickr"],
             "photo_id": ["1", "2", "3", "2"],
             "status": ["ok", "not_attempted", "ok", "ok"],
             "embedded": [True, False, False, False],
@@ -65,7 +65,6 @@ def test_landscape_stats_count_the_subset_and_the_photos_it_shares_with_inatural
         "landscape_photos": "3",
         "landscape_stored": "2",
         "landscape_embedded": "1",
-        "landscape_shared": "1",
     }
 
 

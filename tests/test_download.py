@@ -35,19 +35,6 @@ def _sleeps():
     return recorded, recorded.append
 
 
-def test_fetch_url_takes_the_medium_size_for_inaturalist():
-    original = "https://inaturalist-open-data.s3.amazonaws.com/photos/1/original.jpg"
-    assert download.fetch_url("inaturalist", original).endswith("/photos/1/medium.jpg")
-    assert download.fetch_url("inaturalist", "https://x.org/photos/1/large.png").endswith("/medium.jpg")
-
-
-def test_fetch_url_leaves_other_links_and_unsized_inaturalist_links_alone():
-    assert download.fetch_url("flickr", "https://live.staticflickr.com/1/2_3.jpg") == (
-        "https://live.staticflickr.com/1/2_3.jpg"
-    )
-    assert download.fetch_url("inaturalist", "https://x.org/photo.jpg") == "https://x.org/photo.jpg"
-
-
 def test_backoff_doubles_and_is_capped():
     assert [download.backoff_s(a) for a in (1, 2, 3)] == [2, 4, 8]
     assert download.backoff_s(20) == download.MAX_BACKOFF_S

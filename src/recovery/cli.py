@@ -78,7 +78,9 @@ COMMANDS: dict[str, Command] = {
         "recovery.gaps", "stored photos with no caption, per platform and shard", takes_options=False
     ),
     "dedupe": Command(
-        "recovery.dedupe", "drop inaturalist copies of photos stored as inat_landscape", takes_options=False
+        "recovery.dedupe",
+        "keep one copy of each inat_landscape photo stored in several shards",
+        takes_options=False,
     ),
     "drop": Command("recovery.drop", "delete one platform: index rows, files and images", takes_options=True),
     "purge": Command(

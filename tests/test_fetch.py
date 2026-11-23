@@ -107,30 +107,30 @@ def test_cut_shards_with_nothing_complete_keeps_everything():
 def test_run_source_stores_all_rows_in_shards_under_the_budget(tmp_path, monkeypatch, hub_root):
     monkeypatch.setattr(fetch, "CHUNK_ROWS", 2)
     monkeypatch.setattr(fetch, "SHARD_IMAGE_BYTES", 40)
-    rows = [_row("inaturalist", str(i)) for i in range(5)]
+    rows = [_row("flickr", str(i)) for i in range(5)]
 
     def download(item, tmp_dir):
         return {**item, "status": "ok", "content": b"x" * 10, "ext": "jpg"}
 
     hub = FakeHub(hub_root)
     count = fetch.run_source(
-        "inaturalist",
+        "flickr",
         rows,
         first_shard=3,
         workers=2,
         work=tmp_path,
         download=download,
-        publish=CommitBuffer(hub, "inaturalist"),
+        publish=CommitBuffer(hub, "flickr"),
     )
     assert count == 2
     assert [p for p, _ in hub.uploads] == [
-        "data/inaturalist/shard-00003.parquet",
-        "data/inaturalist/shard-00004.parquet",
+        "data/flickr/shard-00003.parquet",
+        "data/flickr/shard-00004.parquet",
     ]
-    assert pq.read_table(hub_root / "data/inaturalist/shard-00003.parquet").num_rows == 4
-    assert pq.read_table(hub_root / "data/inaturalist/shard-00004.parquet").num_rows == 1
-    assert list((tmp_path / "shards" / "inaturalist").iterdir()) == []
-    assert not (tmp_path / "tmp" / "inaturalist").exists()
+    assert pq.read_table(hub_root / "data/flickr/shard-00003.parquet").num_rows == 4
+    assert pq.read_table(hub_root / "data/flickr/shard-00004.parquet").num_rows == 1
+    assert list((tmp_path / "shards" / "flickr").iterdir()) == []
+    assert not (tmp_path / "tmp" / "flickr").exists()
 
 
 def test_run_source_keeps_failures_in_the_shard_without_image(tmp_path, hub_root):
@@ -148,26 +148,6 @@ def test_run_source_keeps_failures_in_the_shard_without_image(tmp_path, hub_root
     table = pq.read_table(hub_root / "data/flickr/shard-00000.parquet")
     assert table.column("status").to_pylist() == ["ok", "http_404"]
     assert table.column("image").to_pylist()[1] is None
-
-
-def test_run_source_uses_the_medium_link_for_inaturalist(tmp_path, hub_root):
-    seen = []
-
-    def download(item, tmp_dir):
-        seen.append(item["fetch_url"])
-        return _fake_download(item, tmp_dir)
-
-    row = {**_row("inaturalist", "1"), "url": "https://s3/photos/1/original.jpg"}
-    fetch.run_source(
-        "inaturalist",
-        [row],
-        first_shard=0,
-        workers=1,
-        work=tmp_path,
-        download=download,
-        publish=CommitBuffer(FakeHub(hub_root), "inaturalist"),
-    )
-    assert seen == ["https://s3/photos/1/medium.jpg"]
 
 
 def test_run_source_without_rows_writes_nothing(tmp_path, hub_root):
@@ -293,3 +273,9 @@ def test_cut_shards_keeps_every_result_in_order(sizes, budget):
     results = [_result(content=b"x" * n) for n in sizes]
     shards, rest = fetch.cut_shards(results, budget)
     assert [r for shard in shards for r in shard] + rest == results
+
+
+def test_fetch_rows_download_the_source_link_as_it_is(tmp_path):
+    chunk = [{"photo_id": "1", "url": "https://x.org/photos/1/original.jpg"}]
+    items = fetch._fetch_chunk(chunk, "inat_landscape", tmp_path, 1, lambda item, _: item)
+    assert items[0]["fetch_url"] == "https://x.org/photos/1/original.jpg"

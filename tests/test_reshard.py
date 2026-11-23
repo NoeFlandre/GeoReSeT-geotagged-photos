@@ -73,19 +73,19 @@ def test_reshard_source_replaces_only_the_files_over_the_limit(tmp_path, hub_roo
     big = _shard(tmp_path / "big.parquet", [10] * 5)
     small = _shard(tmp_path / "small.parquet", [1])
     fake = FakeHub(
-        hub_root, {"data/inaturalist/shard-00000.parquet": big, "data/inaturalist/shard-00001.parquet": small}
+        hub_root, {"data/flickr/shard-00000.parquet": big, "data/flickr/shard-00001.parquet": small}
     )
     replaced = reshard.reshard_source(
-        fake, fake, "inaturalist", tmp_path, max_bytes=big.stat().st_size - 1, budget=25
+        fake, fake, "flickr", tmp_path, max_bytes=big.stat().st_size - 1, budget=25
     )
-    assert replaced == ["data/inaturalist/shard-00000.parquet"]
-    assert fake.deletes == ["data/inaturalist/shard-00000.parquet"]
+    assert replaced == ["data/flickr/shard-00000.parquet"]
+    assert fake.deletes == ["data/flickr/shard-00000.parquet"]
     assert [p for p, _ in fake.uploads] == [
-        "data/inaturalist/shard-00002.parquet",
-        "data/inaturalist/shard-00003.parquet",
-        "data/inaturalist/shard-00004.parquet",
+        "data/flickr/shard-00002.parquet",
+        "data/flickr/shard-00003.parquet",
+        "data/flickr/shard-00004.parquet",
     ]
-    assert (hub_root / "data/inaturalist/shard-00001.parquet").exists()
+    assert (hub_root / "data/flickr/shard-00001.parquet").exists()
 
 
 def test_reshard_source_commits_in_groups(tmp_path, hub_root, monkeypatch):

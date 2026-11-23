@@ -22,9 +22,10 @@ from recovery.index import INDEX_PREFIX
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
 FLAGS_PREFIX = "flags/"
-FOLDERS = ("data", "captions", "embeddings", "scores", "shape360")
+FOLDERS = ("data", "captions", "caption_embeddings", "embeddings", "scores", "shape360")
 DELETE_BATCH = 500  # files per commit, under the Hub's limit of 1,000 files per commit
-REMOVED = ("kartaview",)  # platforms no longer in the dataset code, that a drop can still delete
+# platforms no longer in the dataset code, that a drop can still delete
+REMOVED = ("kartaview", "inaturalist")
 
 
 def index_without(table: pa.Table, source: str) -> tuple[pa.Table, int]:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -15,7 +14,6 @@ MAX_ATTEMPTS = 6
 MAX_BACKOFF_S = 60
 FINAL_CODES = frozenset({"403", "404", "410"})
 FINAL_STATUSES = frozenset(f"http_{code}" for code in FINAL_CODES)
-_INAT_SIZE = re.compile(r"/(square|small|medium|large|original)\.(jpg|jpeg|png)$")
 _EXTENSIONS = {"image/png": "png", "image/webp": "webp"}
 
 Runner = Callable[..., Any]
@@ -29,11 +27,6 @@ class Attempt:
     content: bytes | None = None
     ext: str | None = None
     final: bool = False
-
-
-def fetch_url(source: str, url: str) -> str:
-    """The link to download. iNaturalist: the medium size (about 100 KB) instead of the 1.3 MB original."""
-    return _INAT_SIZE.sub("/medium.jpg", url) if source == "inaturalist" else url
 
 
 def backoff_s(attempt: int) -> int:

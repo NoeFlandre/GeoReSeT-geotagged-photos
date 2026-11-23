@@ -15,8 +15,6 @@ tags:
 configs:
 - config_name: mapillary
   data_files: "data/mapillary/*.parquet"
-- config_name: inaturalist
-  data_files: "data/inaturalist/*.parquet"
 - config_name: flickr
   data_files: "data/flickr/*.parquet"
 - config_name: inat_landscape
@@ -45,7 +43,7 @@ configs:
 
 # GeoReSeT geotagged photos
 
-Geotagged outdoor photos from Flickr, iNaturalist and Mapillary, and from other platforms, each with its coordinates, its license,
+Geotagged outdoor photos from Flickr, Mapillary and the iNaturalist landscape subset, and from other platforms, each with its coordinates, its license,
 an image embedding and a written description.
 
 The photos come from the public links of the photo table behind
@@ -64,7 +62,7 @@ The photos come from the public links of the photo table behind
 ```python
 from datasets import load_dataset
 
-photos = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inaturalist", split="train")
+photos = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inat_landscape", split="train")
 photos[0]["image"], photos[0]["lat"], photos[0]["lon"]
 
 captions = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "captions", split="train")
@@ -77,7 +75,7 @@ Every table joins on `platform` and `photo_id`.
 
 | config | one row per | content |
 |---|---|---|
-| `flickr`, `inaturalist`, `mapillary` | photo | the image, its coordinates, date, license and source link |
+| `flickr`, `mapillary` | photo | the image, its coordinates, date, license and source link |
 | `inat_landscape` | photo | a landscape subset of iNaturalist (see below), same columns |
 | `captions` | photo | a one-paragraph description written by a vision language model |
 | `embeddings` | photo | a SigLIP2 image embedding, 768 numbers |
@@ -89,7 +87,7 @@ Every table joins on `platform` and `photo_id`.
 
 {platform_table}
 
-The images are kept as they were downloaded (iNaturalist: the medium size, about 500 px). Coordinates, dates and
+The images are kept as they were downloaded (the iNaturalist landscape subset: the medium size, about 500 px). Coordinates, dates and
 licenses are copied from the source table and not corrected.
 
 <details>
@@ -137,7 +135,6 @@ the lowest threshold removes.
 
 ![Landscape score, mapillary](assets/landscape_score_mapillary.jpg)
 
-![Landscape score, inaturalist](assets/landscape_score_inaturalist.jpg)
 
 ![Landscape score, wikimedia](assets/landscape_score_wikimedia.jpg)
 
@@ -154,7 +151,7 @@ the lowest threshold removes.
 
 `inat_landscape` holds the photos with `score_contrast` at least 0.04 in
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering): {landscape_stored}
-of {landscape_photos} stored, {landscape_shared} of them also in `inaturalist`. Their embeddings come from that
+of {landscape_photos} stored. Their embeddings come from that
 dataset. The three maps use only this subset.
 
 ![Photos per H3 cell, iNaturalist landscape subset](assets/inat_landscape_counts.png)
@@ -172,13 +169,6 @@ The same three maps for each platform, from its stored photos: photos per H3 cel
 
 ![What the photos of each H3 cell show, flickr](assets/flickr_pca.png)
 ![What the captions of each H3 cell say, flickr](assets/caption_pca_flickr.png)
-
-### iNaturalist
-
-![Photos per H3 cell, inaturalist](assets/inaturalist_counts.png)
-
-![What the photos of each H3 cell show, inaturalist](assets/inaturalist_pca.png)
-![What the captions of each H3 cell say, inaturalist](assets/caption_pca_inaturalist.png)
 
 ### Mapillary
 

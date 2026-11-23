@@ -94,15 +94,13 @@ def license_table(index: pl.DataFrame) -> str:
 
 
 def landscape_stats(index: pl.DataFrame) -> dict[str, str]:
-    """The landscape subset: photos, stored, embedded, and how many are also in the iNaturalist source."""
+    """The landscape subset: photos, stored and embedded."""
     landscape = index.filter(pl.col("platform") == LANDSCAPE)
-    inat = index.filter(pl.col("platform") == "inaturalist").select("photo_id")
     stored = landscape["status"] == "ok"
     return {
         "landscape_photos": f"{landscape.height:,}",
         "landscape_stored": f"{int(stored.sum()):,}",
         "landscape_embedded": f"{int((stored & landscape['embedded']).sum()):,}",
-        "landscape_shared": f"{landscape.join(inat, on='photo_id', how='semi').height:,}",
     }
 
 

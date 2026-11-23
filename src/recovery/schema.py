@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import pyarrow as pa
 
 LANDSCAPE = "inat_landscape"
-SOURCES: tuple[str, ...] = ("mapillary", "inaturalist", "flickr", LANDSCAPE)
+SOURCES: tuple[str, ...] = ("mapillary", "flickr", LANDSCAPE)
 # Sources of photo shards that only the caption and embedding steps know (the others skip them).
 EXTRA_SOURCES: tuple[str, ...] = ("wikimedia", "iwildcam", "snapshotusa", "wildobs", "wildlife_insights")
 SHARD_IMAGE_BYTES = 40_000_000

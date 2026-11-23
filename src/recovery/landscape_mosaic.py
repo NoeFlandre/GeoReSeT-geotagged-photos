@@ -57,7 +57,7 @@ def score_bands(thresholds: Sequence[float]) -> list[Band]:
     threshold, and one band above the highest.
 
     The scores are sigmoids, never negative: the bottom edge is zero. Equal parts below the lowest threshold
-    keep every band non-empty (the iNaturalist step, the gap of the two lowest thresholds, can go below zero).
+    keep every band non-empty (the gap of the two lowest thresholds can go below zero).
     """
     edges = sorted(thresholds)
     if len(edges) < 2:
