@@ -20,7 +20,7 @@ def test_missing_captions_are_the_stored_photos_without_a_caption(tmp_path, hub_
         hub_root,
         {
             "index/part-00000.parquet": index,
-            "captions/flickr/shard-00001.parquet": captions,
+            "captions/gemma-4-E4B-it/flickr/shard-00001.parquet": captions,
         },
     )
     missing = gaps.missing_captions(fake, fake)

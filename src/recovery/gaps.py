@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import polars as pl
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub
+from recovery import hub, layout
 from recovery.config import hf_token
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
@@ -24,11 +24,11 @@ def _read(fs: HubFs, paths: list[str], columns: list[str]) -> pl.DataFrame:
     return pl.concat([pl.from_arrow(table) for table in tables])
 
 
-def missing_captions(api: HubApi, fs: HubFs) -> pl.DataFrame:
-    """The stored photos (status ok) that have no row in captions, with their platform and shard."""
+def missing_captions(api: HubApi, fs: HubFs, model: str = layout.GEMMA) -> pl.DataFrame:
+    """The stored photos (status ok) with no caption from `model`, with their platform and shard."""
     index = _read(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id", "status", "shard"])
     stored = index.filter(pl.col("status") == "ok")
-    captioned = _read(fs, hub.list_files(api, "captions/"), ["platform", "photo_id"]).unique()
+    captioned = _read(fs, hub.list_files(api, f"captions/{model}/"), ["platform", "photo_id"]).unique()
     return stored.join(captioned, on=["platform", "photo_id"], how="anti").sort(
         ["platform", "shard", "photo_id"]
     )

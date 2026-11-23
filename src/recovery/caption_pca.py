@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub, maps
+from recovery import hub, layout, maps
 from recovery.caption_embed import DIM
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
@@ -91,11 +91,13 @@ class Extremes:
         }
 
 
-def run(api: HubApi, fs: HubFs, source: str, work: Path) -> Path:  # pragma: no cover
+def run(
+    api: HubApi, fs: HubFs, source: str, work: Path, model: str = layout.GEMMA
+) -> Path:  # pragma: no cover
     """Map, variance and axis ends of one platform, written to the Hub. Returns the local map file."""
     photos = maps.platform_photos(api, fs, source)
     placed = maps.to_place_cells(photos)
-    cells, means = maps.cell_means(api, fs, placed, f"caption_embeddings/{source}/", DIM)
+    cells, means = maps.cell_means(api, fs, placed, f"caption_embeddings/{model}/{source}/", DIM)
     counts = placed.group_by("h3_cell").len().sort("h3_cell")["len"].to_numpy().astype(float)
     keys, place_means, _ = places(cells, counts, means)
     mean, axes = maps.principal_axes(place_means, AXES)
@@ -106,7 +108,7 @@ def run(api: HubApi, fs: HubFs, source: str, work: Path) -> Path:  # pragma: no 
         keys, np.column_stack([rgb, np.ones(len(rgb))]), work / f"caption_pca_{source}.png", source
     )
     tracker = Extremes()
-    names = hub.list_files(api, f"caption_embeddings/{source}/")
+    names = hub.list_files(api, f"caption_embeddings/{model}/{source}/")
     for start in range(0, len(names), hub.READ_BATCH):
         batch = names[start : start + hub.READ_BATCH]
         for embedded, captioned in zip(

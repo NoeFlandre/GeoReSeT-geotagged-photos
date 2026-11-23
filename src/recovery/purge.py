@@ -16,14 +16,14 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub
+from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.progress import Progress
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
-PHOTO_FOLDERS = ("data", "captions", "embeddings", "scores", "shape360")
+PHOTO_FOLDERS = ("data", "captions", "caption_embeddings", "embeddings", "scores", "shape360")
 PURGE_WORKERS = 16  # parallel reads of the Hub; rate limits are retried by the hub helpers
 SCAN_BATCH = 512
 ALL_SOURCES = (*SOURCES, *EXTRA_SOURCES)
@@ -95,13 +95,13 @@ def purge_source_files(
     """
     adds: list[tuple[Path, str]] = []
     deletes: list[str] = []
-    label = f"{folder}/{source}"
-    for path in _mentions(fs, hub.list_files(api, f"{label}/"), photo_ids, label):
-        kept = without_photos(hub.read_table(fs, path), photo_ids)
-        if kept.num_rows == 0:
-            deletes.append(path)
-        else:
-            adds.append((hub.stage(kept, work, "purge", f"{folder}-{Path(path).name}"), path))
+    for prefix in layout.source_folders(folder, source):
+        for path in _mentions(fs, hub.list_files(api, prefix), photo_ids, prefix):
+            kept = without_photos(hub.read_table(fs, path), photo_ids)
+            if kept.num_rows == 0:
+                deletes.append(path)
+            else:
+                adds.append((hub.stage(kept, work, "purge", layout.flat(path)), path))
     return adds, deletes
 
 

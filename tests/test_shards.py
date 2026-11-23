@@ -83,7 +83,15 @@ def test_run_shards_builds_the_shards_in_batches(tmp_path, hub_root, write_table
         return [pa.table({"photo_id": [Path(p).stem]}) for p in paths]
 
     count = shards.run_shards(
-        fake, "flickr", build=build, batch=2, listing="data/flickr/", out_folder="out",
-        work=tmp_path / "w", label="test", verb="built", commit_bytes=10**9,
+        fake,
+        "flickr",
+        build=build,
+        batch=2,
+        listing="data/flickr/",
+        out_folder="out",
+        work=tmp_path / "w",
+        label="test",
+        verb="built",
+        commit_bytes=10**9,
     )
     assert count == 3 and calls == [2, 1]

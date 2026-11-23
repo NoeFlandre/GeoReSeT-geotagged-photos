@@ -225,10 +225,10 @@ def test_caption_text_stats_without_captions_are_zero():
 def test_write_card_reads_the_caption_files_beside_the_index(tmp_path):
     work = tmp_path / "work"
     (work / "index").mkdir(parents=True)
-    (work / "captions" / "flickr").mkdir(parents=True)
+    (work / "captions" / "gemma-4-E4B-it" / "flickr").mkdir(parents=True)
     INDEX.write_parquet(work / "index" / "part-00000.parquet")
     CAPTIONS.with_columns(model=pl.lit("m")).write_parquet(
-        work / "captions" / "flickr" / "shard-00000.parquet"
+        work / "captions" / "gemma-4-E4B-it" / "flickr" / "shard-00000.parquet"
     )
     dataset = tmp_path / "dataset"
     dataset.mkdir()

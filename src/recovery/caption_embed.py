@@ -3,7 +3,7 @@
 Model: microsoft/harrier-oss-v1-0.6b (1,024 dimensions, last-token pooling), in bfloat16 on a
 GPU when possible (float32 otherwise). The GeoReSeT corpus instruction goes in front of each caption.
 Each embedding is L2-normalised and stored as float16. Each caption shard
-captions/<source>/shard-NNNNN.parquet gets caption_embeddings/<source>/shard-NNNNN.parquet,
+captions/<model>/<source>/shard-NNNNN.parquet gets caption_embeddings/<model>/<source>/shard-NNNNN.parquet,
 with one row per caption: platform, photo_id, embedding. A shard that already has its embedding
 file is skipped, so the job resumes from the Hub.
 
@@ -21,7 +21,7 @@ import numpy as np
 import pyarrow as pa
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub, shards
+from recovery import hub, layout, shards
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
@@ -120,6 +120,7 @@ def run(
     encoder: Encoder,
     work: Path,
     *,
+    model: str = layout.GEMMA,
     part: tuple[int, int] = (0, 1),
     budget_s: float | None = None,
 ) -> int:
@@ -137,8 +138,8 @@ def run(
         api,
         source,
         build=build,
-        listing=f"captions/{source}/",
-        out_folder="caption_embeddings",
+        listing=f"captions/{model}/{source}/",
+        out_folder=f"caption_embeddings/{model}",
         work=work,
         label=f"caption embeddings {source}",
         verb="embedded",
@@ -151,6 +152,7 @@ def run(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery caption-embed", description=__doc__)
     parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES))
+    parser.add_argument("--model", default=layout.GEMMA, choices=layout.CAPTION_MODELS)
     shards.add_options(parser)
     return parser
 
@@ -165,6 +167,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         args.source,
         HarrierEncoder(),
         work_root(),
+        model=args.model,
         part=args.part,
         budget_s=budget_s,
     )

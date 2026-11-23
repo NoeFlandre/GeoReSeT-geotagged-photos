@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub
+from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
@@ -96,25 +96,26 @@ def _shard_changes(fs: HubFs, path: str, photos: set[str], work: Path) -> tuple[
         return None, None
     if left.num_rows == 0:
         return None, path
-    return hub.stage(left, work, "dedupe", f"{path.split('/')[0]}-{Path(path).name}"), None
+    return hub.stage(left, work, "dedupe", layout.flat(path)), None
 
 
 def _folder_changes(
     api: HubApi, fs: HubFs, folder: str, drop: dict[str, set[str]], work: Path
 ) -> tuple[list[tuple[Path, str]], list[str]]:
     """The rewritten local files and the paths to delete, for the dropped photos of one folder."""
-    listed = set(hub.list_files(api, f"{folder}/{SOURCE}/"))
     rewrites: list[tuple[Path, str]] = []
     deletes: list[str] = []
-    for shard, photos in drop.items():
-        path = f"{folder}/{shard}"
-        if path not in listed:
-            continue
-        local, gone = _shard_changes(fs, path, photos, work)
-        if local is not None:
-            rewrites.append((local, path))
-        if gone is not None:
-            deletes.append(gone)
+    for prefix in layout.source_folders(folder, SOURCE):
+        listed = set(hub.list_files(api, prefix))
+        for shard, photos in drop.items():
+            path = prefix + Path(shard).name
+            if path not in listed:
+                continue
+            local, gone = _shard_changes(fs, path, photos, work)
+            if local is not None:
+                rewrites.append((local, path))
+            if gone is not None:
+                deletes.append(gone)
     return rewrites, deletes
 
 

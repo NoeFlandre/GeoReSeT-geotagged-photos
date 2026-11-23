@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from recovery import caption, hub, shards
+from recovery import caption, hub, layout, shards
 from recovery.hub import HubApi, HubFs
 
 COMMIT_BYTES = 200_000_000
 CAPTION_BATCH = 8  # shards per GPU call: a few hundred photos fill the GPU batch
-QWEN = "qwen3.5-9B"  # the folder of its captions on the Hub: captions/qwen3.5-9B/<source>/
+QWEN = layout.QWEN  # its captions: captions/<QWEN>/<source>/ on the Hub
 
 
 def run(

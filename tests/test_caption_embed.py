@@ -65,20 +65,20 @@ def test_embed_table_of_no_captions_is_empty_and_calls_no_encoder(write_table, t
 
 def test_run_embeds_each_caption_shard_once_and_skips_the_done_ones(hub_root, write_table, tmp_path):
     captions = {"platform": ["flickr"], "photo_id": ["1"], "caption": ["a field"]}
-    write_table(hub_root / "captions/flickr/shard-00001.parquet", captions)
+    write_table(hub_root / "captions/gemma-4-E4B-it/flickr/shard-00001.parquet", captions)
     write_table(
-        hub_root / "captions/flickr/shard-00002.parquet",
+        hub_root / "captions/gemma-4-E4B-it/flickr/shard-00002.parquet",
         {**captions, "photo_id": ["2"], "caption": ["a lake"]},
     )
     write_table(
-        hub_root / "caption_embeddings/flickr/shard-00002.parquet",
+        hub_root / "caption_embeddings/gemma-4-E4B-it/flickr/shard-00002.parquet",
         {"platform": ["flickr"], "photo_id": ["2"]},
     )
     fake = FakeHub(hub_root)
     encoder = FakeEncoder()
     assert caption_embed.run(fake, fake, "flickr", encoder, tmp_path / "work") == 1
     assert encoder.texts == [INSTRUCTION + "a field"]
-    written = pq.read_table(hub_root / "caption_embeddings/flickr/shard-00001.parquet")
+    written = pq.read_table(hub_root / "caption_embeddings/gemma-4-E4B-it/flickr/shard-00001.parquet")
     assert written.column("photo_id").to_pylist() == ["1"]
 
 

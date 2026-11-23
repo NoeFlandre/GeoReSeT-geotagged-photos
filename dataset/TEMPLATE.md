@@ -20,9 +20,11 @@ configs:
 - config_name: inat_landscape
   data_files: "data/inat_landscape/*.parquet"
 - config_name: captions
-  data_files: "captions/*/*.parquet"
+  data_files: "captions/gemma-4-E4B-it/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
+- config_name: caption_embeddings
+  data_files: "caption_embeddings/gemma-4-E4B-it/*/*.parquet"
 - config_name: scores
   data_files: "scores/*/*.parquet"
 - config_name: shape360
@@ -79,6 +81,7 @@ Every table joins on `platform` and `photo_id`.
 | `inat_landscape` | photo | a landscape subset of iNaturalist (see below), same columns |
 | `captions` | photo | a one-paragraph description written by a vision language model |
 | `embeddings` | photo | a SigLIP2 image embedding, 768 numbers |
+| `caption_embeddings` | caption | a text embedding of the caption, 1,024 numbers |
 | `scores` | photo | how much the photo looks like a landscape, from 0 to 1 |
 | `shape360` | photo | photos that look like 360° panoramas |
 | `index` | link | every link of the source table, stored or not, and why |
@@ -115,6 +118,8 @@ served by vLLM in bfloat16 on [Grid'5000](https://www.grid5000.fr) GPUs, with th
 repository. Sampling follows the model card (temperature 1.0, top_p 0.95, top_k 64) with a seed made from the
 platform and the photo id, so a photo always gets the same seed. Each row keeps the prompt, model, revision,
 sampling settings, token counts and code commit that produced it.
+
+Each caption also has a text embedding (`caption_embeddings`): [microsoft/harrier-oss-v1-0.6b](https://huggingface.co/microsoft/harrier-oss-v1-0.6b) (1,024 numbers, last-token pooling, L2-normalised, stored as float16), computed on the caption behind the GeoReSeT corpus instruction `Instruct: Identify the land use or land cover described`, on Grid'5000 GPUs (CPU for some).
 
 The captions are written by a machine and nobody checked them: they can be wrong.
 

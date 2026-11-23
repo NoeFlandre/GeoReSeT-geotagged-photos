@@ -181,7 +181,10 @@ def test_stage_file_splits_the_captions_and_embeddings_with_their_photos(tmp_pat
     )
     fake = FakeHub(
         hub_root,
-        {"data/kartaview/shard-00000.parquet": big, "captions/kartaview/shard-00000.parquet": captions},
+        {
+            "data/kartaview/shard-00000.parquet": big,
+            "captions/gemma-4-E4B-it/kartaview/shard-00000.parquet": captions,
+        },
     )
     entry = reshard.stage_file(
         fake,
@@ -189,7 +192,7 @@ def test_stage_file_splits_the_captions_and_embeddings_with_their_photos(tmp_pat
         itertools.count(1),
         tmp_path,
         budget=25,
-        companions=frozenset({"captions/kartaview/shard-00000.parquet"}),
+        companions=frozenset({"captions/gemma-4-E4B-it/kartaview/shard-00000.parquet"}),
     )
     assert entry.homes == (
         ("0", "kartaview/shard-00001.parquet"),
@@ -199,11 +202,13 @@ def test_stage_file_splits_the_captions_and_embeddings_with_their_photos(tmp_pat
         ("4", "kartaview/shard-00003.parquet"),
     )
     [companion] = entry.companions
-    assert companion.original == "captions/kartaview/shard-00000.parquet" and companion.rows == 5
+    assert (
+        companion.original == "captions/gemma-4-E4B-it/kartaview/shard-00000.parquet" and companion.rows == 5
+    )
     assert [repo for _, repo in companion.pieces] == [
-        "captions/kartaview/shard-00001.parquet",
-        "captions/kartaview/shard-00002.parquet",
-        "captions/kartaview/shard-00003.parquet",
+        "captions/gemma-4-E4B-it/kartaview/shard-00001.parquet",
+        "captions/gemma-4-E4B-it/kartaview/shard-00002.parquet",
+        "captions/gemma-4-E4B-it/kartaview/shard-00003.parquet",
     ]
     assert [pq.read_table(local)["caption"].to_pylist() for local, _ in companion.pieces] == [
         ["a", "b"],
@@ -237,7 +242,7 @@ def test_publish_moves_the_companions_and_the_index_rows_in_one_commit(tmp_path,
         hub_root,
         {
             "data/kartaview/shard-00000.parquet": big,
-            "captions/kartaview/shard-00000.parquet": captions,
+            "captions/gemma-4-E4B-it/kartaview/shard-00000.parquet": captions,
             "index/part-00000.parquet": index,
         },
     )
@@ -251,26 +256,27 @@ def test_publish_moves_the_companions_and_the_index_rows_in_one_commit(tmp_path,
         ((piece, "data/kartaview/shard-00001.parquet"),),
         companions=(
             reshard.Companion(
-                "captions/kartaview/shard-00000.parquet",
+                "captions/gemma-4-E4B-it/kartaview/shard-00000.parquet",
                 3,
-                ((piece_captions, "captions/kartaview/shard-00001.parquet"),),
+                ((piece_captions, "captions/gemma-4-E4B-it/kartaview/shard-00001.parquet"),),
             ),
         ),
         homes=tuple((photo, "kartaview/shard-00001.parquet") for photo in ["0", "1", "2"]),
     )
     reshard.publish(fake, fake, "kartaview", [entry], tmp_path)
     assert sorted(fake.deletes) == [
-        "captions/kartaview/shard-00000.parquet",
+        "captions/gemma-4-E4B-it/kartaview/shard-00000.parquet",
         "data/kartaview/shard-00000.parquet",
     ]
     assert sorted(path for path, _ in fake.uploads) == [
-        "captions/kartaview/shard-00001.parquet",
+        "captions/gemma-4-E4B-it/kartaview/shard-00001.parquet",
         "data/kartaview/shard-00001.parquet",
         "index/part-00000.parquet",
     ]
-    assert pq.read_table(hub_root / "index/part-00000.parquet")["shard"].to_pylist() == [
-        "kartaview/shard-00001.parquet"
-    ] * 3
+    assert (
+        pq.read_table(hub_root / "index/part-00000.parquet")["shard"].to_pylist()
+        == ["kartaview/shard-00001.parquet"] * 3
+    )
 
 
 def test_publish_leaves_the_index_parts_without_moved_photos_alone(tmp_path, hub_root, write_table):

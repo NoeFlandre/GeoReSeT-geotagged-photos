@@ -28,7 +28,7 @@ import polars as pl
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub
+from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import COMMIT_BYTES, HubApi, HubFs
 from recovery.index import INDEX_PREFIX
@@ -64,13 +64,12 @@ class Staged:
 
 def _split_companion(fs: HubFs, original: str, pieces: list[tuple[str, set[str]]], work: Path) -> Companion:
     """Write one captions or embeddings file as pieces: each piece keeps the rows of its photos."""
-    folder, source = original.split("/")[:2]
     table = hub.read_table(fs, original)
     split = []
     for repo_path, photos in pieces:
         rows = pl.DataFrame(table).filter(pl.col("photo_id").is_in(sorted(photos))).to_arrow()
-        piece = f"{folder}/{source}/{Path(repo_path).name}"
-        split.append((hub.stage(rows, work, "reshard", f"{folder}-{Path(repo_path).name}"), piece))
+        piece = f"{Path(original).parent.as_posix()}/{Path(repo_path).name}"
+        split.append((hub.stage(rows, work, "reshard", layout.flat(piece)), piece))
     return Companion(original, table.num_rows, tuple(split))
 
 
@@ -98,7 +97,8 @@ def stage_file(
     split = tuple(
         _split_companion(fs, original, photos_of_piece, work)
         for folder in COMPANION_FOLDERS
-        if (original := f"{folder}/{source}/{name}") in companions
+        for original in (f"{prefix}{name}" for prefix in layout.source_folders(folder, source))
+        if original in companions
     )
     return Staged(path, table.num_rows, tuple(pieces), split, tuple(homes))
 
@@ -239,7 +239,10 @@ def _groups(
 def _companion_paths(api: HubApi, source: str) -> frozenset[str]:
     """The captions and embeddings files of a source."""
     return frozenset(
-        path for folder in COMPANION_FOLDERS for path in hub.list_files(api, f"{folder}/{source}/")
+        path
+        for folder in COMPANION_FOLDERS
+        for prefix in layout.source_folders(folder, source)
+        for path in hub.list_files(api, prefix)
     )
 
 

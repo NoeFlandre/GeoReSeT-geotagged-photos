@@ -6,8 +6,15 @@ from recovery import drop
 
 
 def _index(write_table, path, rows):
-    return write_table(path, {"platform": [r[0] for r in rows], "photo_id": [r[1] for r in rows],
-                              "status": [r[2] for r in rows], "shard": [r[3] for r in rows]})
+    return write_table(
+        path,
+        {
+            "platform": [r[0] for r in rows],
+            "photo_id": [r[1] for r in rows],
+            "status": [r[2] for r in rows],
+            "shard": [r[3] for r in rows],
+        },
+    )
 
 
 def test_index_without_removes_the_rows_of_one_platform():
@@ -18,15 +25,19 @@ def test_index_without_removes_the_rows_of_one_platform():
 
 
 def test_drop_removes_the_index_rows_then_the_files_in_batches(tmp_path, hub_root, write_table, monkeypatch):
-    index = _index(write_table, tmp_path / "i.parquet", [
-        ("flickr", "1", "ok", "flickr/shard-00001.parquet"),
-        ("kartaview", "2", "ok", "kartaview/shard-00001.parquet"),
-        ("kartaview", "3", "no_public_link_kartaview_key", None),
-    ])
+    index = _index(
+        write_table,
+        tmp_path / "i.parquet",
+        [
+            ("flickr", "1", "ok", "flickr/shard-00001.parquet"),
+            ("kartaview", "2", "ok", "kartaview/shard-00001.parquet"),
+            ("kartaview", "3", "no_public_link_kartaview_key", None),
+        ],
+    )
     files = {
         "index/part-00000.parquet": index,
         "data/kartaview/shard-00001.parquet": index,
-        "captions/kartaview/shard-00001.parquet": index,
+        "captions/gemma-4-E4B-it/kartaview/shard-00001.parquet": index,
         "embeddings/kartaview/shard-00001.parquet": index,
         "assets/kartaview_counts.png": index,
         "assets/landscape_score_kartaview.jpg": index,
@@ -39,7 +50,7 @@ def test_drop_removes_the_index_rows_then_the_files_in_batches(tmp_path, hub_roo
     assert sorted(fake.deletes) == [
         "assets/kartaview_counts.png",
         "assets/landscape_score_kartaview.jpg",
-        "captions/kartaview/shard-00001.parquet",
+        "captions/gemma-4-E4B-it/kartaview/shard-00001.parquet",
         "data/kartaview/shard-00001.parquet",
         "embeddings/kartaview/shard-00001.parquet",
     ]
@@ -64,8 +75,10 @@ def test_the_drop_command_accepts_a_platform_removed_from_the_code():
 
 
 def test_drop_removes_the_platform_from_the_360_flags(tmp_path, hub_root, write_table):
-    flags = write_table(tmp_path / "f.parquet", {"platform": ["flickr", "kartaview", "kartaview"],
-                                                 "photo_id": ["1", "2", "3"]})
+    flags = write_table(
+        tmp_path / "f.parquet",
+        {"platform": ["flickr", "kartaview", "kartaview"], "photo_id": ["1", "2", "3"]},
+    )
     fake = FakeHub(hub_root, {"flags/shape360.parquet": flags})
     assert drop.drop_flag_rows(fake, fake, "kartaview", tmp_path) == 2
     assert pq.read_table(hub_root / "flags/shape360.parquet").column("photo_id").to_pylist() == ["1"]
@@ -73,9 +86,13 @@ def test_drop_removes_the_platform_from_the_360_flags(tmp_path, hub_root, write_
 
 
 def test_drop_files_include_the_caption_embedding_folder(hub_root, write_table):
-    write_table(hub_root / "caption_embeddings/kartaview/shard-00001.parquet", {"photo_id": ["1"]})
+    write_table(
+        hub_root / "caption_embeddings/gemma-4-E4B-it/kartaview/shard-00001.parquet", {"photo_id": ["1"]}
+    )
     fake = FakeHub(hub_root)
-    assert drop.drop_files(fake, "kartaview") == ["caption_embeddings/kartaview/shard-00001.parquet"]
+    assert drop.drop_files(fake, "kartaview") == [
+        "caption_embeddings/gemma-4-E4B-it/kartaview/shard-00001.parquet"
+    ]
 
 
 def test_the_drop_command_accepts_a_platform_removed_from_the_code_by_name():

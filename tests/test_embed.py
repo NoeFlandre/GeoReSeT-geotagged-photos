@@ -133,9 +133,7 @@ def test_run_twice_embeds_nothing_the_second_time(tmp_path, hub_root):
 
 
 def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsys):
-    _put(
-        hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "7", "ok", _jpeg())])
-    )
+    _put(hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "7", "ok", _jpeg())]))
     fake = FakeHub(hub_root)
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path))

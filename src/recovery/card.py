@@ -13,7 +13,7 @@ from typing import Any
 import polars as pl
 from huggingface_hub import HfApi, HfFileSystem, snapshot_download
 
-from recovery import hub
+from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import SCORE, load_thresholds
@@ -289,7 +289,7 @@ def _read_scores(folder: Path) -> pl.DataFrame:
 
 
 def _read_lengths(folder: Path) -> pl.DataFrame:
-    """The lengths of every caption under `folder` (captions/<source>/*.parquet), or none."""
+    """The lengths of every caption under `folder` (captions/<model>/<source>/*.parquet), or none."""
     files = sorted(folder.glob("*/*.parquet"))
     if not files:
         return NO_LENGTHS
@@ -310,7 +310,7 @@ def write_card(
     thresholds = load_thresholds(thresholds_file) if thresholds_file.exists() else {}
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
-    lengths = _read_lengths(index_folder.parent / "captions")
+    lengths = _read_lengths(index_folder.parent / "captions" / layout.GEMMA)
     text = render(index, template, date.today(), shape, scores, thresholds, captioned, lengths)
     target.write_text(text, encoding="utf-8")
     return target
@@ -330,7 +330,7 @@ def pull_parquet(work: Path, token: str | None) -> None:  # pragma: no cover
     snapshot_download(
         hub.REPO,
         repo_type="dataset",
-        allow_patterns=["index/*.parquet", "scores/*/*.parquet", "captions/*/*.parquet"],
+        allow_patterns=["index/*.parquet", "scores/*/*.parquet", f"captions/{layout.GEMMA}/*/*.parquet"],
         local_dir=work,
         token=token,
         max_workers=16,
@@ -342,7 +342,8 @@ def main() -> None:  # pragma: no cover
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     pull_inputs(api, fs, work_root())
     pull_parquet(work_root(), token)
-    captioned = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
+    prefix = f"captions/{layout.GEMMA}/"
+    captioned = {path.removeprefix(prefix) for path in hub.list_files(api, prefix)}
     card = write_card(work_root() / "index", CARD_DIR, captioned)
     hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
 

@@ -39,15 +39,15 @@ def test_purge_source_files_rewrites_the_files_that_hold_a_dropped_photo(tmp_pat
     fake = FakeHub(
         hub_root,
         {
-            "captions/flickr/shard-00001.parquet": holds,
-            "captions/flickr/shard-00002.parquet": only_dropped,
-            "captions/flickr/shard-00003.parquet": untouched,
+            "captions/gemma-4-E4B-it/flickr/shard-00001.parquet": holds,
+            "captions/gemma-4-E4B-it/flickr/shard-00002.parquet": only_dropped,
+            "captions/gemma-4-E4B-it/flickr/shard-00003.parquet": untouched,
         },
     )
     adds, deletes = purge.purge_source_files(fake, fake, "captions", "flickr", {"2"}, tmp_path)
-    assert [repo for _, repo in adds] == ["captions/flickr/shard-00001.parquet"]
+    assert [repo for _, repo in adds] == ["captions/gemma-4-E4B-it/flickr/shard-00001.parquet"]
     assert pq.read_table(adds[0][0]).column("photo_id").to_pylist() == ["1"]
-    assert deletes == ["captions/flickr/shard-00002.parquet"]
+    assert deletes == ["captions/gemma-4-E4B-it/flickr/shard-00002.parquet"]
 
 
 def test_purge_drops_the_index_rows_and_the_files_of_the_photos_whose_shard_is_missing(
@@ -72,14 +72,14 @@ def test_purge_drops_the_index_rows_and_the_files_of_the_photos_whose_shard_is_m
         hub_root,
         {
             "data/flickr/shard-00001.parquet": data,
-            "captions/flickr/shard-00001.parquet": captions,
+            "captions/gemma-4-E4B-it/flickr/shard-00001.parquet": captions,
             "index/part-00000.parquet": index,
         },
     )
     assert purge.purge(fake, fake, tmp_path) == 2
     rows = pq.read_table(hub_root / "index/part-00000.parquet")
     assert rows.column("photo_id").to_pylist() == ["1"]
-    captions_left = pq.read_table(hub_root / "captions/flickr/shard-00001.parquet")
+    captions_left = pq.read_table(hub_root / "captions/gemma-4-E4B-it/flickr/shard-00001.parquet")
     assert captions_left.column("photo_id").to_pylist() == ["1"]
 
 

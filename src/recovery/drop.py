@@ -15,7 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub
+from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
@@ -59,7 +59,12 @@ def drop_flag_rows(api: HubApi, fs: HubFs, source: str, work: Path) -> int:
 
 def drop_files(api: HubApi, source: str) -> list[str]:
     """The repo paths of the platform's files: its data, captions, embeddings, scores, shape360 and images."""
-    paths = [path for folder in FOLDERS for path in hub.list_files(api, f"{folder}/{source}/")]
+    paths = [
+        path
+        for folder in FOLDERS
+        for prefix in layout.source_folders(folder, source)
+        for path in hub.list_files(api, prefix)
+    ]
     return paths + [path for path in hub.list_paths(api, "assets/") if source in Path(path).name]
 
 

@@ -87,7 +87,7 @@ def test_run_within_covers_every_kind_of_shard_file(tmp_path, hub_root, write_ta
             "data/inat_landscape/shard-00001.parquet": data1,
             "data/inat_landscape/shard-00002.parquet": data2,
             "data/inat_landscape/shard-00003.parquet": data3,
-            "captions/inat_landscape/shard-00002.parquet": captions2,
+            "captions/gemma-4-E4B-it/inat_landscape/shard-00002.parquet": captions2,
             "embeddings/inat_landscape/shard-00003.parquet": embeddings3,
             "index/part-00000.parquet": index0,
             "index/part-00001.parquet": index1,
@@ -95,7 +95,7 @@ def test_run_within_covers_every_kind_of_shard_file(tmp_path, hub_root, write_ta
     )
     assert dedupe.run(fake, fake, tmp_path) == 2
     assert "data/inat_landscape/shard-00003.parquet" in fake.deletes
-    kept_captions = pq.read_table(hub_root / "captions/inat_landscape/shard-00002.parquet")
+    kept_captions = pq.read_table(hub_root / "captions/gemma-4-E4B-it/inat_landscape/shard-00002.parquet")
     assert kept_captions.column("photo_id").to_pylist() == ["3", "4"]
     shards = pq.read_table(hub_root / "index/part-00000.parquet").column("shard").to_pylist()
     assert shards == ["inat_landscape/shard-00001.parquet", "inat_landscape/shard-00002.parquet"]
