@@ -71,7 +71,7 @@ COMMANDS: dict[str, Command] = {
     "landscape-mosaic": Command(
         "recovery.landscape_mosaic", "mosaics of the landscape score bands, for the card", takes_options=True
     ),
-    "maps": Command("recovery.maps", "the maps of each subset", takes_options=False),
+    "maps": Command("recovery.maps", "the maps of each subset (or of one with --source)", takes_options=True),
     "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
     "gaps": Command(

@@ -62,3 +62,9 @@ def test_python_m_recovery_lists_the_commands(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["recovery"])
     runpy.run_module("recovery", run_name="__main__", alter_sys=True)
     assert "commands:" in capsys.readouterr().out
+
+
+def test_the_maps_command_takes_options():
+    from recovery import cli
+
+    assert cli.COMMANDS["maps"].takes_options
