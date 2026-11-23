@@ -24,7 +24,7 @@ curl -LsSf https://astral.sh/uv/0.11.32/install.sh | env UV_INSTALL_DIR="$BASE/b
 export UV_CACHE_DIR="$BASE/uv-cache" UV_PROJECT_ENVIRONMENT="$BASE/venv" UV_LINK_MODE=copy
 export UV_PYTHON_PREFERENCE=only-system HF_HUB_DISABLE_PROGRESS_BARS=1 PYTHONPATH="$HOME/georeset/src"
 export HF_TOKEN="$(cat "$HOME/.hf_token")"
-export CODE_COMMIT="$(git -C "$HOME/georeset" rev-parse HEAD 2>/dev/null || echo unknown)"
+export CODE_COMMIT="$(cat "$HOME/georeset/COMMIT" 2>/dev/null || echo unknown)"
 "$BASE/bin/uv" sync --project "$HOME/georeset" --frozen --no-default-groups -q
 
 START=$(date +%s)
