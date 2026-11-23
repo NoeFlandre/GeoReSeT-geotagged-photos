@@ -13,9 +13,9 @@ JOB="${OAR_JOB_ID:?run as an OAR job}"
 REVISION="c202236235762e1c871ad0ccb60c8ee5ba337b9a"
 LOCAL="/tmp/georeset-qwen-$JOB"
 [ "$(df --output=avail -k /tmp | tail -1)" -gt 31457280 ] || LOCAL="/dev/shm/georeset-qwen-$JOB"
-MODEL="/dev/shm/georeset-qwen-model-$JOB"
-trap 'rm -rf "$LOCAL" "$MODEL"' EXIT
-mkdir -p "$LOCAL" "$MODEL"
+MODEL="$HOME/georeset-qwen-model"  # downloaded once per site by prepare_qwen_model.sh
+trap 'rm -rf "$LOCAL"' EXIT
+mkdir -p "$LOCAL"
 
 zstd -q -d -c "$HOME/georeset-qwen-env/venv.tar.zst" | tar -C "$LOCAL" -xf -
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
@@ -24,7 +24,7 @@ export XDG_CACHE_HOME="$LOCAL/xdg" PYTHONPATH="$HOME/georeset/src" RECOVERY_ROOT
 export VLLM_CACHE_ROOT="$LOCAL/vllm" TORCHINDUCTOR_CACHE_DIR="$LOCAL/inductor" TRITON_CACHE_DIR="$LOCAL/triton"
 "$LOCAL/venv/bin/python" -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8 else 1)" \
     || { echo "no CUDA device of compute capability 8 or more" >&2; exit 1; }
-"$LOCAL/venv/bin/python" -c "from huggingface_hub import snapshot_download as s; s('Qwen/Qwen3.5-9B', revision='$REVISION', local_dir='$MODEL')"
+[ -f "$MODEL/.complete-$REVISION" ] || { echo "model not prepared on this site: run prepare_qwen_model.sh" >&2; exit 1; }
 GPU_GB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits -i 0 | awk '{printf "%d", $1 / 1024}')
 "$LOCAL/venv/bin/python" -m recovery caption-qwen --source "$SOURCE" --part "$PART" --budget-minutes "$BUDGET" \
     --model-dir "$MODEL" --gpu-memory-gb "$GPU_GB" --code-commit "$COMMIT" --work-dir "$LOCAL/work"
