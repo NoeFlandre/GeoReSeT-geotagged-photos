@@ -35,7 +35,8 @@ from huggingface_hub import HfApi
 
 from recovery import hub
 from recovery.config import hf_token
-from recovery.g5k import oar, status
+from recovery.g5k import models, oar, status
+from recovery.g5k.models import Profile
 from recovery.g5k.oar import Job
 from recovery.g5k.plan import Plan, SiteView, plan
 from recovery.g5k.policy import ABACA_LIMITS, ABACA_POOLS, PARIS, POOLS, Limits, Pool
@@ -52,14 +53,7 @@ WORKER_MARGIN_MIN = 20  # a worker starts no shard in the last minutes of its wa
 ROOT = "georeset-work"
 WORKSITE = "georeset/src/recovery/g5k/worksite.py"
 WORKER_SCRIPT = "georeset/scripts/g5k/caption_worker.sh"
-PREPARE_SCRIPT = "georeset/scripts/g5k/prepare.sh"
 SEPARATOR = "@@"
-ENV_FILES = (
-    "scripts/g5k/caption-env/pyproject.toml",
-    "scripts/g5k/caption-env/uv.lock",
-    "scripts/g5k/prepare.sh",
-    "src/recovery/model.txt",
-)
 LIMITS = Limits()
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"]
 
@@ -153,12 +147,14 @@ class Dispatcher:
         stage: Path,
         fingerprint: str,
         code_commit: str,
+        profile: Profile,
         limits: Limits = LIMITS,
         pools: Sequence[Pool] = POOLS,
         status_path: Path | None = None,
     ) -> None:
         self.grid, self.api, self.items, self.finished = grid, api, list(items), finished
         self.stage, self.fingerprint, self.code_commit = stage, fingerprint, code_commit
+        self.profile = profile
         self.limits, self.pools = limits, pools
         self.sites = sorted({p.site for p in pools})
         self.tracked: dict[tuple[str, str], Tracked] = {}
@@ -249,7 +245,7 @@ class Dispatcher:
             self._try(lambda site=site, mine=mine: self.grid.worksite(site, "remove-outbox", mine))
 
     def _publish(self, chunk: list[str]) -> None:
-        adds = [(self.stage / item, f"captions/{item}") for item in chunk]
+        adds = [(self.stage / item, f"{self.profile.folder}/{item}") for item in chunk]
         hub.commit(self.api, adds, [], f"Captions: {len(chunk)} shards")
         self._clear_outboxes(chunk)
         for item in chunk:
@@ -288,11 +284,11 @@ class Dispatcher:
     def _apply_jobs(self, step: Plan, now: datetime) -> None:
         for target, kind, walltime in step.submit:
             budget = int(walltime.total_seconds() // 60) - WORKER_MARGIN_MIN
-            command = f"bash {WORKER_SCRIPT} {budget} {self.code_commit}"
+            command = f"bash {WORKER_SCRIPT} {budget} {self.code_commit} {self.profile.name}"
             argv = oar.worker_command(target, kind, walltime, command)
             self._submit(target.site, argv, f"{target.site}/{target.cluster}", "worker", now)
         for site, kind in step.prepare:
-            command = f"bash {PREPARE_SCRIPT} {self.fingerprint}"
+            command = f"bash {self.profile.prepare} {self.fingerprint}"
             self._submit(
                 site,
                 oar.prepare_command(kind, oar.PREPARE_WALLTIME, command),
@@ -379,10 +375,10 @@ def order(shards: Sequence[str], finished: set[str]) -> list[str]:
     return sorted(left, key=lambda item: (count[item.split("/")[0]], item.split("/")[0]))
 
 
-def fingerprint(code_dir: Path) -> str:
+def fingerprint(code_dir: Path, profile: Profile) -> str:
     """The version of the caption environment: a hash of the files it is built from."""
     digest = hashlib.sha256()
-    for name in ENV_FILES:
+    for name in profile.env_files:
         digest.update((code_dir / name).read_bytes())
     return digest.hexdigest()[:16]
 
@@ -394,6 +390,7 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--site", required=True, help="the site this dispatcher runs on")
+    parser.add_argument("--model", choices=tuple(models.PROFILES), default="qwen", help="the captioner")
     parser.add_argument("--job-id", required=True, help="the OAR job of this dispatcher")
     parser.add_argument("--budget-minutes", type=float, required=True, help="stop after this many minutes")
     parser.add_argument("--poll-seconds", type=float, default=POLL_S)
@@ -411,15 +408,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     pools, limits = (ABACA_POOLS, ABACA_LIMITS) if args.abaca_only else (POOLS, LIMITS)
     api = HfApi(token=hf_token())
-    finished = {path.removeprefix("captions/") for path in hub.list_files(api, "captions/")}
+    profile = models.PROFILES[args.model]
+    finished = {path.removeprefix(f"{profile.folder}/") for path in hub.list_files(api, f"{profile.folder}/")}
     dispatcher = Dispatcher(
         SshGrid(),
         api,
         order(hub.list_shards(api), finished),
         finished,
         stage=args.stage,
-        fingerprint=fingerprint(args.code_dir),
+        fingerprint=fingerprint(args.code_dir, profile),
         code_commit=args.code_commit,
+        profile=profile,
         limits=limits,
         pools=pools,
         status_path=args.status,

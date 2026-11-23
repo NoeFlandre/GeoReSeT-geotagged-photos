@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fakes import FakeHub
 
-from recovery.g5k import dispatch, policy
+from recovery.g5k import dispatch, models, policy
 from recovery.g5k.dispatch import Dispatcher, GridError
 from recovery.g5k.oar import Job
 from recovery.g5k.policy import PARIS, Limits, Pool
@@ -111,6 +111,7 @@ def make(grid, tmp_path, hub=None, *, finished=(), pools=(GRES, MUSA)):
         code_commit="abc",
         limits=LIMITS,
         pools=pools,
+        profile=models.PROFILES["qwen"],
     )
 
 
@@ -124,7 +125,7 @@ def test_a_cycle_submits_one_worker_per_cluster_with_its_budget(grid, tmp_path):
         ("nancy", "gcap-gres"),
         ("sophia", "gcap-musa"),
     ]
-    assert grid.submitted[0][1][-1] == "bash georeset/scripts/g5k/caption_worker.sh 220 abc"
+    assert grid.submitted[0][1][-1] == "bash georeset/scripts/g5k/caption_worker.sh 220 abc qwen"
 
 
 def test_running_workers_get_shards_in_their_site_queue(grid, tmp_path):
@@ -145,8 +146,8 @@ def test_outbox_captions_reach_the_hub_in_one_commit_and_leave_the_site(grid, tm
     dispatcher.cycle(NOW)
     dispatcher.publish()
     assert {path for path, _ in hub.uploads} == {
-        "captions/flickr/shard-00000.parquet",
-        "captions/flickr/shard-00001.parquet",
+        "captions/qwen3.5-9B/flickr/shard-00000.parquet",
+        "captions/qwen3.5-9B/flickr/shard-00001.parquet",
     }
     assert len({message for _, message in hub.uploads}) == 1
     assert site.snapshot()["outbox"] == []
@@ -264,7 +265,7 @@ def test_a_site_without_its_environment_is_prepared_and_blocked_after_a_failure(
     (grid.site("sophia").root / "READY").unlink()
     dispatcher = make(grid, tmp_path, pools=(MUSA,))
     dispatcher.cycle(NOW)
-    assert grid.submitted[0][1][-1] == "bash georeset/scripts/g5k/prepare.sh fp"
+    assert grid.submitted[0][1][-1] == "bash georeset/scripts/g5k/prepare_qwen.sh fp"
     prepare_id = next(iter(grid.jobs["sophia"]))
     grid.end("sophia", prepare_id)
     grid.submitted.clear()
@@ -337,12 +338,12 @@ def test_order_puts_the_sources_with_the_fewest_shards_left_first():
 def test_fingerprint_changes_with_the_environment_files(tmp_path):
     env = tmp_path / "scripts/g5k/caption-env"
     env.mkdir(parents=True)
-    for name in dispatch.ENV_FILES:
+    for name in models.PROFILES["qwen"].env_files:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("a")
-    first = dispatch.fingerprint(tmp_path)
-    (tmp_path / dispatch.ENV_FILES[0]).write_text("b")
-    assert first != dispatch.fingerprint(tmp_path)
+    first = dispatch.fingerprint(tmp_path, models.PROFILES["qwen"])
+    (tmp_path / models.PROFILES["qwen"].env_files[0]).write_text("b")
+    assert first != dispatch.fingerprint(tmp_path, models.PROFILES["qwen"])
     assert len(first) == 16
 
 
@@ -415,8 +416,8 @@ def test_main_pushes_the_code_and_runs_until_done(grid, tmp_path, monkeypatch):
     hub = _main_setup(grid, tmp_path, monkeypatch)
     (hub.root / "data/flickr").mkdir(parents=True)
     (hub.root / "data/flickr/shard-00000.parquet").write_text("x")
-    (hub.root / "captions/flickr").mkdir(parents=True)
-    (hub.root / "captions/flickr/shard-00000.parquet").write_text("x")
+    (hub.root / "captions/qwen3.5-9B/flickr").mkdir(parents=True)
+    (hub.root / "captions/qwen3.5-9B/flickr/shard-00000.parquet").write_text("x")
     with pytest.raises(SystemExit) as stop:
         dispatch.main(_main_args(tmp_path, "8"))
     assert stop.value.code == 0
@@ -430,7 +431,7 @@ def _main_setup(grid, tmp_path, monkeypatch):
     monkeypatch.setattr(dispatch, "SshGrid", lambda: grid)
     monkeypatch.setattr(dispatch, "POOLS", (GRES, MUSA))
     code = tmp_path / "code"
-    for name in dispatch.ENV_FILES:
+    for name in models.PROFILES["qwen"].env_files:
         (code / name).parent.mkdir(parents=True, exist_ok=True)
         (code / name).write_text(name)
     return hub

@@ -450,6 +450,31 @@ class VllmCaptioner:  # pragma: no cover
         return generate_completions(self._llm, inputs, seeds, max_new_tokens)
 
 
+MODELS = ("gemma", "qwen")
+
+
+def settings_for(
+    model: str, prompt_version: str, code_commit: str, max_new_tokens: int = MAX_NEW_TOKENS
+) -> Settings:
+    """The settings of a captioner by its name, with the prompt of `prompt_version`."""
+    name, revision = (QWEN_MODEL, QWEN_REVISION) if model == "qwen" else (MODEL, MODEL_REVISION)
+    return Settings(
+        prompt_version,
+        load_prompt(prompt_version),
+        code_commit,
+        max_new_tokens,
+        model=name,
+        model_revision=revision,
+    )
+
+
+def captioner_for(model: str, prompt: str, model_dir: Path, sizes: Tuning) -> Captioner:  # pragma: no cover
+    """The captioner of a model name, loaded on the GPU of the job."""
+    if model == "qwen":
+        return QwenCaptioner(prompt, model_dir, sizes)
+    return VllmCaptioner(prompt, model_dir, sizes)
+
+
 def drop_weights(model_dir: Path) -> None:
     """Delete the weight files once they are on the GPU, to free the memory they take in /dev/shm. The
     configuration files stay: vLLM reads the image processor from them at the first request."""
@@ -470,6 +495,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--gpu-memory-gb", type=float, required=True, help="memory of the GPU, sizes vLLM")
     parser.add_argument("--budget-minutes", type=float, required=True, help="claim no shard after this")
+    parser.add_argument("--model", choices=MODELS, default="qwen", help="the captioner to run")
     parser.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=PROMPT_VERSION)
     parser.add_argument(
         "--max-new-tokens", type=int, default=MAX_NEW_TOKENS, help="token budget of the first try"
@@ -481,12 +507,10 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     deadline = time.monotonic() + args.budget_minutes * 60
-    settings = Settings(
-        args.prompt_version, load_prompt(args.prompt_version), args.code_commit, args.max_new_tokens
-    )
+    settings = settings_for(args.model, args.prompt_version, args.code_commit, args.max_new_tokens)
     sizes = tuning(args.gpu_memory_gb)
     print(f"GPU {args.gpu_memory_gb:.0f} GB: {sizes}", flush=True)
-    captioner = VllmCaptioner(settings.prompt, args.model_dir, sizes)
+    captioner = captioner_for(args.model, settings.prompt, args.model_dir, sizes)
     drop_weights(args.model_dir)
     site = WorkSite(args.work_dir)
     fs = HfFileSystem(token=hf_token())

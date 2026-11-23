@@ -295,6 +295,8 @@ def test_main_runs_a_worker_and_drops_the_model_weights(tmp_path, monkeypatch):
     monkeypatch.setattr(caption, "IDLE_S", 0)
     caption.main(
         [
+            "--model",
+            "gemma",
             "--work-dir",
             str(work),
             "--job",
@@ -356,3 +358,14 @@ def test_generate_completions_sends_one_sampling_setting_per_seed_and_reads_each
     assert inputs == ["in1", "in2"] and use_tqdm is False
     assert [p.settings["seed"] for p in params] == [7, 8]
     assert all(p.settings["max_tokens"] == 64 and p.settings["top_k"] == caption.TOP_K for p in params)
+
+
+def test_settings_for_qwen_name_the_qwen_model():
+    settings = caption.settings_for("qwen", "caption-v2", "abc", 8)
+    assert (settings.model, settings.model_revision) == (caption.QWEN_MODEL, caption.QWEN_REVISION)
+    assert settings.prompt_version == "caption-v2" and settings.max_new_tokens == 8
+
+
+def test_settings_for_gemma_name_the_gemma_model():
+    settings = caption.settings_for("gemma", "caption-v2", "abc")
+    assert (settings.model, settings.model_revision) == (caption.MODEL, caption.MODEL_REVISION)
