@@ -1,0 +1,180 @@
+"""Harrier embeddings of the captions, stored as Parquet next to the caption shards.
+
+Model: microsoft/harrier-oss-v1-0.6b (1,024 dimensions, last-token pooling), in bfloat16 on a
+GPU when possible (float32 otherwise). The GeoReSeT corpus instruction goes in front of each caption.
+Each embedding is L2-normalised and stored as float16. Each caption shard
+captions/<source>/shard-NNNNN.parquet gets caption_embeddings/<source>/shard-NNNNN.parquet,
+with one row per caption: platform, photo_id, embedding. A shard that already has its embedding
+file is skipped, so the job resumes from the Hub.
+
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption-embed --source mapillary
+"""
+
+from __future__ import annotations
+
+import argparse
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Protocol
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+from huggingface_hub import HfApi, HfFileSystem
+
+from recovery import embed, hub
+from recovery.config import hf_token, work_root
+from recovery.hub import CommitBuffer, HubApi, HubFs
+from recovery.schema import EXTRA_SOURCES, SOURCES
+
+MODEL = "microsoft/harrier-oss-v1-0.6b"
+INSTRUCTION = "Instruct: Identify the land use or land cover described\nQuery: "
+DIM = 1024
+BATCH = 32
+MAX_TOKENS = 4096  # a caption is at most 4,096 tokens, the caption budget
+COMMIT_BYTES = 200_000_000
+SCHEMA = pa.schema(
+    [
+        pa.field("platform", pa.string()),
+        pa.field("photo_id", pa.string()),
+        pa.field("embedding", pa.list_(pa.float16(), DIM)),
+    ],
+    metadata={b"model": MODEL.encode(), b"normalised": b"true", b"instruction": INSTRUCTION.encode()},
+)
+
+
+class Encoder(Protocol):
+    """Maps a list of texts to one row of DIM features per text."""
+
+    def __call__(self, texts: list[str]) -> np.ndarray: ...
+
+
+class HarrierEncoder:  # pragma: no cover
+    """Harrier with transformers: left-padded batches, last-token pooling, bfloat16 on a GPU when possible."""
+
+    def __init__(self, name: str = MODEL) -> None:
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        self.torch = torch
+        self.tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left")
+        cuda = torch.cuda.is_available()
+        dtype = torch.bfloat16 if cuda and torch.cuda.is_bf16_supported() else torch.float32
+        self.model = AutoModel.from_pretrained(name, dtype=dtype).eval()
+        self.device = "cuda" if cuda else "cpu"
+        self.model.to(self.device)
+
+    def __call__(self, texts: list[str]) -> np.ndarray:
+        out = []
+        for start in range(0, len(texts), BATCH):
+            batch = self.tokenizer(
+                texts[start : start + BATCH],
+                max_length=MAX_TOKENS,
+                padding=True,
+                truncation=True,
+                return_tensors="pt",
+            ).to(self.device)
+            with self.torch.no_grad():
+                hidden = self.model(**batch).last_hidden_state
+            out.append(hidden[:, -1].float().cpu().numpy())
+        return np.concatenate(out) if out else np.zeros((0, DIM), dtype=np.float32)
+
+
+def instructed(captions: Sequence[str]) -> list[str]:
+    """Each caption with the corpus instruction in front of it."""
+    return [INSTRUCTION + caption for caption in captions]
+
+
+def normalise(vectors: np.ndarray) -> np.ndarray:
+    """Each row scaled to length one; a zero row stays zero."""
+    return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+
+
+def embedding_table(platforms: list[str], photo_ids: list[str], vectors: np.ndarray) -> pa.Table:
+    """One row per caption: platform, photo_id and its vector stored as float16."""
+    flat = pa.array(vectors.astype(np.float16).reshape(-1), type=pa.float16())
+    return pa.Table.from_arrays(
+        [
+            pa.array(platforms, pa.string()),
+            pa.array(photo_ids, pa.string()),
+            pa.FixedSizeListArray.from_arrays(flat, DIM),
+        ],
+        schema=SCHEMA,
+    )
+
+
+def embed_table(captions: pa.Table, encoder: Encoder) -> pa.Table:
+    """The embedding rows of a caption shard (platform, photo_id, caption)."""
+    platforms = captions.column("platform").to_pylist()
+    photo_ids = captions.column("photo_id").to_pylist()
+    if not platforms:
+        return embedding_table([], [], np.zeros((0, DIM), dtype=np.float32))
+    texts = captions.column("caption").to_pylist()
+    vectors = normalise(np.asarray(encoder(instructed(texts)), dtype=np.float32))
+    return embedding_table(platforms, photo_ids, vectors)
+
+
+def run(
+    api: HubApi,
+    fs: HubFs,
+    source: str,
+    encoder: Encoder,
+    work: Path,
+    *,
+    part: tuple[int, int] = (0, 1),
+    budget_s: float | None = None,
+) -> int:
+    """Embed every caption shard of `source` in `part` with no embedding file yet. Returns the shards done.
+
+    No new shard starts once `budget_s` seconds have passed (None: no limit).
+    """
+    deadline = None if budget_s is None else time.monotonic() + budget_s
+    done = {Path(p).name for p in hub.list_files(api, f"caption_embeddings/{source}/")}
+    buffer = CommitBuffer(api, f"caption embeddings {source}", limit=COMMIT_BYTES)
+    count = 0
+    for path in embed.todo(hub.list_files(api, f"captions/{source}/"), done, part):
+        if not embed.budget_left(deadline):
+            break
+        name = Path(path).name
+        table = hub.read_columns(fs, path, ["platform", "photo_id", "caption"])
+        local = work / "caption_embeddings" / source / name
+        local.parent.mkdir(parents=True, exist_ok=True)
+        pq.write_table(embed_table(table, encoder), local, compression="zstd")
+        buffer.add(local, f"caption_embeddings/{source}/{name}")
+        count += 1
+        print(f"{source} {name}: embedded ({count} in this job)", flush=True)
+    buffer.flush()
+    return count
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m recovery caption-embed", description=__doc__)
+    parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES))
+    parser.add_argument(
+        "--part", type=embed._part, default=(0, 1), help="K/N: shards whose number is K mod N"
+    )
+    parser.add_argument(
+        "--budget-minutes", type=float, default=None, help="no new shard after this many minutes"
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    args = _parser().parse_args(argv)
+    token = hf_token()
+    budget_s = None if args.budget_minutes is None else args.budget_minutes * 60
+    done = run(
+        HfApi(token=token),
+        HfFileSystem(token=token),
+        args.source,
+        HarrierEncoder(),
+        work_root(),
+        part=args.part,
+        budget_s=budget_s,
+    )
+    print(f"{args.source}: {done} caption shards embedded", flush=True)
+
+
+if __name__ == "__main__":
+    main()

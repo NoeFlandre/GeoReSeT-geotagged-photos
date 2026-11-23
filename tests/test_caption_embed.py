@@ -1,0 +1,86 @@
+import numpy as np
+import pyarrow.parquet as pq
+from fakes import FakeHub
+
+from recovery import caption_embed
+
+INSTRUCTION = "Instruct: Identify the land use or land cover described\nQuery: "
+
+
+class FakeEncoder:
+    def __init__(self):
+        self.texts: list[str] = []
+
+    def __call__(self, texts):
+        self.texts += texts
+        return np.ones((len(texts), caption_embed.DIM), dtype=np.float32)
+
+
+def test_instructed_puts_the_corpus_instruction_before_each_caption():
+    assert caption_embed.instructed(["a field", "a lake"]) == [
+        INSTRUCTION + "a field",
+        INSTRUCTION + "a lake",
+    ]
+
+
+def test_normalise_scales_each_row_to_length_one_and_keeps_zero_rows_zero():
+    vectors = np.array([[3.0, 4.0], [0.0, 0.0]])
+    normalised = caption_embed.normalise(vectors)
+    assert np.allclose(normalised[0], [0.6, 0.8])
+    assert np.allclose(normalised[1], [0.0, 0.0])
+
+
+def test_embedding_table_stores_float16_vectors_of_1024_values(tmp_path):
+    vectors = np.ones((2, caption_embed.DIM), dtype=np.float32) / np.sqrt(caption_embed.DIM)
+    table = caption_embed.embedding_table(["flickr", "flickr"], ["1", "2"], vectors)
+    path = tmp_path / "e.parquet"
+    pq.write_table(table, path)
+    read = pq.read_table(path)
+    assert read.column("platform").to_pylist() == ["flickr", "flickr"]
+    assert read.column("photo_id").to_pylist() == ["1", "2"]
+    values = read.column("embedding").combine_chunks().values.to_numpy()
+    assert values.dtype == np.float16 and values.size == 2 * caption_embed.DIM
+
+
+def test_embed_table_encodes_each_caption_with_the_instruction(write_table, tmp_path):
+    captions = pq.read_table(
+        write_table(
+            tmp_path / "c.parquet", {"platform": ["flickr"], "photo_id": ["1"], "caption": ["a field"]}
+        )
+    )
+    encoder = FakeEncoder()
+    table = caption_embed.embed_table(captions, encoder)
+    assert encoder.texts == [INSTRUCTION + "a field"]
+    assert table.column("photo_id").to_pylist() == ["1"]
+
+
+def test_embed_table_of_no_captions_is_empty_and_calls_no_encoder(write_table, tmp_path):
+    captions = pq.read_table(
+        write_table(tmp_path / "c.parquet", {"platform": [], "photo_id": [], "caption": []})
+    )
+    encoder = FakeEncoder()
+    assert caption_embed.embed_table(captions, encoder).num_rows == 0
+    assert encoder.texts == []
+
+
+def test_run_embeds_each_caption_shard_once_and_skips_the_done_ones(hub_root, write_table, tmp_path):
+    captions = {"platform": ["flickr"], "photo_id": ["1"], "caption": ["a field"]}
+    write_table(hub_root / "captions/flickr/shard-00001.parquet", captions)
+    write_table(
+        hub_root / "captions/flickr/shard-00002.parquet",
+        {**captions, "photo_id": ["2"], "caption": ["a lake"]},
+    )
+    write_table(
+        hub_root / "caption_embeddings/flickr/shard-00002.parquet",
+        {"platform": ["flickr"], "photo_id": ["2"]},
+    )
+    fake = FakeHub(hub_root)
+    encoder = FakeEncoder()
+    assert caption_embed.run(fake, fake, "flickr", encoder, tmp_path / "work") == 1
+    assert encoder.texts == [INSTRUCTION + "a field"]
+    written = pq.read_table(hub_root / "caption_embeddings/flickr/shard-00001.parquet")
+    assert written.column("photo_id").to_pylist() == ["1"]
+
+
+def test_the_parser_takes_the_landscape_subset_too():
+    assert caption_embed._parser().parse_args(["--source", "inat_landscape"]).source == "inat_landscape"
