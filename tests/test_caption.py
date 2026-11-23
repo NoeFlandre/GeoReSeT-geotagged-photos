@@ -325,3 +325,34 @@ def test_work_claims_nothing_ahead_once_the_budget_ends_during_a_batch(tmp_path,
     monkeypatch.setattr(shards, "budget_left", lambda deadline: next(ticks, False))
     assert caption.work(site, "7", FakeCaptioner(), hub, SETTINGS, deadline=1.0, sleep=lambda s: None) == 1
     assert len(site.snapshot()["queue"]) == 2
+
+
+def test_generate_completions_sends_one_sampling_setting_per_seed_and_reads_each_output(monkeypatch):
+    import sys
+    import types
+
+    class SamplingParams:
+        def __init__(self, **settings):
+            self.settings = settings
+
+    class Output:
+        def __init__(self, text, token_ids, finish_reason):
+            self.text, self.token_ids, self.finish_reason = text, token_ids, finish_reason
+
+    class Result:
+        def __init__(self, *outputs):
+            self.outputs = list(outputs)
+
+    class Llm:
+        def generate(self, inputs, params, use_tqdm):
+            self.seen = (inputs, params, use_tqdm)
+            return [Result(Output("a", [1, 2, 3], "stop")), Result(Output("b", [1, 2], "length"))]
+
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=SamplingParams))
+    llm = Llm()
+    completions = caption.generate_completions(llm, ["in1", "in2"], [7, 8], 64)
+    assert completions == [Completion("a", 3, "stop"), Completion("b", 2, "length")]
+    inputs, params, use_tqdm = llm.seen
+    assert inputs == ["in1", "in2"] and use_tqdm is False
+    assert [p.settings["seed"] for p in params] == [7, 8]
+    assert all(p.settings["max_tokens"] == 64 and p.settings["top_k"] == caption.TOP_K for p in params)

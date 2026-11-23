@@ -382,6 +382,41 @@ def work(
     return done
 
 
+def generate_completions(llm, inputs: list, seeds: list[int], max_new_tokens: int) -> list[Completion]:
+    """One completion per input, each sampled with its own seed. `llm` is a vLLM engine (see load_engine)."""
+    from vllm import SamplingParams  # ty: ignore[import-not-found]
+
+    params = [
+        SamplingParams(
+            temperature=TEMPERATURE, top_p=TOP_P, top_k=TOP_K, max_tokens=max_new_tokens, seed=seed
+        )
+        for seed in seeds
+    ]
+    outputs = llm.generate(inputs, params, use_tqdm=False)
+    return [
+        Completion(
+            result.outputs[0].text, len(result.outputs[0].token_ids), result.outputs[0].finish_reason or ""
+        )
+        for result in outputs
+    ]
+
+
+def load_engine(model_dir: Path, sizes: Tuning):
+    """A vLLM engine for the model files in `model_dir`, sized to the GPU."""
+    from vllm import LLM  # ty: ignore[import-not-found]
+
+    return LLM(
+        model=str(model_dir),
+        dtype="bfloat16",
+        max_model_len=MAX_MODEL_LEN,
+        limit_mm_per_prompt={"image": 1},
+        gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
+        max_num_seqs=sizes.max_num_seqs,
+        max_num_batched_tokens=sizes.max_num_batched_tokens,
+        seed=0,
+    )
+
+
 class VllmCaptioner:  # pragma: no cover
     """Gemma 4 E4B served by vLLM on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
 
@@ -391,19 +426,9 @@ class VllmCaptioner:  # pragma: no cover
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
         from transformers import AutoProcessor
-        from vllm import LLM  # ty: ignore[import-not-found]
 
         self._processor = AutoProcessor.from_pretrained(str(model_dir))
-        self._llm = LLM(
-            model=str(model_dir),
-            dtype="bfloat16",
-            max_model_len=MAX_MODEL_LEN,
-            limit_mm_per_prompt={"image": 1},
-            gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
-            max_num_seqs=sizes.max_num_seqs,
-            max_num_batched_tokens=sizes.max_num_batched_tokens,
-            seed=0,
-        )
+        self._llm = load_engine(model_dir, sizes)
         text = self._processor.apply_chat_template(
             [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}],
             tokenize=False,
@@ -414,8 +439,6 @@ class VllmCaptioner:  # pragma: no cover
         self._ids = self._processor.tokenizer.encode(text, add_special_tokens=False)
 
     def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
-        from vllm import SamplingParams  # ty: ignore[import-not-found]
-
         inputs = [
             {
                 "prompt_token_ids": self._ids,
@@ -424,21 +447,7 @@ class VllmCaptioner:  # pragma: no cover
             }
             for image in images
         ]
-        params = [
-            SamplingParams(
-                temperature=TEMPERATURE, top_p=TOP_P, top_k=TOP_K, max_tokens=max_new_tokens, seed=seed
-            )
-            for seed in seeds
-        ]
-        outputs = self._llm.generate(inputs, params, use_tqdm=False)
-        return [
-            Completion(
-                result.outputs[0].text,
-                len(result.outputs[0].token_ids),
-                result.outputs[0].finish_reason or "",
-            )
-            for result in outputs
-        ]
+        return generate_completions(self._llm, inputs, seeds, max_new_tokens)
 
 
 def drop_weights(model_dir: Path) -> None:
@@ -506,19 +515,9 @@ class QwenCaptioner:  # pragma: no cover
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
         from transformers import AutoProcessor
-        from vllm import LLM  # ty: ignore[import-not-found]
 
         self._processor = AutoProcessor.from_pretrained(str(model_dir))
-        self._llm = LLM(
-            model=str(model_dir),
-            dtype="bfloat16",
-            max_model_len=MAX_MODEL_LEN,
-            limit_mm_per_prompt={"image": 1},
-            gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
-            max_num_seqs=sizes.max_num_seqs,
-            max_num_batched_tokens=sizes.max_num_batched_tokens,
-            seed=0,
-        )
+        self._llm = load_engine(model_dir, sizes)
         self._text = self._processor.apply_chat_template(
             [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}],
             tokenize=False,
@@ -527,21 +526,5 @@ class QwenCaptioner:  # pragma: no cover
         )
 
     def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
-        from vllm import SamplingParams  # ty: ignore[import-not-found]
-
         inputs = [{"prompt": self._text, "multi_modal_data": {"image": image}} for image in images]
-        params = [
-            SamplingParams(
-                temperature=TEMPERATURE, top_p=TOP_P, top_k=TOP_K, max_tokens=max_new_tokens, seed=seed
-            )
-            for seed in seeds
-        ]
-        outputs = self._llm.generate(inputs, params, use_tqdm=False)
-        return [
-            Completion(
-                result.outputs[0].text,
-                len(result.outputs[0].token_ids),
-                result.outputs[0].finish_reason or "",
-            )
-            for result in outputs
-        ]
+        return generate_completions(self._llm, inputs, seeds, max_new_tokens)
