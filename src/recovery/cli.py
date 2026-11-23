@@ -36,11 +36,6 @@ COMMANDS: dict[str, Command] = {
     "embed": Command(
         "recovery.embed", "SigLIP2 embeddings of the stored photos (GPU if any)", takes_options=True
     ),
-    "caption-qwen": Command(
-        "recovery.caption_run",
-        "Qwen3.5-9B caption worker: a part of a source (GPU, vLLM)",
-        takes_options=True,
-    ),
     "caption": Command(
         "recovery.caption",
         "Gemma 4 E4B caption worker: shards of the site queue (GPU, vLLM)",

@@ -145,11 +145,6 @@ def embed_table(encoder: Encoder, table: pa.Table) -> pa.Table:
     return pa.table(columns, schema=SCHEMA)
 
 
-def done_names(api: HubApi, source: str) -> set[str]:
-    """File names of the embedding shards already on the Hub for a source."""
-    return {Path(p).name for p in hub.list_files(api, f"embeddings/{source}/")}
-
-
 def run(
     api: HubApi,
     fs: HubFs,

@@ -126,3 +126,17 @@ def test_purge_leaves_an_index_part_without_dropped_rows_alone_and_skips_sources
     assert purge.purge(fake, fake, tmp_path) == 2
     assert pq.read_table(hub_root / "index/part-00001.parquet").column("photo_id").to_pylist() == ["1"]
     assert pq.read_table(hub_root / "index/part-00000.parquet").num_rows == 0
+
+
+def test_rewrite_without_drops_the_photos_from_each_file_and_deletes_the_emptied_ones(
+    tmp_path, hub_root, write_table
+):
+    holds = write_table(tmp_path / "h.parquet", {"photo_id": ["1", "2"], "value": [1, 2]})
+    only = write_table(tmp_path / "o.parquet", {"photo_id": ["2"], "value": [3]})
+    untouched = write_table(tmp_path / "u.parquet", {"photo_id": ["5"], "value": [4]})
+    fake = FakeHub(hub_root, {"x/a.parquet": holds, "x/b.parquet": only, "x/c.parquet": untouched})
+    items = [("x/a.parquet", {"2"}), ("x/b.parquet", {"2"}), ("x/c.parquet", {"2"})]
+    adds, deletes = purge.rewrite_without(fake, items, tmp_path, "purge")
+    assert [repo for _, repo in adds] == ["x/a.parquet"]
+    assert deletes == ["x/b.parquet"]
+    assert pq.read_table(adds[0][0]).column("photo_id").to_pylist() == ["1"]

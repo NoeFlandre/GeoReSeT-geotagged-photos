@@ -22,7 +22,7 @@ from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
-from recovery.purge import PHOTO_FOLDERS, without_photos
+from recovery.purge import PHOTO_FOLDERS, rewrite_without
 
 SOURCE = "inat_landscape"
 DELETE_BATCH = 200
@@ -88,35 +88,17 @@ def _repoint(api: HubApi, fs: HubFs, kept: dict[str, str], work: Path) -> None:
     hub.commit(api, adds, [], f"dedupe: point {len(kept):,} {SOURCE} photos at their kept shard")
 
 
-def _shard_changes(fs: HubFs, path: str, photos: set[str], work: Path) -> tuple[Path | None, str | None]:
-    """(a rewritten local file, None) or (None, the path to delete), or (None, None) when nothing changes."""
-    table = hub.read_table(fs, path)
-    left = without_photos(table, photos)
-    if left.num_rows == table.num_rows:
-        return None, None
-    if left.num_rows == 0:
-        return None, path
-    return hub.stage(left, work, "dedupe", layout.flat(path)), None
-
-
 def _folder_changes(
     api: HubApi, fs: HubFs, folder: str, drop: dict[str, set[str]], work: Path
 ) -> tuple[list[tuple[Path, str]], list[str]]:
     """The rewritten local files and the paths to delete, for the dropped photos of one folder."""
-    rewrites: list[tuple[Path, str]] = []
-    deletes: list[str] = []
+    items: list[tuple[str, set[str]]] = []
     for prefix in layout.source_folders(folder, SOURCE):
         listed = set(hub.list_files(api, prefix))
-        for shard, photos in drop.items():
-            path = prefix + Path(shard).name
-            if path not in listed:
-                continue
-            local, gone = _shard_changes(fs, path, photos, work)
-            if local is not None:
-                rewrites.append((local, path))
-            if gone is not None:
-                deletes.append(gone)
-    return rewrites, deletes
+        items += [
+            (path, photos) for shard, photos in drop.items() if (path := prefix + Path(shard).name) in listed
+        ]
+    return rewrite_without(fs, items, work, "dedupe")
 
 
 def _rewrite_shard_files(api: HubApi, fs: HubFs, drop: dict[str, set[str]], work: Path) -> None:

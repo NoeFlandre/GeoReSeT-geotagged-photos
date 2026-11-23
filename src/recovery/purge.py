@@ -86,6 +86,27 @@ def _mentions(fs: HubFs, paths: list[str], photo_ids: set[str], label: str) -> l
     return hits
 
 
+def rewrite_without(
+    fs: HubFs, items: list[tuple[str, set[str]]], work: Path, stage: str
+) -> tuple[list[tuple[Path, str]], list[str]]:
+    """Each (repo path, photo ids) rewritten without those photos: (local files to add, repo paths to delete).
+
+    A file that holds none of its photos is left alone; one left empty is deleted.
+    """
+    adds: list[tuple[Path, str]] = []
+    deletes: list[str] = []
+    for path, photo_ids in items:
+        table = hub.read_table(fs, path)
+        kept = without_photos(table, photo_ids)
+        if kept.num_rows == table.num_rows:
+            continue
+        if kept.num_rows == 0:
+            deletes.append(path)
+        else:
+            adds.append((hub.stage(kept, work, stage, layout.flat(path)), path))
+    return adds, deletes
+
+
 def purge_source_files(
     api: HubApi, fs: HubFs, folder: str, source: str, photo_ids: set[str], work: Path
 ) -> tuple[list[tuple[Path, str]], list[str]]:
@@ -93,16 +114,12 @@ def purge_source_files(
 
     Returns (local files to add, repo paths to delete).
     """
-    adds: list[tuple[Path, str]] = []
-    deletes: list[str] = []
-    for prefix in layout.source_folders(folder, source):
-        for path in _mentions(fs, hub.list_files(api, prefix), photo_ids, prefix):
-            kept = without_photos(hub.read_table(fs, path), photo_ids)
-            if kept.num_rows == 0:
-                deletes.append(path)
-            else:
-                adds.append((hub.stage(kept, work, "purge", layout.flat(path)), path))
-    return adds, deletes
+    items = [
+        (path, photo_ids)
+        for prefix in layout.source_folders(folder, source)
+        for path in _mentions(fs, hub.list_files(api, prefix), photo_ids, prefix)
+    ]
+    return rewrite_without(fs, items, work, "purge")
 
 
 def _drop_source(api: HubApi, fs: HubFs, source: str, ids: set[str], work: Path) -> tuple[list, list]:
