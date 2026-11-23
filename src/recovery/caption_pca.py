@@ -1,7 +1,7 @@
 """PCA maps of the caption embeddings, one per platform, as in the GeoReSeT corpus.
 
-Each caption's embedding is averaged per H3 cell (resolution 5). Each place (resolution 4) averages
-its child cells, each child once, and places with fewer than MIN_CAPTIONS captions are left out.
+Each caption's embedding is averaged per H3 cell (resolution 4), and cells with fewer than MIN_CAPTIONS
+captions are left out.
 One PCA per platform gives three axes; each place is coloured by its scores on them (red, green,
 blue), each axis stretched between its 2nd and 98th percentile. The captions at both ends of each
 axis are kept for naming it.
@@ -21,7 +21,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-import h3.api.basic_int as h3_int
 import numpy as np
 from huggingface_hub import HfApi, HfFileSystem
 
@@ -41,19 +40,9 @@ AXES = 3
 def places(
     cells: np.ndarray, counts: np.ndarray, means: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(place cells, place means, captions per place) of the cells (resolution 5) and their means.
-
-    A place's mean averages its child cells, each child once. Places with fewer than MIN_CAPTIONS captions are
-    left out.
-    """
-    parents = np.array([h3_int.cell_to_parent(int(c), PLACE_RESOLUTION) for c in cells], dtype=np.uint64)
-    keys, inverse = np.unique(parents, return_inverse=True)
-    children = np.bincount(inverse).astype(float)
-    sums = np.zeros((len(keys), means.shape[1]))
-    np.add.at(sums, inverse, means)
-    total = np.bincount(inverse, weights=counts)
-    keep = total >= MIN_CAPTIONS
-    return keys[keep], (sums / children[:, None])[keep], total[keep]
+    """(place cells, place means, captions per place): the places with at least MIN_CAPTIONS captions."""
+    keep = counts >= MIN_CAPTIONS
+    return cells[keep], means[keep], counts[keep]
 
 
 def variance_shares(means: np.ndarray, mean: np.ndarray, axes: np.ndarray) -> np.ndarray:
@@ -69,8 +58,8 @@ def caption_map(cells: np.ndarray, colours: np.ndarray, path: Path, label: str) 
     maps._extent(ax)
     maps._caption(
         fig,
-        f"Mean caption embedding of each H3 cell (resolution 5) of {label}, each resolution-4 place the mean "
-        "of its children, projected on the 3 first principal components of its places, as red, green and "
+        f"Mean caption embedding of each H3 cell (resolution 4) of {label}, projected on the 3 first "
+        "principal components of its cells, as red, green and "
         "blue. "
         "Places with similar colours have similar captions; a colour has no fixed meaning.",
     )
@@ -105,8 +94,9 @@ class Extremes:
 def run(api: HubApi, fs: HubFs, source: str, work: Path) -> Path:  # pragma: no cover
     """Map, variance and axis ends of one platform, written to the Hub. Returns the local map file."""
     photos = maps.platform_photos(api, fs, source)
-    cells, means = maps.cell_means(api, fs, photos, f"caption_embeddings/{source}/", DIM)
-    counts = photos.group_by("h3_cell").len().sort("h3_cell")["len"].to_numpy().astype(float)
+    placed = maps.to_place_cells(photos)
+    cells, means = maps.cell_means(api, fs, placed, f"caption_embeddings/{source}/", DIM)
+    counts = placed.group_by("h3_cell").len().sort("h3_cell")["len"].to_numpy().astype(float)
     keys, place_means, _ = places(cells, counts, means)
     mean, axes = maps.principal_axes(place_means, AXES)
     scores = (place_means - mean) @ axes

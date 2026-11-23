@@ -2,7 +2,7 @@
 
 Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
   counts  photos per H3 cell (resolution 5), each resolution-4 cell the mean of its children
-  pca     the mean SigLIP2 embedding of each cell's first 50 photos (cell_rank < 50), projected on the 3
+  pca     the mean SigLIP2 embedding of each resolution-4 cell (all its photos), projected on the 3
           first principal components of all cells, as red, green, blue
 
 The landscape subset comes from recovery.landscape and recovery.landscape_embeddings; a platform's photos
@@ -13,8 +13,10 @@ Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery maps   (then uploads the
 
 from __future__ import annotations
 
+import argparse
 import json
 import textwrap
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +39,6 @@ from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
 DISPLAY_RESOLUTION = 4
-MAP_RANK = 50
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset (score_contrast >= 0.04, at most 1,000 per H3 cell)"
 LATITUDES = (-60, 85)
@@ -175,10 +176,10 @@ def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path, label: str) ->
 
 
 def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Path:
-    """Each cell's mean embedding projected on the 3 first principal components of all cells, as RGB."""
+    """Each resolution-4 cell's mean embedding projected on the 3 first principal components of all cells."""
     mean, axes = principal_axes(means)
-    keys, scores = display_means(cells, (means - mean) @ axes)
-    rgb = rgb_from_scores(scores)
+    keys = cells
+    rgb = rgb_from_scores((means - mean) @ axes)
     fig, ax = _figure()
     _land(ax)
     _draw(ax, keys, np.column_stack([rgb, np.ones(len(rgb))]))
@@ -222,6 +223,12 @@ def cell_means(
     return cells, sums / np.maximum(counts, 1)[:, None]
 
 
+def to_place_cells(photos: pl.DataFrame) -> pl.DataFrame:
+    """The photos with their H3 cell moved up to the resolution-4 cell that contains it."""
+    parents = [h3_int.cell_to_parent(int(c), DISPLAY_RESOLUTION) for c in photos["h3_cell"].to_list()]
+    return photos.with_columns(h3_cell=pl.Series(parents, dtype=pl.UInt64))
+
+
 def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
     """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5) and its rank in that cell.
 
@@ -253,33 +260,56 @@ def subset_maps(
         ASSETS / f"{name}_counts.png",
         label,
     )
-    cells, means = cell_means(api, fs, photos.filter(pl.col("cell_rank") < MAP_RANK), prefix)
+    cells, means = cell_means(api, fs, to_place_cells(photos), prefix)
     pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label)
     return [(counts, f"assets/{counts.name}"), (pca, f"assets/{pca.name}")]
+
+
+def landscape_uploads(api: HubApi, fs: HubFs, subset: pl.DataFrame) -> list[tuple[Path, str]]:
+    """The maps of the landscape subset, as (local file, Hub path) pairs."""
+    landscape = unique_photos(subset).with_columns(
+        photo_id=pl.col("photo_id").cast(pl.String), h3_cell=pl.col("h3_cell").cast(pl.UInt64)
+    )
+    return subset_maps(api, fs, LANDSCAPE, landscape, OUT_PREFIX, LANDSCAPE_LABEL)
+
+
+def platform_uploads(api: HubApi, fs: HubFs, source: str) -> list[tuple[Path, str]]:
+    """The maps of one platform, as (local file, Hub path) pairs."""
+    photos = platform_photos(api, fs, source)
+    return subset_maps(api, fs, source, photos, f"embeddings/{source}/", f"the {source} photos")
 
 
 def subset_uploads(
     api: HubApi, fs: HubFs, subset: pl.DataFrame, platforms: tuple[str, ...] = PLATFORMS
 ) -> list[tuple[Path, str]]:
     """The maps of the landscape subset, then of each platform, as (local file, Hub path) pairs."""
-    landscape = unique_photos(subset).with_columns(
-        photo_id=pl.col("photo_id").cast(pl.String), h3_cell=pl.col("h3_cell").cast(pl.UInt64)
-    )
-    uploads = subset_maps(api, fs, LANDSCAPE, landscape, OUT_PREFIX, LANDSCAPE_LABEL)
+    uploads = landscape_uploads(api, fs, subset)
     for source in platforms:
-        photos = platform_photos(api, fs, source)
-        uploads += subset_maps(api, fs, source, photos, f"embeddings/{source}/", f"the {source} photos")
+        uploads += platform_uploads(api, fs, source)
     return uploads
 
 
-def main() -> None:  # pragma: no cover
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m recovery maps", description=__doc__)
+    parser.add_argument("--source", choices=(LANDSCAPE, *PLATFORMS), help="one subset only (default: all)")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    source = _parser().parse_args(argv).source
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     path = hf_hub_download(
         SOURCE_REPO, SUBSET_FILE, repo_type="dataset", token=token, local_dir=work_root() / "landscape"
     )
     subset = pl.read_parquet(path, columns=SUBSET_COLUMNS)
-    hub.commit(api, subset_uploads(api, fs, subset), [], "Add the maps of each subset")
+    if source == LANDSCAPE:
+        uploads = landscape_uploads(api, fs, subset)
+    elif source:
+        uploads = platform_uploads(api, fs, source)
+    else:
+        uploads = subset_uploads(api, fs, subset)
+    hub.commit(api, uploads, [], f"Add the maps of {source or 'each subset'}")
 
 
 if __name__ == "__main__":

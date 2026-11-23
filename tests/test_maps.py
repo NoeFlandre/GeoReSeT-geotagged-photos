@@ -295,3 +295,8 @@ def test_every_platform_of_the_dataset_gets_its_two_maps():
 
     assert set(maps.PLATFORMS) == {source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE}
     assert {"wikimedia", "wildobs", "wildlife_insights"} <= set(maps.PLATFORMS)
+
+
+def test_the_maps_command_takes_one_subset_at_a_time():
+    assert maps._parser().parse_args(["--source", "wildobs"]).source == "wildobs"
+    assert maps._parser().parse_args([]).source is None

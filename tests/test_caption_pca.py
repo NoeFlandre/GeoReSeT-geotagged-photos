@@ -8,18 +8,25 @@ def _children(parent: int, n: int) -> list[int]:
     return [int(c) for c in list(h3_int.cell_to_children(parent, maps.CELL_RESOLUTION))[:n]]
 
 
-def test_places_average_their_child_cells_once_each_and_keep_those_with_20_captions():
-    parent = int(h3_int.latlng_to_cell(48.0, 2.0, caption_pca.PLACE_RESOLUTION))
-    a, b = _children(parent, 2)
-    other = int(h3_int.latlng_to_cell(-30.0, 150.0, caption_pca.PLACE_RESOLUTION))
-    c = _children(other, 1)[0]
-    cells = np.array([a, b, c], dtype=np.uint64)
-    counts = np.array([30.0, 10.0, 5.0])
-    means = np.array([[1.0, 0.0], [0.0, 1.0], [3.0, 3.0]])
+def test_places_are_the_cells_with_at_least_20_captions():
+    place = int(h3_int.latlng_to_cell(48.0, 2.0, caption_pca.PLACE_RESOLUTION))
+    small = int(h3_int.latlng_to_cell(-30.0, 150.0, caption_pca.PLACE_RESOLUTION))
+    cells = np.array([place, small], dtype=np.uint64)
+    means = np.array([[0.5, 0.5], [3.0, 3.0]])
+    counts = np.array([30.0, 5.0])
     keys, place_means, totals = caption_pca.places(cells, counts, means)
-    assert keys.tolist() == [parent]
+    assert keys.tolist() == [place]
     assert place_means.tolist() == [[0.5, 0.5]]
-    assert totals.tolist() == [40.0]
+    assert totals.tolist() == [30.0]
+
+
+def test_photos_move_to_their_resolution_4_cell():
+    import polars as pl
+
+    fine = int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))
+    photos = pl.DataFrame({"photo_id": ["1"], "h3_cell": pl.Series([fine], dtype=pl.UInt64)})
+    moved = maps.to_place_cells(photos)
+    assert moved["h3_cell"].to_list() == [int(h3_int.cell_to_parent(fine, caption_pca.PLACE_RESOLUTION))]
 
 
 def test_variance_shares_are_each_axis_part_of_the_total_spread():
