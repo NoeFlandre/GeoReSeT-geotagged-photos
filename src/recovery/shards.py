@@ -59,7 +59,8 @@ def run_shards(
     api: HubApi,
     source: str,
     *,
-    build: Callable[[str], pa.Table],
+    build: Callable[[list[str]], list[pa.Table]],
+    batch: int = 1,
     listing: str,
     out_folder: str,
     work: Path,
@@ -73,21 +74,24 @@ def run_shards(
     """Build the output of every shard in `listing` (a Hub folder) that is in `part` and has no file in
     `out_folder/<source>/` yet. Each output is staged under work and committed in batches of `commit_bytes`.
 
-    `build` takes a shard's repo path and returns its output table. No new shard starts once the budget is
-    spent. Returns the shards built.
+    `build` takes the repo paths of up to `batch` shards and returns their output tables, in order.
+    No new batch starts once the budget is spent. Returns the shards built.
     """
     ends_at = deadline(budget_s)
     done = {Path(p).name for p in hub.list_files(api, f"{out_folder}/{source}/")}
     buffer = CommitBuffer(api, label, limit=commit_bytes)
     pending = todo(hub.list_files(api, listing), done, part)
     count = 0
-    for path in reversed(pending) if reverse else pending:
+    ordered = list(reversed(pending)) if reverse else pending
+    for start in range(0, len(ordered), batch):
         if not budget_left(ends_at):
             break
-        name = Path(path).name
-        local = hub.stage(build(path), work, f"{out_folder}/{source}", name)
-        buffer.add(local, f"{out_folder}/{source}/{name}")
-        count += 1
-        print(f"{source} {name}: {verb} ({count} in this job)", flush=True)
+        paths = ordered[start : start + batch]
+        for path, table in zip(paths, build(paths), strict=True):
+            name = Path(path).name
+            local = hub.stage(table, work, f"{out_folder}/{source}", name)
+            buffer.add(local, f"{out_folder}/{source}/{name}")
+            count += 1
+            print(f"{source} {name}: {verb} ({count} in this job)", flush=True)
     buffer.flush()
     return count

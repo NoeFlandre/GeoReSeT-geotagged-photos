@@ -128,8 +128,10 @@ def run(
     No new shard starts once `budget_s` seconds have passed (None: no limit).
     """
 
-    def build(path: str) -> pa.Table:
-        return embed_table(hub.read_columns(fs, path, ["platform", "photo_id", "caption"]), encoder)
+    def build(paths: list[str]) -> list[pa.Table]:
+        return [
+            embed_table(hub.read_columns(fs, p, ["platform", "photo_id", "caption"]), encoder) for p in paths
+        ]
 
     return shards.run_shards(
         api,

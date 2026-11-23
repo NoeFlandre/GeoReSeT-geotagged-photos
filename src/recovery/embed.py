@@ -168,8 +168,11 @@ def run(
     Returns the count.
     """
 
-    def build(path: str) -> pa.Table:
-        return embed_table(encoder, hub.read_columns(fs, path, ["platform", "photo_id", "status", "image"]))
+    def build(paths: list[str]) -> list[pa.Table]:
+        return [
+            embed_table(encoder, hub.read_columns(fs, p, ["platform", "photo_id", "status", "image"]))
+            for p in paths
+        ]
 
     return shards.run_shards(
         api,

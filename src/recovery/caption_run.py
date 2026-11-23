@@ -15,6 +15,7 @@ from recovery import caption, hub, shards
 from recovery.hub import HubApi, HubFs
 
 COMMIT_BYTES = 200_000_000
+CAPTION_BATCH = 8  # shards per GPU call: a few hundred photos fill the GPU batch
 QWEN = "qwen3.5-9B"  # the folder of its captions on the Hub: captions/qwen3.5-9B/<source>/
 
 
@@ -35,13 +36,15 @@ def run(
     No new shard starts once `budget_s` seconds have passed (None: no limit). Returns the shards captioned.
     """
 
-    def build(path: str) -> pa.Table:
-        return caption.caption_table(captioner, hub.read_columns(fs, path, caption.IMAGE_COLUMNS), settings)
+    def build(paths: list[str]) -> list[pa.Table]:
+        batch = [(p, caption.prepare(hub.read_columns(fs, p, caption.IMAGE_COLUMNS))) for p in paths]
+        return caption.caption_batch(captioner, batch, settings)
 
     return shards.run_shards(
         api,
         source,
         build=build,
+        batch=CAPTION_BATCH,
         listing=f"data/{source}/",
         out_folder=out_prefix,
         work=work,
