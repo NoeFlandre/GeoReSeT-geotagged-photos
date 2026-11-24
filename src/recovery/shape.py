@@ -243,6 +243,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     if argv and "--consolidate" in argv:
         print(f"shape360: {consolidate(api, fs, work_root())} parts written", flush=True)
         return
+    if argv and "--repair" in argv:
+        have = {p.removeprefix("shape360/") for p in hub.list_files(api, "shape360/")}
+        missing = missing_subsets(read_flags(api, fs), have)
+        print(f"shape360: {len(missing)} shards to repair", flush=True)
+        print(f"shape360: {repair(api, fs, work_root(), missing)} subset files written", flush=True)
+        return
     sweep(api, fs, work_root())
     print("shape360 sweep done", flush=True)
 
