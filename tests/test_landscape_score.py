@@ -249,3 +249,66 @@ def test_run_scores_the_staged_inaturalist_parts_that_have_no_platform_column(tm
     assert written.column("score_landscape").to_pylist() == pytest.approx(
         landscape_score.landscape_scores(E1[None, :], prompts).tolist(), rel=1e-3
     )
+
+
+def test_logits_are_the_scale_times_cosine_plus_bias_before_the_sigmoid():
+    raw = landscape_score.logits(E1[None, :], _prompts(scale=2.0, bias=-1.0))
+    assert raw[0, 0] == pytest.approx(1.0)
+    assert raw[0, 1:] == pytest.approx([-1.0] * len(NEGATIVES))
+
+
+def test_fit_calibration_takes_the_mean_and_spread_of_each_prompt():
+    raw = np.array([[0.0, 2.0], [2.0, 4.0], [4.0, 6.0]])
+    calibration = landscape_score.fit_calibration(raw)
+    assert calibration.mean == pytest.approx([2.0, 4.0])
+    assert calibration.std == pytest.approx(np.std(raw, axis=0))
+
+
+def test_calibrated_negatives_are_centred_on_half_for_the_sample_they_came_from():
+    rng = np.random.default_rng(0)
+    raw = rng.normal(loc=[0.0, 5.0, -3.0], scale=[1.0, 2.0, 0.5], size=(5000, 3))
+    calibration = landscape_score.fit_calibration(raw)
+    z = (raw - calibration.mean) / calibration.std
+    assert np.median(landscape_score.sigmoid(z[:, 1:]), axis=0) == pytest.approx([0.5, 0.5], abs=0.02)
+
+
+def test_calibration_pulls_a_prompt_that_is_always_high_down_before_the_penalty():
+    prompts = _prompts()
+    # four photos that all score high on the second prompt (index 1) and vary a little
+    sample = np.zeros((4, embed.DIM))
+    sample[:, 0] = 1.0
+    sample[:, 1] = [0.90, 0.85, 0.95, 0.80]
+    calibration = landscape_score.fit_calibration(landscape_score.logits(sample, prompts))
+    probs = landscape_score.probabilities(E1[None, :], prompts, calibration)
+    raw = landscape_score.logits(E1[None, :], prompts)
+    assert probs[0, 0] == pytest.approx(_sigmoid(raw[0, 0]))
+    assert probs[0, 1:] == pytest.approx(
+        landscape_score.sigmoid((raw[0, 1:] - calibration.mean[1:]) / calibration.std[1:])
+    )
+
+
+def test_calibration_file_round_trips_and_refuses_other_prompts(tmp_path):
+    calibration = landscape_score.Calibration(
+        mean=np.arange(len(PROMPTS), dtype=float), std=np.ones(len(PROMPTS))
+    )
+    path = tmp_path / "calibration.json"
+    landscape_score.write_calibration(path, calibration, shards=["flickr/shard-00000.parquet"], photos=3)
+    loaded = landscape_score.load_calibration(path)
+    assert loaded.mean == pytest.approx(calibration.mean) and loaded.std == pytest.approx(calibration.std)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["prompts"] = ["other"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="prompts"):
+        landscape_score.load_calibration(path)
+
+
+def test_calibration_sample_takes_the_same_shards_for_the_same_seed():
+    paths = [f"embeddings/flickr/shard-{n:05d}.parquet" for n in range(20)]
+    first = landscape_score.calibration_sample(paths, per_source=3, seed=7)
+    assert first == landscape_score.calibration_sample(paths, per_source=3, seed=7)
+    assert len(first) == 3 and set(first) <= set(paths)
+
+
+def test_calibration_sample_takes_every_shard_of_a_small_source():
+    paths = ["embeddings/flickr/shard-00000.parquet", "embeddings/flickr/shard-00001.parquet"]
+    assert sorted(landscape_score.calibration_sample(paths, per_source=5, seed=1)) == sorted(paths)

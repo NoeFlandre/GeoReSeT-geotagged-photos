@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -73,6 +74,9 @@ INAT_STAGED = "embeddings_port/inat_landscape"  # until the staged copy moves in
 QUANTILES = (0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
 SCORES_DIR = "scores"
 THRESHOLDS_PATH = Path("dataset") / "landscape_thresholds.json"
+CALIBRATION_PATH = Path("dataset") / "landscape_calibration.json"
+CALIBRATION_PER_SOURCE = 2  # shards per source in the calibration sample
+CALIBRATION_SEED = 0
 THRESHOLDS_PER_SOURCE = len(QUANTILES)
 SCORE_COMMIT_BYTES = 50_000_000
 READ_BATCH = 8
@@ -107,11 +111,39 @@ def sigmoid(logits: np.ndarray) -> np.ndarray:
     return 0.5 * (1.0 + np.tanh(0.5 * logits))
 
 
-def probabilities(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
-    """sigmoid(scale * cosine + bias) of each embedding row against each prompt: shape (rows, prompts)."""
+@dataclass(frozen=True)
+class Calibration:
+    """The logits of each prompt over a sample of photos: their mean and spread (positive prompt first)."""
+
+    mean: np.ndarray
+    std: np.ndarray
+
+
+def logits(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
+    """scale * cosine + bias of each embedding row against each prompt: shape (rows, prompts), float64."""
     rows = np.asarray(embeddings, dtype=np.float64)
     unit_rows = rows / np.clip(np.linalg.norm(rows, axis=1, keepdims=True), 1e-12, None)
-    return sigmoid(prompts.scale * (unit_rows @ prompts.vectors.T) + prompts.bias)
+    return prompts.scale * (unit_rows @ prompts.vectors.T) + prompts.bias
+
+
+def probabilities(
+    embeddings: np.ndarray, prompts: Prompts, calibration: Calibration | None = None
+) -> np.ndarray:
+    """Probability of each embedding row against each prompt, shape (rows, prompts).
+
+    The positive prompt is sigmoid(logit). With a calibration, each negative is sigmoid of its logit,
+    standardised over the calibration sample, so a prompt that is high for most photos does not dominate.
+    """
+    raw = logits(embeddings, prompts)
+    probs = sigmoid(raw)
+    if calibration is not None:
+        probs[:, 1:] = sigmoid((raw[:, 1:] - calibration.mean[1:]) / calibration.std[1:])
+    return probs
+
+
+def fit_calibration(raw: np.ndarray) -> Calibration:
+    """The mean and spread of each prompt's logit over a sample: raw has shape (photos, prompts)."""
+    return Calibration(mean=raw.mean(axis=0), std=np.maximum(raw.std(axis=0), 1e-6))
 
 
 def combined(probs: np.ndarray) -> np.ndarray:
@@ -124,16 +156,20 @@ def negative_maxima(probs: np.ndarray) -> np.ndarray:
     return probs[:, 1:].argmax(axis=1)
 
 
-def landscape_scores(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
+def landscape_scores(
+    embeddings: np.ndarray, prompts: Prompts, calibration: Calibration | None = None
+) -> np.ndarray:
     """The landscape score of each embedding row, as float64. Rows need not be unit length."""
-    return combined(probabilities(embeddings, prompts))
+    return combined(probabilities(embeddings, prompts, calibration))
 
 
-def score_shard(table: pa.Table, prompts: Prompts) -> tuple[pa.Table, np.ndarray]:
+def score_shard(
+    table: pa.Table, prompts: Prompts, calibration: Calibration | None = None
+) -> tuple[pa.Table, np.ndarray]:
     """Platform, photo id and landscape score of each row of an embedding shard, and the strongest negative
     of each row (its index into NEGATIVES)."""
     embeddings = table["embedding"].combine_chunks().flatten().to_numpy().reshape(-1, embed.DIM)
-    probs = probabilities(embeddings, prompts)
+    probs = probabilities(embeddings, prompts, calibration)
     columns = {
         "platform": table["platform"],
         "photo_id": table["photo_id"],
@@ -190,6 +226,7 @@ def run(
     work: Path,
     *,
     part: tuple[int, int] = (0, 1),
+    calibration: Calibration | None = None,
 ) -> int:
     """Score every embedding shard of `source` in `part`, overwriting its score file.
 
@@ -208,7 +245,7 @@ def run(
             name = Path(path).name
             local = work / SCORES_DIR / source / name
             local.parent.mkdir(parents=True, exist_ok=True)
-            scored, maxima = score_shard(_with_platform(table, source), prompts)
+            scored, maxima = score_shard(_with_platform(table, source), prompts, calibration)
             pq.write_table(scored, local, compression="zstd")
             strongest += np.bincount(maxima, minlength=len(NEGATIVES))
             buffer.add(local, f"{SCORES_DIR}/{source}/{name}")
@@ -236,6 +273,53 @@ def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, tuple[float, ...]
 def quantile_thresholds(scores: np.ndarray) -> tuple[float, ...]:
     """The landscape-score thresholds of a source: its percentiles at QUANTILES."""
     return tuple(float(q) for q in np.quantile(scores, QUANTILES))
+
+
+def write_calibration(path: Path, calibration: Calibration, *, shards: list[str], photos: int) -> None:
+    """Write the calibration with the prompts it was fitted on, the sample it came from and its size."""
+    data = {
+        "version": VERSION,
+        "prompts": list(PROMPTS),
+        "mean": calibration.mean.tolist(),
+        "std": calibration.std.tolist(),
+        "photos": photos,
+        "shards": shards,
+    }
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def load_calibration(path: Path = CALIBRATION_PATH) -> Calibration:
+    """The calibration in the file. It must have been fitted on the prompts of this module."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data["prompts"] != list(PROMPTS):
+        raise ValueError("the calibration was fitted on other prompts; calibrate again")
+    return Calibration(mean=np.array(data["mean"]), std=np.array(data["std"]))
+
+
+def calibration_sample(paths: list[str], *, per_source: int, seed: int) -> list[str]:
+    """The shards of one source to calibrate on: all of them when there are few, else `per_source` drawn with
+    the seed, so the same seed gives the same shards."""
+    ordered = sorted(paths)
+    if len(ordered) <= per_source:
+        return ordered
+    return sorted(random.Random(seed).sample(ordered, per_source))  # noqa: S311 (sampling, not security)
+
+
+def calibrate(api: HubApi, fs: HubFs, prompts: Prompts) -> tuple[Calibration, list[str], int, np.ndarray]:
+    """Fit the calibration on a sample of embedding shards of every source, and count how often each negative
+    is then the strongest. Returns the calibration, the shards read, the photos read and those counts."""
+    sample: list[str] = []
+    for source in SCORED_SOURCES:
+        paths = hub.list_files(api, f"{embedding_folder(source)}/")
+        sample += calibration_sample(paths, per_source=CALIBRATION_PER_SOURCE, seed=CALIBRATION_SEED)
+    tables = hub.read_each(fs, sample, ["embedding"], workers=hub.READ_WORKERS)
+    embeddings = np.concatenate(
+        [t["embedding"].combine_chunks().flatten().to_numpy().reshape(-1, embed.DIM) for t in tables]
+    )
+    calibration = fit_calibration(logits(embeddings, prompts))
+    strongest = negative_maxima(probabilities(embeddings, prompts, calibration))
+    counts = np.bincount(strongest, minlength=len(NEGATIVES))
+    return calibration, sample, len(embeddings), counts
 
 
 def write_thresholds(path: Path, scores_by_source: dict[str, np.ndarray]) -> dict[str, tuple[float, ...]]:
@@ -270,6 +354,9 @@ def _parser() -> argparse.ArgumentParser:
         "--thresholds", action="store_true", help="give every source its quantile thresholds, in the file"
     )
     parser.add_argument(
+        "--calibrate", action="store_true", help="fit the calibration of the negatives, in the file"
+    )
+    parser.add_argument(
         "--part", type=shards.parse_part, default=(0, 1), help="K/N: only the shards whose number is K mod N"
     )
     return parser
@@ -284,9 +371,15 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
         return
     prompts = load_prompts()
+    if args.calibrate:
+        calibration, sample, photos, counts = calibrate(api, fs, prompts)
+        write_calibration(CALIBRATION_PATH, calibration, shards=sample, photos=photos)
+        print(json.dumps({"photos": photos, "strongest_negative": counts.tolist()}), flush=True)
+        return
+    calibration = load_calibration()
     sources = [args.source] if args.source else list(SCORED_SOURCES)
     for source in sources:
-        scored = run(api, fs, source, prompts, work_root(), part=args.part)
+        scored = run(api, fs, source, prompts, work_root(), part=args.part, calibration=calibration)
         print(f"{source}: {scored} shards scored", flush=True)
 
 
