@@ -170,6 +170,18 @@ def embedding_folder(source: str) -> str:
     return INAT_STAGED if source == LANDSCAPE else f"embeddings/{source}"
 
 
+def _columns(source: str) -> list[str]:
+    """The columns of an embedding shard to read: the staged iNaturalist parts have no platform column."""
+    return ["photo_id", "embedding"] if source == LANDSCAPE else ["platform", "photo_id", "embedding"]
+
+
+def _with_platform(table: pa.Table, source: str) -> pa.Table:
+    """The table with a platform column: the source's name where the shard has none."""
+    if "platform" in table.column_names:
+        return table
+    return table.append_column("platform", pa.array([source] * table.num_rows, pa.string()))
+
+
 def run(
     api: HubApi,
     fs: HubFs,
@@ -191,12 +203,12 @@ def run(
     strongest = np.zeros(len(NEGATIVES), dtype=np.int64)
     for start in range(0, len(pending), READ_BATCH):
         batch = pending[start : start + READ_BATCH]
-        tables = hub.read_each(fs, batch, ["platform", "photo_id", "embedding"])
+        tables = hub.read_each(fs, batch, _columns(source))
         for path, table in zip(batch, tables, strict=True):
             name = Path(path).name
             local = work / SCORES_DIR / source / name
             local.parent.mkdir(parents=True, exist_ok=True)
-            scored, maxima = score_shard(table, prompts)
+            scored, maxima = score_shard(_with_platform(table, source), prompts)
             pq.write_table(scored, local, compression="zstd")
             strongest += np.bincount(maxima, minlength=len(NEGATIVES))
             buffer.add(local, f"{SCORES_DIR}/{source}/{name}")

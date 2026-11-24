@@ -233,3 +233,19 @@ def test_run_prints_how_often_each_negative_is_the_strongest(tmp_path, hub_root,
     summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert summary["source"] == "flickr"
     assert summary["strongest_negative"] == [2] + [0] * (len(NEGATIVES) - 1)  # ties go to the first
+
+
+def test_run_scores_the_staged_inaturalist_parts_that_have_no_platform_column(tmp_path, hub_root):
+    from recovery import inat_port
+
+    staged = tmp_path / "part.parquet"
+    pq.write_table(inat_port.embedding_table(["9"], E1[None, :]), staged)
+    hub = FakeHub(hub_root, {"embeddings_port/inat_landscape/part-01000.parquet": staged})
+    prompts = _prompts()
+    assert landscape_score.run(hub, hub, "inat_landscape", prompts, tmp_path / "work") == 1
+    written = pq.read_table(hub_root / "scores/inat_landscape/part-01000.parquet")
+    assert written.column("platform").to_pylist() == ["inat_landscape"]
+    assert written.column("photo_id").to_pylist() == ["9"]
+    assert written.column("score_landscape").to_pylist() == pytest.approx(
+        landscape_score.landscape_scores(E1[None, :], prompts).tolist(), rel=1e-3
+    )
