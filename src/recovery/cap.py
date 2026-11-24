@@ -64,13 +64,13 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     args = parser.parse_args(argv)
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    rows = []
-    for path in hub.list_files(api, INDEX_PREFIX):
-        for row in hub.read_columns(
-            fs, path, ["platform", "photo_id", "lat", "lon", "status", "shard"]
-        ).to_pylist():
-            if row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None:
-                rows.append(row)
+    columns = ["platform", "photo_id", "lat", "lon", "status", "shard"]
+    rows = [
+        row
+        for path in hub.list_files(api, INDEX_PREFIX)
+        for row in hub.read_columns(fs, path, columns).to_pylist()
+        if row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
+    ]
     cells = [
         (r["platform"], r["photo_id"], h3_int.latlng_to_cell(r["lat"], r["lon"], RESOLUTION)) for r in rows
     ]
