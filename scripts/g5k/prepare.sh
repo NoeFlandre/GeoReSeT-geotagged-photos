@@ -8,7 +8,7 @@ set -euo pipefail
 FINGERPRINT="${1:?usage: prepare.sh FINGERPRINT CAPTIONER}"
 CAPTIONER="${2:?usage: prepare.sh FINGERPRINT CAPTIONER}"
 CODE="$HOME/georeset"
-read -r VENV _ PROJECT MODEL_FILE < <(PYTHONPATH="$CODE/src" python3 -m recovery.g5k.models "$CAPTIONER")
+read -r VENV _ PROJECT MODEL_FILE _ _ < <(PYTHONPATH="$CODE/src" python3 -m recovery.g5k.models "$CAPTIONER")
 ENV="$HOME/$VENV"
 NEW="$ENV.new"
 BUILD="/tmp/georeset-prepare-${OAR_JOB_ID:-$$}"
