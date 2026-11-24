@@ -95,10 +95,10 @@ def test_queue_kind_of_an_oar_queue(oar_queue, kind):
     assert policy.queue_kind(oar_queue) == kind
 
 
-def test_pools_are_unique_bf16_gpus_of_40_gb_or_more():
+def test_pools_are_unique_bf16_gpus_of_24_gb_or_more():
     keys = [(p.site, p.cluster) for p in policy.POOLS]
     assert len(keys) == len(set(keys))
-    assert all(p.memory_gb >= 40 for p in policy.POOLS)
+    assert all(p.memory_gb >= 24 for p in policy.POOLS)
     assert {p.queue for p in policy.POOLS} == {"abaca", "default"}
     assert {p.site for p in policy.POOLS if p.queue == "abaca"} <= {"grenoble", "nancy", "rennes", "sophia"}
 

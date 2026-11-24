@@ -12,8 +12,9 @@ https://www.grid5000.fr/w/Grid5000:UsagePolicy and https://www.grid5000.fr/w/Pro
   12 besteffort jobs at once for this project (Limits.besteffort). Used on the default-queue clusters in
   restricted time.
 
-POOLS lists the GPUs a worker can use: NVIDIA, x86-64, bfloat16 (Ampere or newer), 40 GB or more, from
-the Grid'5000 reference API. The model with its cache needs 40 GB.
+POOLS lists the GPUs a worker can use: NVIDIA, x86-64, bfloat16 (Ampere or newer), 24 GB or more,
+from the Grid'5000 reference API. The LFM3-VL-2B weights are about 5 GB; the worker sizes its batches
+to the GPU memory.
 """
 
 from __future__ import annotations
@@ -75,6 +76,12 @@ POOLS: tuple[Pool, ...] = (
     Pool("sophia", "esterel17", "RTX A6000", 48, "abaca"),
     Pool("grenoble", "kinovis", "L40S", 45, "abaca"),
     Pool("grenoble", "vercors17", "L40S", 45, "abaca"),
+    Pool("grenoble", "vercors9", "RTX A5000", 24, "abaca"),
+    Pool("grenoble", "vercors10", "RTX A5000", 24, "abaca"),
+    Pool("grenoble", "vercors16", "L4", 24, "abaca"),
+    Pool("rennes", "abacus3", "RTX A5000", 24, "abaca"),
+    Pool("rennes", "abacus10", "RTX A5000", 24, "abaca"),
+    Pool("rennes", "abacus11", "RTX A5000", 24, "abaca"),
     Pool("nancy", "gres", "L40S", 45, "abaca"),
     Pool("rennes", "abacus26", "L40S", 45, "abaca"),
     Pool("rennes", "abacus29", "L40S", 45, "abaca"),
