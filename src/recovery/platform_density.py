@@ -78,31 +78,99 @@ def read_cells(api, fs) -> list[tuple[str, int]]:  # pragma: no cover
     return cells
 
 
+FIGURES_NOTE = """# Platform density: figures
+
+Photos per H3 cell (resolution 5) of each platform, against the cap of 1,000 photos per cell.
+Data: `../report.json`. Method: `../report.md`.
+
+- `photos_above_cap.png`: photos above the cap, per platform.
+- `max_per_cell.png`: the largest cell of each platform, against the cap.
+"""
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    """Summarise the photos per H3 cell of each platform, write the report and upload it to the Hub."""
+    """Summarise the photos per H3 cell of each platform, then write the report and its charts to the Hub.
+
+    With --figures-only, the charts are drawn again from the report already on the Hub.
+    """
+    import argparse
+
     from huggingface_hub import HfApi, HfFileSystem
 
     from recovery import hub
     from recovery.config import hf_token
 
-    out = Path(
-        (sys.argv[1:] if argv is None else list(argv))[0] if argv or len(sys.argv) > 1 else "platform_density"
-    )
+    parser = argparse.ArgumentParser(prog="python -m recovery platform-density", description=__doc__)
+    parser.add_argument("--out", type=Path, default=Path("platform_density"))
+    parser.add_argument("--figures-only", action="store_true")
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    summary = summarise(read_cells(api, fs))
+    out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    (out / "report.json").write_text(json.dumps(summary, indent=2))
-    (out / "report.md").write_text(markdown(summary))
+    if args.figures_only:
+        from huggingface_hub import hf_hub_download
+
+        summary = json.loads(
+            Path(
+                hf_hub_download(
+                    hub.REPO, "platform_density_audit/report.json", repo_type="dataset", token=token
+                )
+            ).read_text()
+        )
+        (out / "report.json").write_text(json.dumps(summary, indent=2))
+        (out / "report.md").write_text(markdown(summary))
+    else:
+        summary = summarise(read_cells(api, fs))
+        (out / "report.json").write_text(json.dumps(summary, indent=2))
+        (out / "report.md").write_text(markdown(summary))
+    write_charts(summary, out / "figures")
+    (out / "figures" / "README.md").write_text(FIGURES_NOTE)
     api.upload_folder(
         repo_id=hub.REPO,
         repo_type="dataset",
         folder_path=out,
         path_in_repo="platform_density_audit",
-        commit_message="Platform density audit: photos per H3 cell against the cap of 1,000",
+        commit_message="Platform density audit: report and figures",
     )
     print(markdown(summary), flush=True)
 
 
 if __name__ == "__main__":  # pragma: no cover
     main()
+
+
+def write_charts(summary: dict[str, dict[str, int]], folder: Path, cap: int = CAP) -> list[str]:
+    """Two charts as PNG files in `folder`: the photos above the cap per platform, and the largest cell of
+    each platform against the cap. Returns the file names."""
+    import matplotlib as mpl
+
+    mpl.use("Agg")
+    import matplotlib.pyplot as plt
+
+    platforms = sorted(summary)
+    folder.mkdir(parents=True, exist_ok=True)
+    names = ["photos_above_cap.png", "max_per_cell.png"]
+
+    fig, ax = plt.subplots(figsize=(7, 3.5))
+    above = [summary[name]["photos_over_cap"] for name in platforms]
+    ax.barh(platforms, above, color="#c0504d")
+    for index, value in enumerate(above):
+        ax.text(value, index, f" {value:,}", va="center", fontsize=8)
+    ax.set_xlabel(f"photos above the cap of {cap:,} per H3 cell")
+    ax.set_title("Photos above the cap, per platform (H3 resolution 5)")
+    fig.tight_layout()
+    fig.savefig(folder / names[0], dpi=120)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(7, 3.5))
+    largest = [summary[name]["max_per_cell"] for name in platforms]
+    ax.barh(platforms, largest, color="#4f81bd")
+    ax.axvline(cap, color="black", linestyle="--", linewidth=1)
+    ax.text(cap, len(platforms) - 0.5, f" cap {cap:,}", fontsize=8)
+    ax.set_xlabel("photos in the largest H3 cell")
+    ax.set_title("Largest H3 cell of each platform, against the cap")
+    fig.tight_layout()
+    fig.savefig(folder / names[1], dpi=120)
+    plt.close(fig)
+    return names

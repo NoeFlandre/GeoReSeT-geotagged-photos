@@ -23,3 +23,11 @@ def test_the_report_has_one_row_per_platform_with_the_cap_columns():
     cells = [("flickr", 1), ("flickr", 1)]
     text = density.markdown(density.summarise(cells, cap=1))
     assert "| flickr | 2 | 1 | 2 | 1 | 1 |" in text
+
+
+def test_the_charts_are_written_as_png_files_one_per_question(tmp_path):
+    summary = density.summarise([("flickr", 1)] * 3 + [("mapillary", 1)] * 1500, cap=1000)
+    names = density.write_charts(summary, tmp_path)
+    assert names == ["photos_above_cap.png", "max_per_cell.png"]
+    for name in names:
+        assert (tmp_path / name).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
