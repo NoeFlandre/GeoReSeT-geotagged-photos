@@ -36,6 +36,11 @@ COMMANDS: dict[str, Command] = {
     "embed": Command(
         "recovery.embed", "SigLIP2 embeddings of the stored photos (GPU if any)", takes_options=True
     ),
+    "platform-density": Command(
+        "recovery.platform_density",
+        "photos per H3 cell of each platform against the cap of 1,000 (CPU)",
+        takes_options=True,
+    ),
     "inat-port": Command(
         "recovery.inat_port",
         "copy one embedding file of the iNaturalist source, float16 scaled to unit length (CPU)",
