@@ -29,7 +29,7 @@ export CODE_COMMIT="$(cat "$HOME/georeset/COMMIT" 2>/dev/null || echo unknown)"
 
 START=$(date +%s)
 "$BASE/venv/bin/python" -m recovery dispatch --site "$SITE" --job-id "$JOB" --budget-minutes 690 \
-    --abaca-only --stage "$BASE/stage"
+    --model lfm-embed --abaca-only --stage "$BASE/stage"
 STATUS=$?
 echo "dispatcher $JOB stopped with status $STATUS: $(date)"
 case "$STATUS" in
