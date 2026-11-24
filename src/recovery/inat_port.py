@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from recovery.embed import DIM, normalise
 
@@ -74,47 +75,75 @@ def new_photo_ids(source: pa.Table, known: set[str]) -> list[str]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    """Copy one embedding file of the source to our repo: its new photos, float16, scaled to unit length."""
+    """Copy this worker's source embedding files, as new photos only, float16 scaled to unit length.
+
+    The workers split the source's files between them (--worker K of --workers N). Parts go to --folder, which
+    is staged outside the dataset config until the copy is complete.
+    """
     import argparse
     import sys
 
-    import pyarrow.parquet as pq
     from huggingface_hub import HfApi, HfFileSystem
 
     from recovery import hub
     from recovery.config import hf_token
 
     parser = argparse.ArgumentParser(prog="python -m recovery inat-port", description=__doc__)
-    parser.add_argument("--source-file", required=True, help="a file of embeddings/ in the source dataset")
+    parser.add_argument("--worker", type=int, default=0)
+    parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--rows", type=int, default=25_000, help="rows of each part (about 40 MB)")
-    parser.add_argument("--folder", default=f"embeddings/{PLATFORM}", help="repo folder of the parts")
+    parser.add_argument("--folder", default="embeddings_port/inat_landscape", help="repo folder of the parts")
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+    source = "NoeFlandre/inat-landscape-filtering"
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    source = "NoeFlandre/inat-landscape-filtering"
-    repo_folder = args.folder
-    existing = [path for path in hub.list_files(api, f"{repo_folder}/")]
     known = {
-        str(i) for table in hub.read_each(fs, existing, ["photo_id"]) for i in table["photo_id"].to_pylist()
+        str(i)
+        for table in hub.read_each(fs, hub.list_files(api, f"embeddings/{PLATFORM}/"), ["photo_id"])
+        for i in table["photo_id"].to_pylist()
     }
-    numbers = [int(Path(path).stem.removeprefix("part-")) for path in existing]
-    with fs.open(f"datasets/{source}/{args.source_file}", "rb") as handle:
-        table = pq.read_table(handle, columns=["photo_id", "embedding"])
-    ids = new_photo_ids(table, known)
-    keep = [str(i) not in known for i in table.column("photo_id").to_pylist()]
-    rows = table.filter(pa.array(keep)).column("embedding").combine_chunks().flatten().to_numpy()
-    vectors = rows.reshape(len(ids), DIM)
+    files = sorted(
+        f.path
+        for f in api.list_repo_tree(source, path_in_repo="embeddings", repo_type="dataset", recursive=True)
+        if f.path.endswith(".parquet")
+    )
     work = Path(os.environ.get("RECOVERY_ROOT", ".")) / "inat_port"
     work.mkdir(parents=True, exist_ok=True)
     adds = []
-    start = max(numbers, default=-1) + 1
-    for offset, part in enumerate(split(embedding_table(ids, vectors), args.rows)):
-        local = work / part_name(start + offset)
-        pq.write_table(part, local, compression="zstd")
-        adds.append((local, f"{repo_folder}/{part_name(start + offset)}"))
-    hub.commit(api, adds, [], f"iNaturalist embeddings: {len(ids):,} photos from {args.source_file}")
-    print(f"{len(ids):,} photos in {len(adds)} parts", flush=True)
+    for index, path in enumerate(files):
+        if index % args.workers != args.worker:
+            continue
+        with fs.open(f"datasets/{source}/{path}", "rb") as handle:
+            table = pq.read_table(handle, columns=["photo_id", "embedding"])
+        ids = new_photo_ids(table, known)
+        if not ids:
+            continue
+        keep = pa.array([str(i) not in known for i in table.column("photo_id").to_pylist()])
+        rows = table.filter(keep).column("embedding").combine_chunks().flatten().to_numpy()
+        for split_index, part in enumerate(
+            split(embedding_table(ids, rows.reshape(len(ids), DIM)), args.rows)
+        ):
+            local = work / staged_part_name(index, split_index).replace("/", "_")
+            pq.write_table(part, local, compression="zstd")
+            adds.append((local, f"{args.folder}/{staged_part_name(index, split_index)}"))
+    hub.commit(
+        api, adds, [], f"iNaturalist embeddings, worker {args.worker}/{args.workers}: {len(adds)} parts"
+    )
+    print(f"worker {args.worker}: {len(adds)} parts", flush=True)
 
 
 if __name__ == "__main__":  # pragma: no cover
     main()
+
+
+PART_BASE = 1000  # the staged parts are numbered from here, so no two workers pick the same name
+
+
+def source_slice(files: Sequence[str], worker: int, workers: int) -> list[str]:
+    """The source files of one worker: every `workers`-th file, from its offset `worker`."""
+    return [path for index, path in enumerate(files) if index % workers == worker]
+
+
+def staged_part_name(source_index: int, split: int) -> str:
+    """The name of one part of a source file: its index among the source files, then its split."""
+    return part_name(PART_BASE + source_index * 100 + split)

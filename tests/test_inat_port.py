@@ -50,3 +50,13 @@ def test_part_names_continue_the_numbering_of_the_existing_parts():
 def test_photos_already_in_the_dataset_are_left_out_of_the_new_rows():
     table = pa.table({"photo_id": pa.array([1, 2, 3], pa.int64())})
     assert inat_port.new_photo_ids(table, {"2"}) == ["1", "3"]
+
+
+def test_a_worker_takes_every_nth_source_file_from_its_offset():
+    files = [f"embeddings/x/part-{i:05d}.parquet" for i in range(7)]
+    assert inat_port.source_slice(files, 1, 3) == [files[1], files[4]]
+
+
+def test_staged_parts_are_numbered_by_their_source_file_and_split_part():
+    assert inat_port.staged_part_name(0, 0) == "part-01000.parquet"
+    assert inat_port.staged_part_name(497, 2) == "part-50702.parquet"
