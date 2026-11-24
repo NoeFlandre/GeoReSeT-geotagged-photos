@@ -7,7 +7,15 @@ import pytest
 from fakes import FakeHub
 
 from recovery import embed, landscape_score
-from recovery.landscape_score import NEGATIVES, POSITIVE, PROMPTS, combined, negative_maxima, probabilities
+from recovery.landscape_score import (
+    NEGATIVES,
+    POSITIVE,
+    PROMPTS,
+    VERSION,
+    combined,
+    negative_maxima,
+    probabilities,
+)
 
 E1 = np.eye(embed.DIM)[0]
 E2 = np.eye(embed.DIM)[1]
@@ -74,7 +82,7 @@ def test_negative_maxima_names_the_strongest_negative_of_each_photo():
 def test_the_positive_prompt_is_the_landscape_and_each_negative_is_one_sentence():
     assert (POSITIVE, *NEGATIVES) == PROMPTS
     assert POSITIVE == "a photo of a landscape"
-    assert len(NEGATIVES) == 9
+    assert len(NEGATIVES) == 23
     for sentence in NEGATIVES:
         assert sentence.endswith(".") and "\n" not in sentence
 
@@ -112,7 +120,7 @@ def test_score_table_has_one_row_per_photo_and_the_score_schema():
 def test_score_table_records_the_version_and_the_prompts_in_its_metadata():
     scored = landscape_score.score_table(_embedding_table([("flickr", "1", E1)]), _prompts())
     metadata = scored.schema.metadata
-    assert metadata[b"version"] == b"landscape-v2"
+    assert metadata[b"version"] == VERSION.encode()
     assert json.loads(metadata[b"prompts"]) == list(PROMPTS)
 
 
@@ -202,7 +210,7 @@ def test_write_thresholds_gives_every_source_its_quantiles_and_records_the_versi
     assert written["flickr"] == pytest.approx(expected) and written["wikimedia"] == pytest.approx(expected)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert "prompt" not in data and data["name"] == "kept"
-    assert data["version"] == "landscape-v2" and data["prompts"] == list(PROMPTS)
+    assert data["version"] == VERSION and data["prompts"] == list(PROMPTS)
     assert set(data["thresholds"]) == {"flickr", "wikimedia"}
     assert data["thresholds"]["flickr"] == pytest.approx(expected)
 

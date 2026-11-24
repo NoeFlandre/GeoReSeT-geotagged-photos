@@ -1,4 +1,4 @@
-"""Landscape score of the embedded photos (version landscape-v2): a landscape, and no non-landscape kind.
+"""Landscape score of the embedded photos (version landscape-v3): a landscape, and no non-landscape kind.
 
 Each photo's SigLIP2 embedding is compared with one positive prompt and with the negative prompts, each
 turned into a probability with the scale and the bias of the model: p = sigmoid(scale * cosine + bias).
@@ -39,18 +39,32 @@ from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 POSITIVE = "a photo of a landscape"
 NEGATIVES: tuple[str, ...] = (
-    "An aerial, drone or satellite photo looking straight down at the ground.",
-    "A map, a diagram, a chart, a legend or a printed document.",
-    "A sign, a plaque, an inscription, a billboard or a text overlay.",
-    "A vehicle, such as a car, a bus or a truck, or the view from inside one.",
-    "A portrait of people, a group of people, people playing sports or a parade.",
-    "A close-up of an animal, a bird or a plant filling the frame.",
-    "A blurred, out-of-focus or lens-occluded photo.",
+    "An aerial photo taken from a drone or an airplane, looking down at the ground.",
+    "A satellite image of the Earth.",
+    "A map.",
+    "A diagram or a chart.",
+    "A page of printed text or a document.",
+    "A sign or a plaque.",
+    "A billboard or a poster.",
+    "Text overlaid on the image.",
+    "A car, a bus or a truck, seen close up.",
+    "The view through a car windshield or from a dashboard.",
+    "A portrait of one person.",
+    "A group of people.",
+    "People playing sports.",
+    "A parade or a crowd at an event.",
+    "A close-up of an animal.",
+    "A close-up of a bird.",
+    "A close-up of a plant.",
+    "A blurred or out-of-focus photo.",
+    "A photo with the lens occluded by a finger, a smear or glare.",
     "A dark or night photo with no visible scene.",
-    "An indoor scene, a swimming pool, a fence, a wall or a gate.",
+    "An indoor scene.",
+    "A swimming pool.",
+    "A fence, a wall or a gate, seen close up.",
 )
 PROMPTS: tuple[str, ...] = (POSITIVE, *NEGATIVES)
-VERSION = "landscape-v2"
+VERSION = "landscape-v3"
 COMBINATION = "positive x (1 - max negative)"
 SCORE = "score_landscape"
 SCORED_SOURCES: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
