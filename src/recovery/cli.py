@@ -36,6 +36,11 @@ COMMANDS: dict[str, Command] = {
     "embed": Command(
         "recovery.embed", "SigLIP2 embeddings of the stored photos (GPU if any)", takes_options=True
     ),
+    "inat-port": Command(
+        "recovery.inat_port",
+        "copy one embedding file of the iNaturalist source, float16 scaled to unit length (CPU)",
+        takes_options=True,
+    ),
     "caption": Command(
         "recovery.caption",
         "Gemma 4 E4B caption worker: shards of the site queue (GPU, vLLM)",
