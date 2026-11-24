@@ -98,7 +98,7 @@ def rewrite(
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    """Drop the photos above the cap: from the shards of one part, or with --only-index from the index and flags.
+    """Drop the photos above the cap: the shards of one part, or with --only-index the index and flags.
 
     Run as `python -m recovery rewrite-cap --part K/N` for each part, then `--only-index` last.
     """
