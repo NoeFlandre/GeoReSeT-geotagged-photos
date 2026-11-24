@@ -84,3 +84,21 @@ def test_run_embeds_each_caption_shard_once_and_skips_the_done_ones(hub_root, wr
 
 def test_the_parser_takes_the_landscape_subset_too():
     assert caption_embed._parser().parse_args(["--source", "inat_landscape"]).source == "inat_landscape"
+
+
+def test_the_queue_worker_embeds_each_claimed_caption_shard_into_its_outbox(tmp_path, hub_root, write_table):
+    from recovery.g5k.worksite import WorkSite
+
+    shard = write_table(
+        tmp_path / "c.parquet", {"platform": ["flickr"], "photo_id": ["1"], "caption": ["a cat"]}
+    )
+    fake = FakeHub(hub_root, {"captions/LFM3-VL-2B/flickr/shard-00000.parquet": shard})
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(["flickr/shard-00000.parquet"])
+    done = caption_embed.work_queue(
+        site, "7", FakeEncoder(), fake, model="LFM3-VL-2B", idle_s=0, sleep=lambda s: None
+    )
+    assert done == 1
+    out = pq.read_table(site.outbox_file("flickr/shard-00000.parquet"))
+    assert out.column("photo_id").to_pylist() == ["1"]
+    assert out.schema.field("embedding").type == caption_embed.SCHEMA.field("embedding").type

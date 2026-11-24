@@ -9,7 +9,7 @@ COMMIT="${2:?usage: caption_worker.sh BUDGET_MINUTES CODE_COMMIT MODEL}"
 NAME="${3:?usage: caption_worker.sh BUDGET_MINUTES CODE_COMMIT MODEL}"
 JOB="${OAR_JOB_ID:?run as an OAR job}"
 # The site folders of the model (recovery/g5k/models.py): its virtualenv and its model files.
-read -r VENV MODEL_FOLDER _ _ < <(PYTHONPATH="$HOME/georeset/src" python3 -m recovery.g5k.models "$NAME")
+read -r VENV MODEL_FOLDER _ _ COMMAND ARG < <(PYTHONPATH="$HOME/georeset/src" python3 -m recovery.g5k.models "$NAME")
 ENV="$HOME/$VENV"
 # The virtualenv (about 9 GB) goes to the node's disk when it has 30 GB free, to memory otherwise.
 LOCAL="/tmp/georeset-$JOB"
@@ -30,5 +30,7 @@ export XDG_CACHE_HOME="$LOCAL/xdg" PYTHONPATH="$HOME/georeset/src"
 export VLLM_USE_FLASHINFER_SAMPLER=0
 "$LOCAL/venv/bin/python" -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8 else 1)" \
     || { echo "no CUDA device of compute capability 8 or more" >&2; exit 1; }
-"$LOCAL/venv/bin/python" -m recovery caption --work-dir "$HOME/georeset-work" --job "$JOB" --model "$NAME" \
-    --model-dir "$MODEL" --gpu-memory-gb "$GPU_GB" --budget-minutes "$BUDGET" --code-commit "$COMMIT"
+EXTRA=""
+[ "$COMMAND" = "caption" ] && EXTRA="--gpu-memory-gb $GPU_GB --code-commit $COMMIT"
+"$LOCAL/venv/bin/python" -m recovery "$COMMAND" --work-dir "$HOME/georeset-work" --job "$JOB" --model "$ARG" \
+    --model-dir "$MODEL" --budget-minutes "$BUDGET" $EXTRA

@@ -367,9 +367,15 @@ def run(
         sleep(poll_s)
 
 
-def order(shards: Sequence[str], finished: set[str]) -> list[str]:
-    """The items of the photo shards without a caption, the sources with the fewest left first."""
-    items = [path.removeprefix("data/") for path in shards]
+def work_items(api: HubApi, profile: Profile) -> list[str]:
+    """The Hub paths of the work items of a profile: photo shards, or the caption shards it embeds."""
+    return hub.list_shards(api) if profile.items == "data" else hub.list_files(api, f"{profile.items}/")
+
+
+def order(paths: Sequence[str], finished: set[str], prefix: str = "data/") -> list[str]:
+    """The items (`<source>/<shard>`) of the paths under `prefix` not finished yet; the sources with the
+    fewest left come first."""
+    items = [path.removeprefix(prefix) for path in paths]
     left = [item for item in items if item not in finished]
     count = Counter(item.split("/")[0] for item in left)
     return sorted(left, key=lambda item: (count[item.split("/")[0]], item.split("/")[0]))
@@ -413,7 +419,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     dispatcher = Dispatcher(
         SshGrid(),
         api,
-        order(hub.list_shards(api), finished),
+        order(work_items(api, profile), finished, prefix=f"{profile.items}/"),
         finished,
         stage=args.stage,
         fingerprint=fingerprint(args.code_dir, profile),

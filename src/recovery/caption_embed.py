@@ -13,16 +13,19 @@ Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption-embed --source m
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 
-from recovery import hub, layout, shards
+from recovery import caption, hub, layout, shards
 from recovery.config import hf_token, work_root
+from recovery.g5k.worksite import WorkSite
 from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
@@ -176,3 +179,66 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
 if __name__ == "__main__":
     main()
+
+
+def work_queue(
+    site: WorkSite,
+    job: str,
+    encoder: Encoder,
+    fs,
+    *,
+    model: str = layout.GEMMA,
+    deadline: float | None = None,
+    idle_s: float = caption.IDLE_S,
+    poll_s: float = caption.POLL_S,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Embed the caption shards claimed from a site's queue, as the caption workers do with photo shards.
+
+    Each shard is read from captions/<model>/ on the Hub and its embeddings are written to the site's outbox;
+    the dispatcher publishes them. Stops when the deadline passes or the queue stays empty for idle_s.
+    """
+    done, idle = 0, 0.0
+    while deadline is None or time.monotonic() < deadline:
+        item = site.claim(job)
+        if item is None:
+            if idle >= idle_s:
+                break
+            sleep(poll_s)
+            idle += poll_s
+            continue
+        idle = 0.0
+        table = embed_table(
+            hub.read_columns(fs, f"captions/{model}/{item}", ["platform", "photo_id", "caption"]), encoder
+        )
+        site.complete(job, item, lambda path, table=table: pq.write_table(table, path, compression="zstd"))
+        done += 1
+    return done
+
+
+def queue_main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """A caption-embedding worker: embeds the caption shards of its site queue until the budget ends."""
+    import sys
+
+    from huggingface_hub import HfFileSystem
+
+    from recovery.config import hf_token
+
+    parser = argparse.ArgumentParser(prog="python -m recovery caption-embed-queue", description=__doc__)
+    parser.add_argument("--work-dir", type=Path, required=True, help="the work folder of the site")
+    parser.add_argument("--job", required=True, help="the OAR job id of this worker")
+    parser.add_argument("--model", required=True, choices=layout.CAPTION_MODELS, help="the captions to embed")
+    parser.add_argument("--model-dir", type=Path, required=True, help="local copy of the embedding model")
+    parser.add_argument("--budget-minutes", type=float, required=True, help="claim no shard after this")
+    args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
+    fs = HfFileSystem(token=hf_token())
+    deadline = time.monotonic() + args.budget_minutes * 60
+    done = work_queue(
+        WorkSite(args.work_dir),
+        args.job,
+        HarrierEncoder(str(args.model_dir)),
+        fs,
+        model=args.model,
+        deadline=deadline,
+    )
+    print(f"{done} caption shards embedded", flush=True)

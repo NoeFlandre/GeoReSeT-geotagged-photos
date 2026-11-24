@@ -23,9 +23,18 @@ class Profile:
     project: str  # the uv project of the virtualenv
     model_file: str  # the file naming the model and its revision
     env_files: tuple[str, ...]  # the files the environment is built from: its fingerprint
+    items: str = "data"  # the Hub folder the work items come from: photo shards, or caption shards
+    command: str = "caption"  # the recovery command a worker runs
+    arg: str = ""  # the --model value of that command (the name, when empty)
 
 
 PREPARE = "georeset/scripts/g5k/prepare.sh"
+EMBED_ENV = (
+    "scripts/g5k/lfm-env/pyproject.toml",
+    "scripts/g5k/lfm-env/uv.lock",
+    "scripts/g5k/prepare.sh",
+    "src/recovery/harrier.txt",
+)
 PROFILES = {
     "gemma": Profile(
         name="gemma",
@@ -57,9 +66,29 @@ PROFILES = {
             "src/recovery/lfm.txt",
         ),
     ),
+    "lfm-embed": Profile(
+        name="lfm-embed",
+        folder=f"caption_embeddings/{layout.LFM}",
+        venv="georeset-embed-env",
+        model="georeset-embed-env/model",
+        prepare=PREPARE,
+        project="scripts/g5k/lfm-env",
+        model_file="src/recovery/harrier.txt",
+        env_files=EMBED_ENV,
+        items=f"captions/{layout.LFM}",
+        command="caption-embed-queue",
+        arg=layout.LFM,
+    ),
 }
 
 
 if __name__ == "__main__":  # pragma: no cover
     profile = PROFILES[sys.argv[1]]
-    print(profile.venv, profile.model, profile.project, profile.model_file)
+    print(
+        profile.venv,
+        profile.model,
+        profile.project,
+        profile.model_file,
+        profile.command,
+        profile.arg or profile.name,
+    )

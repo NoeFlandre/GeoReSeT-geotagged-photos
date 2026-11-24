@@ -17,4 +17,5 @@ def test_each_captioner_is_named_for_the_worker_command():
     assert {name: profile.name for name, profile in models.PROFILES.items()} == {
         "gemma": "gemma",
         "lfm": "lfm",
+        "lfm-embed": "lfm-embed",
     }

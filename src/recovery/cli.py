@@ -19,6 +19,7 @@ class Command:
     module: str
     summary: str
     takes_options: bool
+    attr: str = "main"  # the function of the module that runs the command
 
 
 COMMANDS: dict[str, Command] = {
@@ -40,6 +41,12 @@ COMMANDS: dict[str, Command] = {
         "recovery.platform_density",
         "photos per H3 cell of each platform against the cap of 1,000 (CPU)",
         takes_options=True,
+    ),
+    "caption-embed-queue": Command(
+        "recovery.caption_embed",
+        "Harrier embeddings of the caption shards of a site queue (GPU)",
+        takes_options=True,
+        attr="queue_main",
     ),
     "inat-port": Command(
         "recovery.inat_port",
@@ -108,7 +115,7 @@ def usage() -> str:
 
 def run(name: str, options: list[str]) -> None:
     command = COMMANDS[name]
-    step = importlib.import_module(command.module).main
+    step = getattr(importlib.import_module(command.module), command.attr)
     if command.takes_options:
         step(options)
     elif not options:
