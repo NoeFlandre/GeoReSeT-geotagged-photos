@@ -41,29 +41,14 @@ def select_drops(
     return dropped
 
 
-def main(argv: list[str] | None = None) -> None:  # pragma: no cover
-    """Select the photos above the cap in the index and write them to `dropped.parquet` in the work folder.
-
-    Nothing is changed on the Hub here: the drop itself is a separate step.
-    """
-    import argparse
-    from pathlib import Path
-
+def dropped_photos(api, fs) -> list[tuple[str, str, str]]:  # pragma: no cover
+    """(platform, photo id, shard) of every photo above the cap, read from the index on the Hub."""
     import h3.api.basic_int as h3_int
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-    from huggingface_hub import HfApi, HfFileSystem
 
     from recovery import hub
-    from recovery.config import hf_token, work_root
     from recovery.index import INDEX_PREFIX
     from recovery.platform_density import RESOLUTION
 
-    parser = argparse.ArgumentParser(prog="python -m recovery cap", description=__doc__)
-    parser.add_argument("--out", type=Path, default=work_root() / "cap")
-    args = parser.parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
     columns = ["platform", "photo_id", "lat", "lon", "status", "shard"]
     rows = [
         row
@@ -74,19 +59,40 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     cells = [
         (r["platform"], r["photo_id"], h3_int.latlng_to_cell(r["lat"], r["lon"], RESOLUTION)) for r in rows
     ]
-    dropped = select_drops(cells)
     shard_of = {(r["platform"], r["photo_id"]): r["shard"] for r in rows}
-    drops = sorted(dropped)
+    return [(p, i, shard_of[(p, i)]) for p, i in sorted(select_drops(cells))]
+
+
+def main(argv: list[str] | None = None) -> None:  # pragma: no cover
+    """Select the photos above the cap and write them to `dropped.parquet` in the work folder (a check).
+
+    Nothing is changed on the Hub here: the drop itself is `python -m recovery rewrite-cap`.
+    """
+    import argparse
+    from pathlib import Path
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from huggingface_hub import HfApi, HfFileSystem
+
+    from recovery.config import hf_token, work_root
+
+    parser = argparse.ArgumentParser(prog="python -m recovery cap", description=__doc__)
+    parser.add_argument("--out", type=Path, default=work_root() / "cap")
+    args = parser.parse_args(argv)
+    token = hf_token()
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    drops = dropped_photos(api, fs)
     table = pa.table(
         {
-            "platform": [p for p, _ in drops],
-            "photo_id": [i for _, i in drops],
-            "shard": [shard_of[pair] for pair in drops],
+            "platform": [p for p, _, _ in drops],
+            "photo_id": [i for _, i, _ in drops],
+            "shard": [s for _, _, s in drops],
         }
     )
     args.out.mkdir(parents=True, exist_ok=True)
     pq.write_table(table, args.out / "dropped.parquet")
     per_platform: dict[str, int] = {}
-    for platform, _ in drops:
+    for platform, _, _ in drops:
         per_platform[platform] = per_platform.get(platform, 0) + 1
-    print({"photos": len(rows), "dropped": len(drops), "per_platform": per_platform}, flush=True)
+    print({"dropped": len(drops), "per_platform": per_platform}, flush=True)

@@ -42,6 +42,11 @@ COMMANDS: dict[str, Command] = {
         "photos above the cap of 1,000 per H3 cell, selected with a fixed seed (no change on the Hub)",
         takes_options=True,
     ),
+    "rewrite-cap": Command(
+        "recovery.rewrite",
+        "remove the photos above the cap from the shards, the index and the flags",
+        takes_options=True,
+    ),
     "platform-density": Command(
         "recovery.platform_density",
         "photos per H3 cell of each platform against the cap of 1,000 (CPU)",
