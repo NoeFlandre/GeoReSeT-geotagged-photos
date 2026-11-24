@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pyarrow as pa
+import pyarrow.parquet as pq
 from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image
 
@@ -248,3 +249,24 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
 if __name__ == "__main__":
     main(sys.argv[1:])
+
+
+def missing_subsets(flags: pl.DataFrame, have: set[str]) -> list[str]:
+    """The shards (`<source>/<shard>`) with flagged photos whose subset file is not on the Hub yet."""
+    flagged = flags.filter(pl.col("candidate") & in_band(pl.col("score")))
+    shards = sorted({shard.removeprefix("data/") for shard in flagged.get_column("shard").to_list()})
+    return [shard for shard in shards if shard not in have]
+
+
+def repair(api: HubApi, fs: HubFs, work: Path, missing: Sequence[str]) -> int:  # pragma: no cover
+    """Write the subset file of each shard in `missing`, and commit them. Returns the files written."""
+    adds: list[tuple[Path, str]] = []
+    for item in missing:
+        _, subset = check(hub.read_table(fs, f"data/{item}"), item)
+        if subset is not None:
+            local = work / "shape360" / item.replace("/", "-")
+            local.parent.mkdir(parents=True, exist_ok=True)
+            pq.write_table(subset, local, compression="zstd")
+            adds.append((local, f"shape360/{item}"))
+    hub.commit(api, adds, [], f"shape360: subsets of {len(adds)} shards that had none")
+    return len(adds)

@@ -114,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         summary = json.loads(
             Path(
                 hf_hub_download(
-                    hub.REPO, "platform_density_audit/report.json", repo_type="dataset", token=token
+                    hub.REPO, "audits/platform_density/report.json", repo_type="dataset", token=token
                 )
             ).read_text()
         )
@@ -130,7 +130,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         repo_id=hub.REPO,
         repo_type="dataset",
         folder_path=out,
-        path_in_repo="platform_density_audit",
+        path_in_repo="audits/platform_density",
         commit_message="Platform density audit: report and figures",
     )
     print(markdown(summary), flush=True)
