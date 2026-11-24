@@ -249,6 +249,7 @@ def render(
     thresholds: dict[str, tuple[float, ...]] | None = None,
     captioned: set[str] | frozenset[str] = frozenset(),
     lengths: pl.DataFrame = NO_LENGTHS,
+    lfm_lengths: pl.DataFrame = NO_LENGTHS,
 ) -> str:
     """The card: template text with every statistic filled from the index, the shape flags, the scores, the
     captioned shards and the caption lengths."""
@@ -272,6 +273,7 @@ def render(
         landscape_score_table=landscape_score_table(scores, thresholds or {}),
         **caption_stats(index, set(captioned)),
         **caption_text_stats(lengths),
+        **{f"lfm_{key}": value for key, value in caption_text_stats(lfm_lengths).items()},
     )
 
 
@@ -311,7 +313,8 @@ def write_card(
     template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
     target = card_dir / "README.md"
     lengths = _read_lengths(index_folder.parent / "captions" / layout.GEMMA)
-    text = render(index, template, date.today(), shape, scores, thresholds, captioned, lengths)
+    lfm_lengths = _read_lengths(index_folder.parent / "captions" / layout.LFM)
+    text = render(index, template, date.today(), shape, scores, thresholds, captioned, lengths, lfm_lengths)
     target.write_text(text, encoding="utf-8")
     return target
 
@@ -330,7 +333,12 @@ def pull_parquet(work: Path, token: str | None) -> None:  # pragma: no cover
     snapshot_download(
         hub.REPO,
         repo_type="dataset",
-        allow_patterns=["index/*.parquet", "scores/*/*.parquet", f"captions/{layout.GEMMA}/*/*.parquet"],
+        allow_patterns=[
+            "index/*.parquet",
+            "scores/*/*.parquet",
+            f"captions/{layout.GEMMA}/*/*.parquet",
+            f"captions/{layout.LFM}/*/*.parquet",
+        ],
         local_dir=work,
         token=token,
         max_workers=16,

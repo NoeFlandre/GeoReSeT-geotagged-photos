@@ -23,8 +23,12 @@ configs:
   data_files: "captions/gemma-4-E4B-it/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
+- config_name: captions_lfm
+  data_files: "captions/LFM3-VL-2B/*/*.parquet"
 - config_name: caption_embeddings
   data_files: "caption_embeddings/gemma-4-E4B-it/*/*.parquet"
+- config_name: caption_embeddings_lfm
+  data_files: "caption_embeddings/LFM3-VL-2B/*/*.parquet"
 - config_name: scores
   data_files: "scores/*/*.parquet"
 - config_name: shape360
@@ -79,9 +83,11 @@ Every table joins on `platform` and `photo_id`.
 |---|---|---|
 | `flickr`, `mapillary` | photo | the image, its coordinates, date, license and source link |
 | `inat_landscape` | photo | a landscape subset of iNaturalist (see below), same columns |
-| `captions` | photo | a one-paragraph description written by a vision language model |
+| `captions` | photo | a one-paragraph description written by Gemma 4 E4B |
+| `captions_lfm` | photo | a second one-paragraph description, written by LFM3-VL-2B |
 | `embeddings` | photo | a SigLIP2 image embedding, 768 numbers |
-| `caption_embeddings` | caption | a text embedding of the caption, 1,024 numbers |
+| `caption_embeddings` | caption | a text embedding of a Gemma caption, 1,024 numbers |
+| `caption_embeddings_lfm` | caption | a text embedding of an LFM caption, 1,024 numbers |
 | `scores` | photo | how much the photo looks like a landscape, from 0 to 1 |
 | `shape360` | photo | photos that look like 360° panoramas |
 | `index` | link | every link of the source table, stored or not, and why |
@@ -102,8 +108,11 @@ licenses are copied from the source table and not corrected.
 
 ## Captions
 
-Each stored photo has one paragraph of plain English saying what it shows: the kind of image (photo, drawing,
-map...), the main ground cover in front, then the rest of the scene.
+Each stored photo has two captions, one per model: `captions` (Gemma) and `captions_lfm` (LFM). Each is one
+paragraph of plain English saying what it shows: the kind of image (photo, drawing, map...), the main ground
+cover in front, then the rest of the scene.
+
+### Gemma captions (`captions`)
 
 {caption_words_total} words in {caption_count} captions: {caption_words_mean} words and
 {caption_sentences_mean} sentences per caption on average, from {caption_words_range} words.
@@ -119,7 +128,26 @@ repository. Sampling follows the model card (temperature 1.0, top_p 0.95, top_k 
 platform and the photo id, so a photo always gets the same seed. Each row keeps the prompt, model, revision,
 sampling settings, token counts and code commit that produced it.
 
-Each caption also has a text embedding (`caption_embeddings`): [microsoft/harrier-oss-v1-0.6b](https://huggingface.co/microsoft/harrier-oss-v1-0.6b) (1,024 numbers, last-token pooling, L2-normalised, stored as float16), computed on the caption behind the GeoReSeT corpus instruction `Instruct: Identify the land use or land cover described`, on Grid'5000 GPUs (CPU for some).
+### LFM captions (`captions_lfm`)
+
+{lfm_caption_words_total} words in {lfm_caption_count} captions: {lfm_caption_words_mean} words and
+{lfm_caption_sentences_mean} sentences per caption on average, from {lfm_caption_words_range} words.
+
+{lfm_caption_length_table}
+
+How they were written: [LiquidAI/LFM3-VL-2B](https://huggingface.co/LiquidAI/LFM3-VL-2B) at revision `23387beda43c`,
+served by vLLM 0.34.0 in bfloat16 on [Grid'5000](https://www.grid5000.fr) GPUs, thinking off, each photo scaled to
+280 visual tokens, with the sampling settings of its model card (temperature 0.1, top_k 50, repetition penalty
+1.1). Each row keeps the prompt, model, revision, sampling settings, token counts and code commit that produced it.
+
+### Caption embeddings
+
+Each caption has a text embedding: `caption_embeddings` for the Gemma captions and `caption_embeddings_lfm` for
+the LFM captions. The model is [microsoft/harrier-oss-v1-0.6b](https://huggingface.co/microsoft/harrier-oss-v1-0.6b)
+(1,024 numbers, last-token pooling, L2-normalised, stored as float16), computed on the caption behind the GeoReSeT
+corpus instruction `Instruct: Identify the land use or land cover described`, on Grid'5000 GPUs.
+
+The captions are written by machines and nobody checked them: they can be wrong.
 
 The captions are written by a machine and nobody checked them: they can be wrong.
 
@@ -238,8 +266,8 @@ eye, so treat it as a first pass.
 | `bytes` | size of the image |
 | `scene_id`, `cluster_id` | scene and cluster in the GeoReSeT corpus, when known |
 | `origin` | where the row came from: `raw`, `cluster_sample` or `inat_landscape` |
-| `caption`, `finish_reason`, `n_new_tokens` | `captions`: the paragraph, why it stopped, its length in tokens |
-| `embedding` | `embeddings`: 768 numbers |
+| `caption`, `finish_reason`, `n_new_tokens` | `captions`, `captions_lfm`: the paragraph, why it stopped, its length in tokens |
+| `embedding` | `embeddings`: 768 numbers; `caption_embeddings`, `caption_embeddings_lfm`: 1,024 numbers |
 | `score_landscape` | `scores`: the landscape score |
 | `shard` | `index`: file that holds the photo |
 

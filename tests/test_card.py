@@ -234,3 +234,23 @@ def test_write_card_reads_the_caption_files_beside_the_index(tmp_path):
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{caption_count} {caption_words_total}", encoding="utf-8")
     assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 13"
+
+
+def test_the_card_fills_the_lfm_caption_statistics_from_its_own_captions():
+    lfm = card.caption_lengths(CAPTIONS.lazy()).collect()
+    index = pl.DataFrame(
+        {
+            "platform": ["flickr"],
+            "photo_id": ["1"],
+            "status": ["ok"],
+            "bytes": [1],
+            "license": ["x"],
+            "embedded": [True],
+            "shard": ["flickr/shard-00000.parquet"],
+            "origin": ["raw"],
+            "lat": [0.0],
+            "lon": [0.0],
+        }
+    )
+    text = card.render(index, "{lfm_caption_count} LFM captions", date(2026, 1, 1), lfm_lengths=lfm)
+    assert text.startswith("3 LFM captions")
