@@ -2,9 +2,19 @@ from recovery import layout
 from recovery.g5k import models
 
 
-def test_gemma_publishes_its_captions_to_its_model_folder():
+def test_each_captioner_publishes_its_captions_to_its_model_folder():
     assert models.PROFILES["gemma"].folder == f"captions/{layout.GEMMA}"
+    assert models.PROFILES["lfm"].folder == f"captions/{layout.LFM}"
 
 
-def test_each_model_is_named_for_the_worker_command():
-    assert {name: profile.name for name, profile in models.PROFILES.items()} == {"gemma": "gemma"}
+def test_lfm_runs_in_its_own_environment_with_the_model_in_it():
+    lfm = models.PROFILES["lfm"]
+    assert lfm.venv == "georeset-lfm-env" and lfm.model == "georeset-lfm-env/model"
+    assert lfm.project == "scripts/g5k/lfm-env" and lfm.model_file == "src/recovery/lfm.txt"
+
+
+def test_each_captioner_is_named_for_the_worker_command():
+    assert {name: profile.name for name, profile in models.PROFILES.items()} == {
+        "gemma": "gemma",
+        "lfm": "lfm",
+    }

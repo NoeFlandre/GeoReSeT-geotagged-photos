@@ -265,7 +265,7 @@ def test_a_site_without_its_environment_is_prepared_and_blocked_after_a_failure(
     (grid.site("sophia").root / "READY").unlink()
     dispatcher = make(grid, tmp_path, pools=(MUSA,))
     dispatcher.cycle(NOW)
-    assert grid.submitted[0][1][-1] == "bash georeset/scripts/g5k/prepare.sh fp"
+    assert grid.submitted[0][1][-1] == "bash georeset/scripts/g5k/prepare.sh fp gemma"
     prepare_id = next(iter(grid.jobs["sophia"]))
     grid.end("sophia", prepare_id)
     grid.submitted.clear()
@@ -439,6 +439,8 @@ def _main_setup(grid, tmp_path, monkeypatch):
 
 def _main_args(tmp_path, job_id):
     return [
+        "--model",
+        "gemma",
         "--site",
         "nancy",
         "--job-id",

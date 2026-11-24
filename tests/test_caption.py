@@ -363,3 +363,24 @@ def test_generate_completions_sends_one_sampling_setting_per_seed_and_reads_each
 def test_settings_for_gemma_name_the_gemma_model():
     settings = caption.settings_for("gemma", "caption-v2", "abc")
     assert (settings.model, settings.model_revision) == (caption.MODEL, caption.MODEL_REVISION)
+
+
+def test_fit_to_budget_caps_a_photo_at_the_visual_tokens_of_its_block_size():
+    photo = Image.new("RGB", (1024, 576))
+    fitted = caption.fit_to_budget(photo, tokens=280, pixels_per_token=32)
+    assert (fitted.size[0] // 32) * (fitted.size[1] // 32) <= 280
+    assert abs(fitted.size[0] / fitted.size[1] - 1024 / 576) < 0.1
+
+
+def test_fit_to_budget_leaves_a_photo_within_budget_as_it_is():
+    photo = Image.new("RGB", (256, 256))
+    assert caption.fit_to_budget(photo, tokens=280, pixels_per_token=32) is photo
+
+
+def test_settings_for_lfm_name_the_lfm_model():
+    settings = caption.settings_for("lfm", "caption-v2", "abc")
+    assert (settings.model, settings.model_revision) == (caption.LFM_MODEL, caption.LFM_REVISION)
+
+
+def test_both_captioners_are_registered_under_their_model_names():
+    assert set(caption.captioner_classes()) == {"gemma", "lfm"}

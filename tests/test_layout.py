@@ -7,9 +7,13 @@ def test_a_flat_folder_holds_each_source_directly():
 
 
 def test_the_caption_folders_hold_each_model_then_each_source():
-    assert layout.source_folders("captions", "flickr") == ["captions/gemma-4-E4B-it/flickr/"]
+    assert layout.source_folders("captions", "flickr") == [
+        "captions/gemma-4-E4B-it/flickr/",
+        "captions/LFM3-VL-2B/flickr/",
+    ]
     assert layout.source_folders("caption_embeddings", "flickr") == [
-        "caption_embeddings/gemma-4-E4B-it/flickr/"
+        "caption_embeddings/gemma-4-E4B-it/flickr/",
+        "caption_embeddings/LFM3-VL-2B/flickr/",
     ]
 
 

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -86,6 +87,25 @@ SCHEMA = pa.schema(
         pa.field("generated_at", pa.string()),
     ]
 )
+
+
+LFM_MODEL = "LiquidAI/LFM3-VL-2B"
+LFM_REVISION = "23387beda43c60310348e83e25f78f33c3140d3a"
+MODEL_SOURCES = {"gemma": (MODEL, MODEL_REVISION), "lfm": (LFM_MODEL, LFM_REVISION)}
+PIXELS_PER_VISUAL_TOKEN = 32  # LFM3-VL: 16-pixel patches, a 2 x 2 block of them per visual token
+LFM_SAMPLING = {"temperature": 0.1, "top_k": 50, "top_p": 1.0, "repetition_penalty": 1.1}  # its model card
+
+
+def fit_to_budget(image: Image.Image, tokens: int, pixels_per_token: int) -> Image.Image:
+    """The photo scaled down, keeping its shape, to at most `tokens` visual tokens of `pixels_per_token`
+    squares. A photo already within the budget is returned as it is."""
+    width, height = image.size
+    if (width // pixels_per_token) * (height // pixels_per_token) <= tokens:
+        return image
+    scale = math.sqrt(tokens / ((width / pixels_per_token) * (height / pixels_per_token)))
+    new_width = max(pixels_per_token, int(width * scale) // pixels_per_token * pixels_per_token)
+    new_height = max(pixels_per_token, int(height * scale) // pixels_per_token * pixels_per_token)
+    return image.resize((new_width, new_height), Image.Resampling.BICUBIC)
 
 
 @dataclass(frozen=True)
@@ -448,14 +468,14 @@ class VllmCaptioner:  # pragma: no cover
         return generate_completions(self._llm, inputs, seeds, max_new_tokens)
 
 
-MODELS = ("gemma",)
+MODELS = ("gemma", "lfm")
 
 
 def settings_for(
     model: str, prompt_version: str, code_commit: str, max_new_tokens: int = MAX_NEW_TOKENS
 ) -> Settings:
     """The settings of a captioner by its name, with the prompt of `prompt_version`."""
-    name, revision = MODEL, MODEL_REVISION
+    name, revision = MODEL_SOURCES[model]
     return Settings(
         prompt_version,
         load_prompt(prompt_version),
@@ -466,9 +486,78 @@ def settings_for(
     )
 
 
+def captioner_classes() -> dict[str, type]:
+    """The captioner of each model name. Every captioner serves its model under the budgets of this module."""
+    return {"gemma": VllmCaptioner, "lfm": TransformersCaptioner}
+
+
 def captioner_for(model: str, prompt: str, model_dir: Path, sizes: Tuning) -> Captioner:  # pragma: no cover
     """The captioner of a model name, loaded on the GPU of the job."""
-    return VllmCaptioner(prompt, model_dir, sizes)
+    return captioner_classes()[model](prompt, model_dir, sizes)
+
+
+class TransformersCaptioner:  # pragma: no cover
+    """LFM3-VL-2B with transformers on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
+
+    vLLM does not serve this model yet. Each photo is first scaled to IMAGE_BUDGET visual tokens, as the Gemma
+    captioner keeps them. A batch takes one seed for all its photos, since transformers draws one stream per
+    batch; the seed of a photo therefore depends on its batch.
+    """
+
+    def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        self._torch = torch
+        self._processor = AutoProcessor.from_pretrained(str(model_dir), trust_remote_code=True)
+        self._processor.tokenizer.padding_side = "left"
+        self._model = AutoModelForImageTextToText.from_pretrained(
+            str(model_dir), dtype=torch.bfloat16, device_map="cuda", trust_remote_code=True
+        ).eval()
+        self._prompt = prompt
+
+    def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
+        messages = [
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "image": fit_to_budget(image, IMAGE_BUDGET, PIXELS_PER_VISUAL_TOKEN),
+                        },
+                        {"type": "text", "text": self._prompt},
+                    ],
+                }
+            ]
+            for image in images
+        ]
+        inputs = self._processor.apply_chat_template(
+            messages,
+            add_generation_prompt=True,
+            tokenize=True,
+            return_dict=True,
+            return_tensors="pt",
+            padding=True,
+            enable_thinking=False,
+        ).to(self._model.device)
+        self._torch.manual_seed(seeds[0])
+        with self._torch.inference_mode():
+            output = self._model.generate(
+                **inputs, do_sample=True, max_new_tokens=max_new_tokens, **LFM_SAMPLING
+            )
+        new = output[:, inputs["input_ids"].shape[1] :]
+        texts = self._processor.batch_decode(new, skip_special_tokens=True)
+        stops = self._model.generation_config.eos_token_id
+        stops = set(stops if isinstance(stops, list) else [stops])
+        completions = []
+        for row, text in zip(new.tolist(), texts, strict=True):
+            hits = [i for i, token in enumerate(row) if token in stops]
+            if hits:
+                completions.append(Completion(text.strip(), hits[0] + 1, "stop"))
+            else:
+                completions.append(Completion(text.strip(), len(row), "length"))
+        return completions
 
 
 def drop_weights(model_dir: Path) -> None:

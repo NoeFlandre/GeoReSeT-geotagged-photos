@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Prepares the caption environment of a site, in a CPU job the dispatcher submits there:
-#   ~/georeset-env/venv.tar.zst   the caption-env virtualenv (vLLM), unpacked by each worker on its node
-#   ~/georeset-env/model          the model files of src/recovery/model.txt
+# Prepares the caption environment of one captioner on a site, in a CPU job the dispatcher submits there:
+#   ~/<venv>/venv.tar.zst   the captioner's virtualenv, unpacked by each worker on its node
+#   ~/<venv>/model          the model files named by the captioner's model file (recovery/g5k/models.py)
 # then writes FINGERPRINT to ~/georeset-work/READY. About 20 GB in all, under the 25 GB home quota.
-#   bash georeset/scripts/g5k/prepare.sh FINGERPRINT
+#   bash georeset/scripts/g5k/prepare.sh FINGERPRINT CAPTIONER
 set -euo pipefail
-FINGERPRINT="${1:?usage: prepare.sh FINGERPRINT}"
+FINGERPRINT="${1:?usage: prepare.sh FINGERPRINT CAPTIONER}"
+CAPTIONER="${2:?usage: prepare.sh FINGERPRINT CAPTIONER}"
 CODE="$HOME/georeset"
-ENV="$HOME/georeset-env"
+read -r VENV _ PROJECT MODEL_FILE < <(PYTHONPATH="$CODE/src" python3 -m recovery.g5k.models "$CAPTIONER")
+ENV="$HOME/$VENV"
 NEW="$ENV.new"
 BUILD="/tmp/georeset-prepare-${OAR_JOB_ID:-$$}"
 trap 'rm -rf "$BUILD" "$NEW"' EXIT
@@ -16,11 +18,11 @@ mkdir -p "$BUILD/bin" "$NEW" "$HOME/georeset-work"
 
 curl -LsSf https://astral.sh/uv/0.11.32/install.sh | env UV_INSTALL_DIR="$BUILD/bin" UV_NO_MODIFY_PATH=1 sh -s -- -q
 export UV_CACHE_DIR="$BUILD/cache" UV_PROJECT_ENVIRONMENT="$BUILD/venv" UV_PYTHON_PREFERENCE=only-system UV_LINK_MODE=copy
-"$BUILD/bin/uv" sync --project "$CODE/scripts/g5k/caption-env" --frozen --python /usr/bin/python3 -q
+"$BUILD/bin/uv" sync --project "$CODE/$PROJECT" --frozen --python /usr/bin/python3 -q
 tar -C "$BUILD" -cf - venv | zstd -q -T0 -3 -o "$NEW/venv.tar.zst"
 
 # The model is kept when its revision did not change, so a new environment does not download it again.
-read -r MODEL_REF < "$CODE/src/recovery/model.txt"
+read -r MODEL_REF < "$CODE/$MODEL_FILE"
 if [ "$(cat "$ENV/model.ref" 2>/dev/null)" = "$MODEL_REF" ]; then
     mv "$ENV/model" "$NEW/model"
 else

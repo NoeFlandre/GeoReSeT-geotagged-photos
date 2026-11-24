@@ -7,7 +7,8 @@ embeddings are one folder per caption model, then per platform: folder/<model>/<
 from __future__ import annotations
 
 GEMMA = "gemma-4-E4B-it"  # the captions of google/gemma-4-E4B-it
-CAPTION_MODELS = (GEMMA,)
+LFM = "LFM3-VL-2B"  # the captions of LiquidAI/LFM3-VL-2B
+CAPTION_MODELS = (GEMMA, LFM)
 MODEL_FOLDERS = ("captions", "caption_embeddings")
 
 

@@ -288,7 +288,7 @@ class Dispatcher:
             argv = oar.worker_command(target, kind, walltime, command)
             self._submit(target.site, argv, f"{target.site}/{target.cluster}", "worker", now)
         for site, kind in step.prepare:
-            command = f"bash {self.profile.prepare} {self.fingerprint}"
+            command = f"bash {self.profile.prepare} {self.fingerprint} {self.profile.name}"
             self._submit(
                 site,
                 oar.prepare_command(kind, oar.PREPARE_WALLTIME, command),
@@ -390,7 +390,7 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--site", required=True, help="the site this dispatcher runs on")
-    parser.add_argument("--model", choices=tuple(models.PROFILES), default="gemma", help="the captioner")
+    parser.add_argument("--model", choices=tuple(models.PROFILES), default="lfm", help="the captioner")
     parser.add_argument("--job-id", required=True, help="the OAR job of this dispatcher")
     parser.add_argument("--budget-minutes", type=float, required=True, help="stop after this many minutes")
     parser.add_argument("--poll-seconds", type=float, default=POLL_S)

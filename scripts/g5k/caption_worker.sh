@@ -9,7 +9,7 @@ COMMIT="${2:?usage: caption_worker.sh BUDGET_MINUTES CODE_COMMIT MODEL}"
 NAME="${3:?usage: caption_worker.sh BUDGET_MINUTES CODE_COMMIT MODEL}"
 JOB="${OAR_JOB_ID:?run as an OAR job}"
 # The site folders of the model (recovery/g5k/models.py): its virtualenv and its model files.
-read -r VENV MODEL_FOLDER < <(PYTHONPATH="$HOME/georeset/src" python3 -m recovery.g5k.models "$NAME")
+read -r VENV MODEL_FOLDER _ _ < <(PYTHONPATH="$HOME/georeset/src" python3 -m recovery.g5k.models "$NAME")
 ENV="$HOME/$VENV"
 # The virtualenv (about 9 GB) goes to the node's disk when it has 30 GB free, to memory otherwise.
 LOCAL="/tmp/georeset-$JOB"
