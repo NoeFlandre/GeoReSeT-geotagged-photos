@@ -384,3 +384,26 @@ def test_settings_for_lfm_name_the_lfm_model():
 
 def test_both_captioners_are_registered_under_their_model_names():
     assert set(caption.captioner_classes()) == {"gemma", "lfm"}
+
+
+def test_generate_completions_uses_the_sampling_given_by_the_captioner(monkeypatch):
+    import sys
+    import types
+
+    class SamplingParams:
+        def __init__(self, **settings):
+            self.settings = settings
+
+    class Output:
+        text, token_ids, finish_reason = "a", [1], "stop"
+
+    class Llm:
+        def generate(self, inputs, params, use_tqdm):
+            self.params = params
+            return [types.SimpleNamespace(outputs=[Output])]
+
+    monkeypatch.setitem(sys.modules, "vllm", types.SimpleNamespace(SamplingParams=SamplingParams))
+    llm = Llm()
+    caption.generate_completions(llm, ["in"], [3], 8, sampling=caption.LFM_SAMPLING)
+    assert llm.params[0].settings["temperature"] == 0.1
+    assert llm.params[0].settings["repetition_penalty"] == 1.1

@@ -400,16 +400,14 @@ def work(
     return done
 
 
-def generate_completions(llm, inputs: list, seeds: list[int], max_new_tokens: int) -> list[Completion]:
+def generate_completions(
+    llm, inputs: list, seeds: list[int], max_new_tokens: int, sampling: dict | None = None
+) -> list[Completion]:
     """One completion per input, each sampled with its own seed. `llm` is a vLLM engine (see load_engine)."""
     from vllm import SamplingParams  # ty: ignore[import-not-found]
 
-    params = [
-        SamplingParams(
-            temperature=TEMPERATURE, top_p=TOP_P, top_k=TOP_K, max_tokens=max_new_tokens, seed=seed
-        )
-        for seed in seeds
-    ]
+    settings = sampling or {"temperature": TEMPERATURE, "top_p": TOP_P, "top_k": TOP_K}
+    params = [SamplingParams(**settings, max_tokens=max_new_tokens, seed=seed) for seed in seeds]
     outputs = llm.generate(inputs, params, use_tqdm=False)
     return [
         Completion(
@@ -488,7 +486,7 @@ def settings_for(
 
 def captioner_classes() -> dict[str, type]:
     """The captioner of each model name. Every captioner serves its model under the budgets of this module."""
-    return {"gemma": VllmCaptioner, "lfm": TransformersCaptioner}
+    return {"gemma": VllmCaptioner, "lfm": LfmCaptioner}
 
 
 def captioner_for(model: str, prompt: str, model_dir: Path, sizes: Tuning) -> Captioner:  # pragma: no cover
@@ -496,68 +494,34 @@ def captioner_for(model: str, prompt: str, model_dir: Path, sizes: Tuning) -> Ca
     return captioner_classes()[model](prompt, model_dir, sizes)
 
 
-class TransformersCaptioner:  # pragma: no cover
-    """LFM3-VL-2B with transformers on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
+class LfmCaptioner:  # pragma: no cover
+    """LFM3-VL-2B served by vLLM on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
 
-    vLLM does not serve this model yet. Each photo is first scaled to IMAGE_BUDGET visual tokens, as the Gemma
-    captioner keeps them. A batch takes one seed for all its photos, since transformers draws one stream per
-    batch; the seed of a photo therefore depends on its batch.
+    Each photo is first scaled to IMAGE_BUDGET visual tokens, as the Gemma captioner keeps them.
+    Sampling follows the model card (LFM_SAMPLING).
     """
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
-        import torch
-        from transformers import AutoModelForImageTextToText, AutoProcessor
+        from transformers import AutoProcessor
 
-        self._torch = torch
         self._processor = AutoProcessor.from_pretrained(str(model_dir), trust_remote_code=True)
-        self._processor.tokenizer.padding_side = "left"
-        self._model = AutoModelForImageTextToText.from_pretrained(
-            str(model_dir), dtype=torch.bfloat16, device_map="cuda", trust_remote_code=True
-        ).eval()
-        self._prompt = prompt
+        self._llm = load_engine(model_dir, sizes)
+        self._text = self._processor.apply_chat_template(
+            [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}],
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
 
     def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
-        messages = [
-            [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "image": fit_to_budget(image, IMAGE_BUDGET, PIXELS_PER_VISUAL_TOKEN),
-                        },
-                        {"type": "text", "text": self._prompt},
-                    ],
-                }
-            ]
+        inputs = [
+            {
+                "prompt": self._text,
+                "multi_modal_data": {"image": fit_to_budget(image, IMAGE_BUDGET, PIXELS_PER_VISUAL_TOKEN)},
+            }
             for image in images
         ]
-        inputs = self._processor.apply_chat_template(
-            messages,
-            add_generation_prompt=True,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
-            padding=True,
-            enable_thinking=False,
-        ).to(self._model.device)
-        self._torch.manual_seed(seeds[0])
-        with self._torch.inference_mode():
-            output = self._model.generate(
-                **inputs, do_sample=True, max_new_tokens=max_new_tokens, **LFM_SAMPLING
-            )
-        new = output[:, inputs["input_ids"].shape[1] :]
-        texts = self._processor.batch_decode(new, skip_special_tokens=True)
-        stops = self._model.generation_config.eos_token_id
-        stops = set(stops if isinstance(stops, list) else [stops])
-        completions = []
-        for row, text in zip(new.tolist(), texts, strict=True):
-            hits = [i for i, token in enumerate(row) if token in stops]
-            if hits:
-                completions.append(Completion(text.strip(), hits[0] + 1, "stop"))
-            else:
-                completions.append(Completion(text.strip(), len(row), "length"))
-        return completions
+        return generate_completions(self._llm, inputs, seeds, max_new_tokens, sampling=LFM_SAMPLING)
 
 
 def drop_weights(model_dir: Path) -> None:
