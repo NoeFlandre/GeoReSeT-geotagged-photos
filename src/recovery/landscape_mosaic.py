@@ -29,7 +29,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from recovery import embed, hub
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
-from recovery.landscape_score import PROMPT, SCORE, SCORES_DIR, load_thresholds
+from recovery.landscape_score import SCORE, SCORES_DIR, VERSION, load_thresholds
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 PUBLISHED: tuple[str, ...] = tuple(s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE)
@@ -233,7 +233,7 @@ def draw(title: str, rows: Sequence[tuple[str, list[Image.Image]]]) -> Image.Ima
 
 
 def _title(source: str, detail: str) -> str:
-    return f'{source}: landscape score, "{PROMPT}", {detail}'
+    return f"{source}: landscape score {VERSION}, {detail}"
 
 
 def preview(api: HubApi, fs: HubFs, out: Path) -> list[Path]:  # pragma: no cover

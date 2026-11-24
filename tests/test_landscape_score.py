@@ -7,14 +7,16 @@ import pytest
 from fakes import FakeHub
 
 from recovery import embed, landscape_score
-from recovery.landscape_score import Prompt
+from recovery.landscape_score import NEGATIVES, POSITIVE, PROMPTS, combined, negative_maxima, probabilities
 
 E1 = np.eye(embed.DIM)[0]
 E2 = np.eye(embed.DIM)[1]
 
 
-def _prompt(scale=2.0, bias=-1.0, vector=E1):
-    return Prompt(vector=vector, scale=scale, bias=bias)
+def _prompts(scale=2.0, bias=-1.0):
+    """One prompt per axis: a photo along axis j has cosine 1 with prompt j and 0 with the others."""
+    count = len(PROMPTS)
+    return landscape_score.Prompts(vectors=np.eye(embed.DIM)[:count], scale=scale, bias=bias)
 
 
 def _embedding_table(rows):
@@ -32,57 +34,110 @@ def _sigmoid(x):
     return 1.0 / (1.0 + np.exp(-x))
 
 
-def test_scores_are_the_sigmoid_of_scale_times_cosine_plus_bias():
-    embeddings = np.stack([E1, -E1, E2])
-    scores = landscape_score.landscape_scores(embeddings, _prompt(scale=2.0, bias=-1.0))
-    assert scores == pytest.approx([_sigmoid(1.0), _sigmoid(-3.0), _sigmoid(-1.0)])
+def test_probabilities_are_the_sigmoid_of_scale_times_cosine_plus_bias():
+    probs = probabilities(E1[None, :], _prompts(scale=2.0, bias=-1.0))
+    assert probs.shape == (1, len(PROMPTS))
+    assert probs[0, 0] == pytest.approx(_sigmoid(1.0))
+    assert probs[0, 1:] == pytest.approx([_sigmoid(-1.0)] * len(NEGATIVES))
 
 
-def test_scores_do_not_depend_on_the_length_of_the_embeddings():
-    scores = landscape_score.landscape_scores(np.stack([5 * E1, E1]), _prompt())
-    assert scores[0] == pytest.approx(scores[1])
-
-
-def test_a_zero_embedding_scores_the_bias_alone():
-    scores = landscape_score.landscape_scores(np.zeros((1, embed.DIM)), _prompt(scale=3.0, bias=-2.0))
-    assert scores == pytest.approx([_sigmoid(-2.0)])
+def test_a_zero_embedding_gives_the_bias_alone_for_every_prompt():
+    probs = probabilities(np.zeros((1, embed.DIM)), _prompts(scale=3.0, bias=-2.0))
+    assert probs == pytest.approx(np.full((1, len(PROMPTS)), _sigmoid(-2.0)))
 
 
 def test_sigmoid_is_stable_for_large_logits():
     assert landscape_score.sigmoid(np.array([-1000.0, 1000.0])) == pytest.approx([0.0, 1.0])
 
 
+def test_combined_is_the_positive_times_one_minus_the_strongest_negative():
+    assert combined(np.array([[0.8, 0.5, 0.2]])) == pytest.approx([0.4])
+
+
+def test_a_strong_negative_zeroes_the_score_whatever_the_positive():
+    assert combined(np.array([[0.99, 1.0, 0.0]])) == pytest.approx([0.0])
+
+
+def test_a_weaker_negative_leaves_the_score_unchanged():
+    assert combined(np.array([[0.8, 0.5]])) == pytest.approx(combined(np.array([[0.8, 0.5, 0.1]])))
+
+
+def test_without_negative_signal_the_score_is_the_positive_probability():
+    assert combined(np.array([[0.7, 0.0, 0.0]])) == pytest.approx([0.7])
+
+
+def test_negative_maxima_names_the_strongest_negative_of_each_photo():
+    probs = np.array([[0.9, 0.1, 0.6, 0.2], [0.9, 0.3, 0.1, 0.7]])
+    assert negative_maxima(probs).tolist() == [1, 2]
+
+
+def test_the_positive_prompt_is_the_landscape_and_each_negative_is_one_sentence():
+    assert (POSITIVE, *NEGATIVES) == PROMPTS
+    assert POSITIVE == "a photo of a landscape"
+    assert len(NEGATIVES) == 9
+    for sentence in NEGATIVES:
+        assert sentence.endswith(".") and "\n" not in sentence
+
+
+def test_no_negative_names_a_built_structure_or_a_timestamp():
+    text = " ".join(NEGATIVES).lower()
+    assert not any(word in text for word in ("building", "church", "monument", "timestamp", "temperature"))
+
+
+def test_landscape_scores_are_the_combined_probabilities():
+    embeddings = np.stack([E1, E2, -E1])
+    prompts = _prompts()
+    assert landscape_score.landscape_scores(embeddings, prompts) == pytest.approx(
+        combined(probabilities(embeddings, prompts))
+    )
+
+
 def test_no_embeddings_give_no_scores():
-    assert landscape_score.landscape_scores(np.zeros((0, embed.DIM)), _prompt()).shape == (0,)
+    assert landscape_score.landscape_scores(np.zeros((0, embed.DIM)), _prompts()).shape == (0,)
 
 
 def test_score_table_has_one_row_per_photo_and_the_score_schema():
     table = _embedding_table([("flickr", "1", E1), ("mapillary", "2", E2)])
-    scored = landscape_score.score_table(table, _prompt(scale=2.0, bias=-1.0))
+    prompts = _prompts()
+    scored = landscape_score.score_table(table, prompts)
     assert scored.schema.names == ["platform", "photo_id", "score_landscape"]
     assert scored.column("score_landscape").type == pa.float64()
     assert scored.column("platform").to_pylist() == ["flickr", "mapillary"]
     assert scored.column("photo_id").to_pylist() == ["1", "2"]
-    assert scored.column("score_landscape").to_pylist() == pytest.approx([_sigmoid(1.0), _sigmoid(-1.0)])
+    assert scored.column("score_landscape").to_pylist() == pytest.approx(
+        landscape_score.landscape_scores(np.stack([E1, E2]), prompts).tolist()
+    )
+
+
+def test_score_table_records_the_version_and_the_prompts_in_its_metadata():
+    scored = landscape_score.score_table(_embedding_table([("flickr", "1", E1)]), _prompts())
+    metadata = scored.schema.metadata
+    assert metadata[b"version"] == b"landscape-v2"
+    assert json.loads(metadata[b"prompts"]) == list(PROMPTS)
 
 
 def test_score_table_of_an_empty_shard_is_empty():
-    scored = landscape_score.score_table(_embedding_table([]), _prompt())
-    assert scored.num_rows == 0
+    assert landscape_score.score_table(_embedding_table([]), _prompts()).num_rows == 0
 
 
-def test_run_scores_each_embedding_shard_once(tmp_path, hub_root, write_table):
+def test_embedding_folder_is_the_staged_copy_for_inaturalist_and_embeddings_otherwise():
+    assert landscape_score.embedding_folder("inat_landscape") == "embeddings_port/inat_landscape"
+    assert landscape_score.embedding_folder("flickr") == "embeddings/flickr"
+
+
+def test_run_overwrites_the_score_of_each_embedding_shard(tmp_path, hub_root, write_table):
     shard = write_table(tmp_path / "shard.parquet", _embedding_table([("flickr", "1", E1)]))
+    old = tmp_path / "old.parquet"
+    pq.write_table(pa.table({"platform": ["flickr"], "photo_id": ["1"], "score_landscape": [0.123]}), old)
+    (hub_root / "scores/flickr").mkdir(parents=True)
+    (hub_root / "scores/flickr/shard-00000.parquet").write_bytes(old.read_bytes())
     hub = FakeHub(hub_root, {"embeddings/flickr/shard-00000.parquet": shard})
-    prompt = _prompt()
-    work = tmp_path / "work"
-    assert landscape_score.run(hub, hub, "flickr", prompt, work) == 1
+    prompts = _prompts()
+    assert landscape_score.run(hub, hub, "flickr", prompts, tmp_path / "work") == 1
     written = pq.read_table(hub_root / "scores/flickr/shard-00000.parquet")
-    assert written.column("photo_id").to_pylist() == ["1"]
     assert written.column("score_landscape").to_pylist() == pytest.approx(
-        landscape_score.landscape_scores(E1[None, :], prompt).tolist()
+        landscape_score.landscape_scores(E1[None, :], prompts).tolist()
     )
-    assert landscape_score.run(hub, hub, "flickr", prompt, work) == 0
 
 
 def test_run_scores_only_the_shards_of_its_part(tmp_path, hub_root, write_table):
@@ -93,13 +148,20 @@ def test_run_scores_only_the_shards_of_its_part(tmp_path, hub_root, write_table)
         for n in range(3)
     }
     hub = FakeHub(hub_root, files)
-    assert landscape_score.run(hub, hub, "flickr", _prompt(), tmp_path / "work", part=(1, 2)) == 1
+    assert landscape_score.run(hub, hub, "flickr", _prompts(), tmp_path / "work", part=(1, 2)) == 1
     assert sorted(p.name for p in (hub_root / "scores/flickr").iterdir()) == ["shard-00001.parquet"]
+
+
+def test_run_scores_the_staged_inaturalist_copy_into_its_own_scores_folder(tmp_path, hub_root, write_table):
+    shard = write_table(tmp_path / "part.parquet", _embedding_table([("inat_landscape", "9", E1)]))
+    hub = FakeHub(hub_root, {"embeddings_port/inat_landscape/part-01000.parquet": shard})
+    assert landscape_score.run(hub, hub, "inat_landscape", _prompts(), tmp_path / "work") == 1
+    assert (hub_root / "scores/inat_landscape/part-01000.parquet").exists()
 
 
 def test_run_scores_nothing_for_a_source_without_embeddings(tmp_path, hub_root):
     hub = FakeHub(hub_root)
-    assert landscape_score.run(hub, hub, "kartaview", _prompt(), tmp_path / "work") == 0
+    assert landscape_score.run(hub, hub, "kartaview", _prompts(), tmp_path / "work") == 0
 
 
 def test_load_thresholds_reads_six_values_per_source_lowest_first(tmp_path):
@@ -115,14 +177,14 @@ def test_load_thresholds_refuses_another_count(tmp_path):
         landscape_score.load_thresholds(path)
 
 
-def test_parser_refuses_the_landscape_source():
+def test_parser_takes_the_inaturalist_source_and_a_part():
+    args = landscape_score._parser().parse_args(["--source", "inat_landscape", "--part", "1/4"])
+    assert (args.source, args.part) == ("inat_landscape", (1, 4))
+
+
+def test_parser_refuses_a_source_that_is_not_a_platform():
     with pytest.raises(SystemExit):
-        landscape_score._parser().parse_args(["--source", "inat_landscape"])
-
-
-def test_parser_takes_one_source_and_a_part():
-    args = landscape_score._parser().parse_args(["--source", "flickr", "--part", "1/4"])
-    assert (args.source, args.part) == ("flickr", (1, 4))
+        landscape_score._parser().parse_args(["--source", "kartaview"])
 
 
 def test_quantile_thresholds_are_the_25th_to_99th_percentiles():
@@ -130,16 +192,17 @@ def test_quantile_thresholds_are_the_25th_to_99th_percentiles():
     assert landscape_score.quantile_thresholds(scores) == pytest.approx((0.25, 0.5, 0.75, 0.9, 0.95, 0.99))
 
 
-def test_write_thresholds_gives_every_source_its_quantiles_and_keeps_the_prompt(tmp_path):
+def test_write_thresholds_gives_every_source_its_quantiles_and_records_the_version(tmp_path):
     path = tmp_path / "thresholds.json"
-    existing = {"prompt": "p", "thresholds": {"flickr": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]}}
+    existing = {"prompt": "old", "name": "kept", "thresholds": {"flickr": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]}}
     path.write_text(json.dumps(existing), encoding="utf-8")
     scores = {"flickr": np.linspace(0, 1, 101), "wikimedia": np.linspace(0, 1, 101)}
     written = landscape_score.write_thresholds(path, scores)
     expected = [0.25, 0.5, 0.75, 0.9, 0.95, 0.99]
     assert written["flickr"] == pytest.approx(expected) and written["wikimedia"] == pytest.approx(expected)
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["prompt"] == "p"
+    assert "prompt" not in data and data["name"] == "kept"
+    assert data["version"] == "landscape-v2" and data["prompts"] == list(PROMPTS)
     assert set(data["thresholds"]) == {"flickr", "wikimedia"}
     assert data["thresholds"]["flickr"] == pytest.approx(expected)
 
@@ -151,3 +214,14 @@ def test_score_values_reads_the_landscape_scores_of_a_source(tmp_path, hub_root,
     )
     api = FakeHub(hub_root, {"scores/wikimedia/shard-00001.parquet": shard})
     assert landscape_score.score_values(api, api, "wikimedia").tolist() == [0.25, 0.5]
+
+
+def test_run_prints_how_often_each_negative_is_the_strongest(tmp_path, hub_root, write_table, capsys):
+    shard = write_table(
+        tmp_path / "shard.parquet", _embedding_table([("flickr", "1", E1), ("flickr", "2", E1)])
+    )
+    hub = FakeHub(hub_root, {"embeddings/flickr/shard-00000.parquet": shard})
+    landscape_score.run(hub, hub, "flickr", _prompts(), tmp_path / "work")
+    summary = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert summary["source"] == "flickr"
+    assert summary["strongest_negative"] == [2] + [0] * (len(NEGATIVES) - 1)  # ties go to the first

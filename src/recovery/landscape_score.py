@@ -1,14 +1,22 @@
-"""Landscape score of the embedded photos: sigmoid of the cosine with "a photo of a landscape".
+"""Landscape score of the embedded photos (version landscape-v2): a landscape, and no non-landscape kind.
 
-The score is the `score_landscape` of NoeFlandre/inat-landscape-filtering:
-sigmoid(scale * cosine + bias) between the photo's SigLIP2 embedding and the text embedding of the prompt,
-with the scale (exp of logit_scale) and the bias (logit_bias) of the model. There is no negative prompt.
-It is written per embedding shard, one row per embedded photo, to scores/<source>/shard-NNNNN.parquet:
-platform, photo_id, score_landscape. A shard that already has its scores file is skipped, so the job resumes.
-The inat_landscape subset is not scored: it comes with its scores from that dataset.
+Each photo's SigLIP2 embedding is compared with one positive prompt and with the negative prompts, each
+turned into a probability with the scale and the bias of the model: p = sigmoid(scale * cosine + bias).
+The score is
+
+    score = p_positive * (1 - max over the negatives of p_negative)
+
+so a photo is a landscape when the positive prompt fires and no negative does. One strong non-landscape cue
+lowers the score whatever the others say, and a weak negative changes nothing. The prompts are in the Parquet
+metadata of each score shard and in dataset/landscape_thresholds.json.
+
+Each embedding shard gives a score shard, scores/<source>/shard-NNNNN.parquet (platform, photo_id,
+score_landscape), overwritten by this version. The iNaturalist photos are read from their staged copy,
+embeddings_port/inat_landscape, until it moves into embeddings/.
 
 Run (Grid'5000 CPU node):
   HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape-score [--source S] [--part K/N]
+  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape-score --thresholds
 """
 
 from __future__ import annotations
@@ -29,9 +37,24 @@ from recovery.config import hf_token, work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
-PROMPT = "a photo of a landscape"
+POSITIVE = "a photo of a landscape"
+NEGATIVES: tuple[str, ...] = (
+    "An aerial, drone or satellite photo looking straight down at the ground.",
+    "A map, a diagram, a chart, a legend or a printed document.",
+    "A sign, a plaque, an inscription, a billboard or a text overlay.",
+    "A vehicle, such as a car, a bus or a truck, or the view from inside one.",
+    "A portrait of people, a group of people, people playing sports or a parade.",
+    "A close-up of an animal, a bird or a plant filling the frame.",
+    "A blurred, out-of-focus or lens-occluded photo.",
+    "A dark or night photo with no visible scene.",
+    "An indoor scene, a swimming pool, a fence, a wall or a gate.",
+)
+PROMPTS: tuple[str, ...] = (POSITIVE, *NEGATIVES)
+VERSION = "landscape-v2"
+COMBINATION = "positive x (1 - max negative)"
 SCORE = "score_landscape"
-SCORED_SOURCES: tuple[str, ...] = tuple(s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE)
+SCORED_SOURCES: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
+INAT_STAGED = "embeddings_port/inat_landscape"  # until the staged copy moves into embeddings/
 # the thresholds of every source: its percentiles at these levels
 QUANTILES = (0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
 SCORES_DIR = "scores"
@@ -46,15 +69,21 @@ SCHEMA = pa.schema(
         pa.field("photo_id", pa.string()),
         pa.field(SCORE, pa.float64()),
     ],
-    metadata={b"prompt": PROMPT.encode(), b"model": embed.MODEL.encode()},
+    metadata={
+        b"version": VERSION.encode(),
+        b"prompts": json.dumps(list(PROMPTS)).encode(),
+        b"combination": COMBINATION.encode(),
+        b"model": embed.MODEL.encode(),
+    },
 )
 
 
 @dataclass(frozen=True)
-class Prompt:
-    """The text side of the score: the unit text embedding, and the model's scale and bias."""
+class Prompts:
+    """The text side of the score: one unit text embedding per prompt (positive first), and the model's scale
+    and bias."""
 
-    vector: np.ndarray  # unit length, embed.DIM values
+    vectors: np.ndarray  # shape (1 + len(NEGATIVES), embed.DIM), each row unit length
     scale: float
     bias: float
 
@@ -64,60 +93,88 @@ def sigmoid(logits: np.ndarray) -> np.ndarray:
     return 0.5 * (1.0 + np.tanh(0.5 * logits))
 
 
-def landscape_scores(embeddings: np.ndarray, prompt: Prompt) -> np.ndarray:
-    """sigmoid(scale * cosine + bias) of each embedding row, as float64. Rows need not be unit length."""
+def probabilities(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
+    """sigmoid(scale * cosine + bias) of each embedding row against each prompt: shape (rows, prompts)."""
     rows = np.asarray(embeddings, dtype=np.float64)
     unit_rows = rows / np.clip(np.linalg.norm(rows, axis=1, keepdims=True), 1e-12, None)
-    return sigmoid(prompt.scale * (unit_rows @ prompt.vector) + prompt.bias)
+    return sigmoid(prompts.scale * (unit_rows @ prompts.vectors.T) + prompts.bias)
 
 
-def score_table(table: pa.Table, prompt: Prompt) -> pa.Table:
-    """Platform, photo id and landscape score of each row of an embedding shard."""
+def combined(probs: np.ndarray) -> np.ndarray:
+    """positive x (1 - max negative) of each row of probabilities; column 0 is the positive prompt."""
+    return probs[:, 0] * (1.0 - probs[:, 1:].max(axis=1))
+
+
+def negative_maxima(probs: np.ndarray) -> np.ndarray:
+    """The index (into NEGATIVES) of the strongest negative of each row: what the penalty comes from."""
+    return probs[:, 1:].argmax(axis=1)
+
+
+def landscape_scores(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
+    """The landscape score of each embedding row, as float64. Rows need not be unit length."""
+    return combined(probabilities(embeddings, prompts))
+
+
+def score_shard(table: pa.Table, prompts: Prompts) -> tuple[pa.Table, np.ndarray]:
+    """Platform, photo id and landscape score of each row of an embedding shard, and the strongest negative
+    of each row (its index into NEGATIVES)."""
     embeddings = table["embedding"].combine_chunks().flatten().to_numpy().reshape(-1, embed.DIM)
+    probs = probabilities(embeddings, prompts)
     columns = {
         "platform": table["platform"],
         "photo_id": table["photo_id"],
-        SCORE: landscape_scores(embeddings, prompt),
+        SCORE: combined(probs),
     }
-    return pa.table(columns, schema=SCHEMA)
+    return pa.table(columns, schema=SCHEMA), negative_maxima(probs)
 
 
-def load_prompt(name: str = embed.MODEL) -> Prompt:  # pragma: no cover
-    """The text embedding of PROMPT and the scale and bias of the model, as SigLIP computes its logits."""
+def score_table(table: pa.Table, prompts: Prompts) -> pa.Table:
+    """Platform, photo id and landscape score of each row of an embedding shard."""
+    return score_shard(table, prompts)[0]
+
+
+def load_prompts(name: str = embed.MODEL) -> Prompts:  # pragma: no cover
+    """The text embeddings of PROMPTS and the scale and bias of the model, as SigLIP computes its logits."""
     import torch
     from transformers import AutoModel, AutoProcessor
 
     processor = AutoProcessor.from_pretrained(name)
     model = AutoModel.from_pretrained(name).eval()
-    inputs = processor(text=[PROMPT], padding="max_length", max_length=TEXT_LENGTH, return_tensors="pt")
+    inputs = processor(text=list(PROMPTS), padding="max_length", max_length=TEXT_LENGTH, return_tensors="pt")
     with torch.inference_mode():
         outputs = model.get_text_features(**inputs)
-        features = outputs.pooler_output.float().cpu().numpy()[0].astype(np.float64)
-    return Prompt(
-        vector=features / np.linalg.norm(features),
+        features = outputs.pooler_output.float().cpu().numpy().astype(np.float64)
+    return Prompts(
+        vectors=features / np.linalg.norm(features, axis=1, keepdims=True),
         scale=float(model.logit_scale.detach().exp()),
         bias=float(model.logit_bias.detach()),
     )
 
 
-def scored_names(api: HubApi, source: str) -> set[str]:
-    """File names of the score shards already on the Hub for a source."""
-    return {Path(p).name for p in hub.list_files(api, f"{SCORES_DIR}/{source}/")}
+def embedding_folder(source: str) -> str:
+    """The Hub folder of the embedding shards of a source."""
+    return INAT_STAGED if source == LANDSCAPE else f"embeddings/{source}"
 
 
 def run(
     api: HubApi,
     fs: HubFs,
     source: str,
-    prompt: Prompt,
+    prompts: Prompts,
     work: Path,
     *,
     part: tuple[int, int] = (0, 1),
 ) -> int:
-    """Score every embedding shard of `source` in `part` with no score file yet. Returns the shards scored."""
-    pending = shards.todo(hub.list_files(api, f"embeddings/{source}/"), scored_names(api, source), part)
-    buffer = CommitBuffer(api, f"scores {source}", limit=SCORE_COMMIT_BYTES)
+    """Score every embedding shard of `source` in `part`, overwriting its score file.
+
+    Returns the number of shards scored.
+
+    A job that stops is rerun on the same part: its shards are scored again, which overwrites the same files.
+    """
+    pending = shards.todo(hub.list_files(api, f"{embedding_folder(source)}/"), set(), part)
+    buffer = CommitBuffer(api, f"scores {source} {VERSION}", limit=SCORE_COMMIT_BYTES)
     count = 0
+    strongest = np.zeros(len(NEGATIVES), dtype=np.int64)
     for start in range(0, len(pending), READ_BATCH):
         batch = pending[start : start + READ_BATCH]
         tables = hub.read_each(fs, batch, ["platform", "photo_id", "embedding"])
@@ -125,11 +182,17 @@ def run(
             name = Path(path).name
             local = work / SCORES_DIR / source / name
             local.parent.mkdir(parents=True, exist_ok=True)
-            pq.write_table(score_table(table, prompt), local, compression="zstd")
+            scored, maxima = score_shard(table, prompts)
+            pq.write_table(scored, local, compression="zstd")
+            strongest += np.bincount(maxima, minlength=len(NEGATIVES))
             buffer.add(local, f"{SCORES_DIR}/{source}/{name}")
             count += 1
             print(f"{source} {name}: scored ({count} in this job)", flush=True)
     buffer.flush()
+    print(
+        json.dumps({"source": source, "part": list(part), "strongest_negative": strongest.tolist()}),
+        flush=True,
+    )
     return count
 
 
@@ -150,12 +213,14 @@ def quantile_thresholds(scores: np.ndarray) -> tuple[float, ...]:
 
 
 def write_thresholds(path: Path, scores_by_source: dict[str, np.ndarray]) -> dict[str, tuple[float, ...]]:
-    """Give every source its quantile thresholds, replacing the values in the file, and write the file.
+    """Give every source its quantile thresholds and record the version and prompts, and write the file.
 
-    Returns the thresholds written. The prompt in the file is kept.
+    Returns the thresholds written. The file's other keys are kept.
     """
     data = json.loads(path.read_text(encoding="utf-8"))
     written = {s: quantile_thresholds(v) for s, v in scores_by_source.items()}
+    data.pop("prompt", None)  # the single-prompt score of version 1, replaced by this version
+    data.update(version=VERSION, combination=COMBINATION, prompts=list(PROMPTS))
     data["thresholds"] = {s: list(t) for s, t in written.items()}
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return written
@@ -192,10 +257,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
         print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
         return
-    prompt = load_prompt()
+    prompts = load_prompts()
     sources = [args.source] if args.source else list(SCORED_SOURCES)
     for source in sources:
-        scored = run(api, fs, source, prompt, work_root(), part=args.part)
+        scored = run(api, fs, source, prompts, work_root(), part=args.part)
         print(f"{source}: {scored} shards scored", flush=True)
 
 
