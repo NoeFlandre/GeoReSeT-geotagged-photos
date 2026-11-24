@@ -7,8 +7,7 @@ embeddings are one folder per caption model, then per platform: folder/<model>/<
 from __future__ import annotations
 
 GEMMA = "gemma-4-E4B-it"  # the captions of google/gemma-4-E4B-it
-QWEN = "qwen3.5-9B"  # the captions of Qwen3.5-9B
-CAPTION_MODELS = (GEMMA, QWEN)
+CAPTION_MODELS = (GEMMA,)
 MODEL_FOLDERS = ("captions", "caption_embeddings")
 
 

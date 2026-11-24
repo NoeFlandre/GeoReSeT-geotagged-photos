@@ -1,6 +1,6 @@
 """The captioners the Grid'5000 workers can run, and where each keeps its files on a site and on the Hub.
 
-Run:  python -m recovery.g5k.models qwen   (prints the site folders of the captioner: venv, model)
+Run:  python -m recovery.g5k.models gemma   (prints the site folders of the captioner: venv, model)
 """
 
 from __future__ import annotations
@@ -24,14 +24,6 @@ class Profile:
 
 
 PROFILES = {
-    "qwen": Profile(
-        name="qwen",
-        folder=f"captions/{layout.QWEN}",
-        venv="georeset-qwen-env",
-        model="georeset-qwen-model",
-        prepare="georeset/scripts/g5k/prepare_qwen.sh",
-        env_files=("scripts/g5k/prepare_qwen.sh", "scripts/g5k/build_qwen_env.sh"),
-    ),
     "gemma": Profile(
         name="gemma",
         folder=f"captions/{layout.GEMMA}",

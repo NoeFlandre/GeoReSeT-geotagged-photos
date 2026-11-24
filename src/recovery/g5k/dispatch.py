@@ -390,7 +390,7 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--site", required=True, help="the site this dispatcher runs on")
-    parser.add_argument("--model", choices=tuple(models.PROFILES), default="qwen", help="the captioner")
+    parser.add_argument("--model", choices=tuple(models.PROFILES), default="gemma", help="the captioner")
     parser.add_argument("--job-id", required=True, help="the OAR job of this dispatcher")
     parser.add_argument("--budget-minutes", type=float, required=True, help="stop after this many minutes")
     parser.add_argument("--poll-seconds", type=float, default=POLL_S)

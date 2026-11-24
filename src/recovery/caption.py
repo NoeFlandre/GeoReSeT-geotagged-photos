@@ -44,8 +44,6 @@ from recovery.g5k.worksite import WorkSite
 from recovery.hub import HubFs
 
 MODEL, MODEL_REVISION = (Path(__file__).parent / "model.txt").read_text().strip().split("@")
-QWEN_MODEL = "Qwen/Qwen3.5-9B"
-QWEN_REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"
 PROMPT_VERSION = "caption-v2"  # the prompt of the dataset, chosen from a pilot against caption-v1
 PROMPT_VERSIONS = ("caption-v1", "caption-v2")
 PROMPT_DIR = Path(__file__).parent / "prompts"
@@ -450,14 +448,14 @@ class VllmCaptioner:  # pragma: no cover
         return generate_completions(self._llm, inputs, seeds, max_new_tokens)
 
 
-MODELS = ("gemma", "qwen")
+MODELS = ("gemma",)
 
 
 def settings_for(
     model: str, prompt_version: str, code_commit: str, max_new_tokens: int = MAX_NEW_TOKENS
 ) -> Settings:
     """The settings of a captioner by its name, with the prompt of `prompt_version`."""
-    name, revision = (QWEN_MODEL, QWEN_REVISION) if model == "qwen" else (MODEL, MODEL_REVISION)
+    name, revision = MODEL, MODEL_REVISION
     return Settings(
         prompt_version,
         load_prompt(prompt_version),
@@ -470,8 +468,6 @@ def settings_for(
 
 def captioner_for(model: str, prompt: str, model_dir: Path, sizes: Tuning) -> Captioner:  # pragma: no cover
     """The captioner of a model name, loaded on the GPU of the job."""
-    if model == "qwen":
-        return QwenCaptioner(prompt, model_dir, sizes)
     return VllmCaptioner(prompt, model_dir, sizes)
 
 
@@ -495,7 +491,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--gpu-memory-gb", type=float, required=True, help="memory of the GPU, sizes vLLM")
     parser.add_argument("--budget-minutes", type=float, required=True, help="claim no shard after this")
-    parser.add_argument("--model", choices=MODELS, default="qwen", help="the captioner to run")
+    parser.add_argument("--model", choices=MODELS, default="gemma", help="the captioner to run")
     parser.add_argument("--prompt-version", choices=PROMPT_VERSIONS, default=PROMPT_VERSION)
     parser.add_argument(
         "--max-new-tokens", type=int, default=MAX_NEW_TOKENS, help="token budget of the first try"
@@ -529,26 +525,3 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 if __name__ == "__main__":
     main()
-
-
-class QwenCaptioner:  # pragma: no cover
-    """Qwen3.5-9B served by vLLM on the GPU of the job: bfloat16, thinking off, the prompt after the photo.
-
-    The model files are read from `model_dir`, a local copy of the Hub snapshot; no network at load time.
-    """
-
-    def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
-        from transformers import AutoProcessor
-
-        self._processor = AutoProcessor.from_pretrained(str(model_dir))
-        self._llm = load_engine(model_dir, sizes)
-        self._text = self._processor.apply_chat_template(
-            [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt}]}],
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
-
-    def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
-        inputs = [{"prompt": self._text, "multi_modal_data": {"image": image}} for image in images]
-        return generate_completions(self._llm, inputs, seeds, max_new_tokens)
