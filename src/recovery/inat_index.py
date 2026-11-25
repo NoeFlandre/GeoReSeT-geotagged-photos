@@ -27,6 +27,7 @@ OLD_AND_NEW = ("inat_landscape", "inaturalist")
 SOURCE = "NoeFlandre/inat-landscape-filtering"
 SOURCE_FILE = "data/all/part-00000.parquet"
 SOURCE_COLUMNS = ["photo_id", "url_medium", "latitude", "longitude", "observed_on", "license"]
+SAMPLE = 5  # examples printed per difference
 
 
 def known_photo_ids(tables: Iterable[pa.Table]) -> set[str]:
@@ -156,3 +157,71 @@ def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
             adds, deletes = [], []
     hub.commit(api, adds, deletes, "iNaturalist index: keep each photo once")
     print({"parts": len(paths), "rows_removed": removed}, flush=True)
+
+
+def differences(index_ids: set[str], other_ids: set[str]) -> dict[str, object]:
+    """The ids of `other_ids` missing from the index, and the ids of the index missing from `other_ids`."""
+    missing_from_index = sorted(other_ids - index_ids)
+    missing_from_other = sorted(index_ids - other_ids)
+    return {
+        "in_other_not_index": len(missing_from_index),
+        "in_index_not_other": len(missing_from_other),
+        "sample_in_other_not_index": missing_from_index[:SAMPLE],
+        "sample_in_index_not_other": missing_from_other[:SAMPLE],
+    }
+
+
+def ids_of(tables: Iterable, *, platforms: tuple[str, ...] | None = None) -> set[str]:
+    """The photo ids of the tables, optionally only the rows of some platform values."""
+    ids: set[str] = set()
+    for table in tables:
+        photo_ids = table["photo_id"].to_pylist()
+        if platforms is None or "platform" not in table.column_names:
+            ids.update(str(i) for i in photo_ids)
+        else:
+            ids.update(
+                str(i)
+                for p, i in zip(table["platform"].to_pylist(), photo_ids, strict=True)
+                if p in platforms
+            )
+    return ids
+
+
+def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
+    """Run as `python -m recovery inat-gap`."""
+
+    from recovery import hub
+    from recovery.index import INDEX_PREFIX
+
+    api, fs = hub.connect()
+    index = ids_of(
+        hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id"]), platforms=OLD_AND_NEW
+    )
+    stored = ids_of(hub.read_each(fs, hub.list_files(api, "data/inat_landscape/"), ["photo_id"]))
+    embedded = ids_of(hub.read_each(fs, hub.list_files(api, "embeddings/inat_landscape/"), ["photo_id"]))
+    print({"index": len(index), "stored_images": len(stored), "stored_embeddings": len(embedded)}, flush=True)
+    print({"stored_images_vs_index": differences(index, stored)}, flush=True)
+    print({"embeddings_vs_index": differences(index, embedded)}, flush=True)
+    new_parts = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= 1000]
+    print(
+        {
+            "index_rows_new_parts": row_counts(
+                hub.read_each(fs, new_parts, ["platform", "photo_id"]), platforms=OLD_AND_NEW
+            )
+        },
+        flush=True,
+    )
+
+
+def row_counts(tables: Iterable, *, platforms: tuple[str, ...]) -> dict[str, int]:
+    """The rows of the given platforms and how many distinct photo ids they have, to find repeated photos."""
+    rows = 0
+    ids: set[str] = set()
+    for table in tables:
+        for platform, photo_id in zip(
+            table["platform"].to_pylist(), table["photo_id"].to_pylist(), strict=True
+        ):
+            if platform in platforms:
+                rows += 1
+                ids.add(str(photo_id))
+    return {"rows": rows, "distinct": len(ids), "repeated": rows - len(ids)}

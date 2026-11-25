@@ -86,9 +86,10 @@ COMMANDS: dict[str, Command] = {
         "recovery.inat_index", "index rows of the iNaturalist photos not stored", takes_options=False
     ),
     "inat-gap": Command(
-        "recovery.inat_gap",
+        "recovery.inat_index",
         "the iNaturalist photo ids of the index, the images and the embeddings",
         takes_options=False,
+        attr="gap_main",
     ),
     "inat-dedupe": Command(
         "recovery.inat_index",
