@@ -77,6 +77,11 @@ COMMANDS: dict[str, Command] = {
     "reshard": Command(
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
+    "float16": Command(
+        "recovery.precision",
+        "the embedding files of one source, as float16 and unit length",
+        takes_options=True,
+    ),
     "index": Command("recovery.index", "status of every photo of the source table", takes_options=False),
     "shape": Command("recovery.shape", "2:1 shape check of the stored images", takes_options=True),
     "mapillary-fetch": Command(

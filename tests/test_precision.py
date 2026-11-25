@@ -1,6 +1,8 @@
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
+from fakes import FakeHub
 
 from recovery import embed, precision
 
@@ -46,3 +48,25 @@ def test_a_file_already_in_float16_needs_no_conversion():
 
 def test_to_float16_of_an_empty_table_is_empty():
     assert precision.to_float16(_float32_table(np.zeros((0, embed.DIM)))).num_rows == 0
+
+
+def test_convert_paths_rewrites_only_the_float32_files_in_place(tmp_path, hub_root):
+    old, new = tmp_path / "old.parquet", tmp_path / "new.parquet"
+    pq.write_table(_float32_table(np.eye(embed.DIM)[:1]), old)
+    pq.write_table(precision.to_float16(_float32_table(np.eye(embed.DIM)[:1])), new)
+    names = ["embeddings/flickr/shard-00001.parquet", "embeddings/flickr/shard-00002.parquet"]
+    api = FakeHub(hub_root, {names[0]: old, names[1]: new})
+    counts = precision.convert_paths(api, api, names, tmp_path / "work")
+    assert counts == {"converted": 1, "unchanged": 1, "missing": 0, "stopped": 0}
+    assert precision.is_float16(pq.read_table(hub_root / names[0]))
+    assert [path for path, _ in api.uploads] == [names[0]]
+
+
+def test_convert_paths_counts_a_missing_file_and_stops_at_the_budget(tmp_path, hub_root):
+    api = FakeHub(hub_root)
+    counts = precision.convert_paths(api, api, ["embeddings/flickr/gone.parquet"], tmp_path / "work")
+    assert counts == {"converted": 0, "unchanged": 0, "missing": 1, "stopped": 0}
+    counts = precision.convert_paths(
+        api, api, ["embeddings/flickr/gone.parquet"], tmp_path / "w", ends_at=0.0
+    )
+    assert counts["stopped"] == 1
