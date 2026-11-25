@@ -129,8 +129,8 @@ def keep_first_of_each_photo(table: pa.Table) -> pa.Table:
 def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """Run as `python -m recovery inat-dedupe`.
 
-    Keeps each photo once in the new index parts: rewrites the parts that repeat a photo, deletes the ones left
-    empty, and prints how many rows were removed.
+    Keeps each photo once in the new index parts: rewrites the parts that repeat a photo, deletes the ones
+    left empty, and prints how many rows were removed.
     """
     import os
 
