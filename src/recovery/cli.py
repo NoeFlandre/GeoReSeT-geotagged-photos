@@ -90,6 +90,12 @@ COMMANDS: dict[str, Command] = {
         "the iNaturalist photo ids of the index, the images and the embeddings",
         takes_options=False,
     ),
+    "inat-dedupe": Command(
+        "recovery.inat_index",
+        "keep each iNaturalist photo once in the new index parts",
+        takes_options=False,
+        attr="dedupe_main",
+    ),
     "float16": Command(
         "recovery.precision",
         "the embedding files of one source, as float16 and unit length",

@@ -113,3 +113,55 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
             written += 1
         buffer.flush()
     print({"known": len(known), "parts": written}, flush=True)
+
+
+def keep_first_of_each_photo(table: pa.Table) -> pa.Table:
+    """The rows of an index part with each (platform, photo id) kept once, the first one. Order is kept."""
+    seen: set[tuple[str, str]] = set()
+    keep: list[bool] = []
+    for platform, photo_id in zip(table["platform"].to_pylist(), table["photo_id"].to_pylist(), strict=True):
+        key = (platform, str(photo_id))
+        keep.append(key not in seen)
+        seen.add(key)
+    return table.filter(pa.array(keep, pa.bool_()))
+
+
+def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
+    """Run as `python -m recovery inat-dedupe`.
+
+    Keeps each photo once in the new index parts: rewrites the parts that repeat a photo, deletes the ones left
+    empty, and prints how many rows were removed.
+    """
+    import os
+
+    from huggingface_hub import HfApi, HfFileSystem
+
+    from recovery import hub
+    from recovery.config import hf_token, work_root
+    from recovery.index import INDEX_PREFIX
+
+    token = hf_token()
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    paths = [
+        p for p in hub.list_files(api, INDEX_PREFIX) if int(p.rsplit("-", 1)[1].split(".")[0]) >= FIRST_PART
+    ]
+    work = work_root() / "inat_dedupe" / os.environ.get("OAR_JOB_ID", "local")
+    adds: list[tuple[Path, str]] = []
+    deletes: list[str] = []
+    removed = 0
+    for path in paths:
+        table = hub.read_table(fs, path)
+        kept = keep_first_of_each_photo(table)
+        if kept.num_rows == table.num_rows:
+            continue
+        removed += table.num_rows - kept.num_rows
+        if kept.num_rows == 0:
+            deletes.append(path)
+        else:
+            folder, name = path.rsplit("/", 1)
+            adds.append((hub.stage(kept, work, folder, name), path))
+        if len(adds) + len(deletes) >= 500:
+            hub.commit(api, adds, deletes, "iNaturalist index: keep each photo once")
+            adds, deletes = [], []
+    hub.commit(api, adds, deletes, "iNaturalist index: keep each photo once")
+    print({"parts": len(paths), "rows_removed": removed}, flush=True)

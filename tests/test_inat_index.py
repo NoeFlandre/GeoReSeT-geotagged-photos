@@ -78,3 +78,16 @@ def test_parts_hold_the_rows_in_the_index_schema_and_are_numbered_from_the_first
 
 def test_parts_default_to_the_index_part_size():
     assert inat_index.ROWS_PER_PART == INDEX_ROWS_PER_PART
+
+
+def test_keep_first_of_each_photo_drops_the_repeats_and_keeps_the_order():
+    table = pa.table(
+        {
+            "platform": ["inaturalist", "inaturalist", "inaturalist"],
+            "photo_id": ["1", "2", "1"],
+            "url": ["a", "b", "c"],
+        }
+    )
+    out = inat_index.keep_first_of_each_photo(table)
+    assert out["photo_id"].to_pylist() == ["1", "2"]
+    assert out["url"].to_pylist() == ["a", "b"]
