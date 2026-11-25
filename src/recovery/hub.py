@@ -14,9 +14,10 @@ from typing import Any, Protocol
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, HfFileSystem
 from huggingface_hub.errors import EntryNotFoundError
 
+from recovery.config import hf_token
 from recovery.download import FINAL_STATUSES
 from recovery.schema import shard_name, shard_number
 
@@ -65,6 +66,12 @@ def _rate_limited(error: Exception) -> bool:
 def _retry_later(error: Exception, attempt: int) -> bool:
     """Retry only a rate-limited commit, and only while attempts remain."""
     return _rate_limited(error) and attempt < COMMIT_ATTEMPTS
+
+
+def connect() -> tuple[HfApi, HfFileSystem]:
+    """The Hub API and file system, both with the write token of the environment."""
+    token = hf_token()
+    return HfApi(token=token), HfFileSystem(token=token)
 
 
 def _operations(adds: list[tuple[Path, str]], deletes: list[str]) -> list[Any]:

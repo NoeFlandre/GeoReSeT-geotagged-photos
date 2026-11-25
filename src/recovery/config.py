@@ -17,3 +17,11 @@ def work_root() -> Path:
 def hf_token() -> str | None:
     """Write token for the Hub, read from HF_TOKEN. Never stored in code or files."""
     return os.environ.get("HF_TOKEN")
+
+
+def job_work(step: str) -> Path:
+    """The folder where a step of a Grid'5000 job keeps its temporary files: one per job.
+
+    Outside a job it is `local`.
+    """
+    return work_root() / step / os.environ.get("OAR_JOB_ID", "local")

@@ -327,3 +327,10 @@ def test_stage_writes_a_parquet_file_under_the_folder_of_the_work_dir(tmp_path):
     assert local == tmp_path / "drop" / "shard-00001.parquet"
     assert pq.read_table(local).equals(table)
     assert pq.ParquetFile(local).metadata.row_group(0).column(0).compression == "ZSTD"
+
+
+def test_connect_gives_the_api_and_the_file_system_with_the_token(monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", "hf_example")
+    api, fs = hub.connect()
+    assert api.token == "hf_example"  # noqa: S105 - a fake token
+    assert fs.token == "hf_example"  # noqa: S105 - a fake token
