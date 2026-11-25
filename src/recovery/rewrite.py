@@ -103,10 +103,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     Run as `python -m recovery rewrite-cap --part K/N` for each part, then `--only-index` last.
     """
     import argparse
-    import os
 
     from recovery import cap, shards
-    from recovery.config import work_root
+    from recovery.config import job_work
     from recovery.index import INDEX_PREFIX
 
     parser = argparse.ArgumentParser(prog="python -m recovery rewrite-cap", description=__doc__)
@@ -124,6 +123,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     else:
         mine = [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], args.part)]
         paths = [path for shard in mine for path in shard_paths(shard)]
-    work = work_root() / "rewrite" / os.environ.get("OAR_JOB_ID", "local")
+    work = job_work("rewrite")
     print({"shards": len(mine), "paths": len(paths)}, flush=True)
     print(rewrite(api, fs, paths, dropped, work), flush=True)

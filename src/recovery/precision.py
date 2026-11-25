@@ -90,10 +90,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     Run as `python -m recovery float16 --source flickr`, once per source, optionally with --part K/N.
     """
     import argparse
-    import os
 
     from recovery import shards
-    from recovery.config import work_root
+    from recovery.config import job_work
 
     parser = argparse.ArgumentParser(prog="python -m recovery float16", description=__doc__)
     parser.add_argument("--source", required=True, help="the source whose embedding files are converted")
@@ -105,6 +104,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         for p in hub.list_files(api, f"embeddings/{args.source}/")
         if shards.in_part(Path(p).name, args.part)
     ]
-    work = work_root() / "float16" / os.environ.get("OAR_JOB_ID", "local")
+    work = job_work("float16")
     ends_at = shards.deadline(args.budget_minutes * 60 if args.budget_minutes else None)
     print(convert_paths(api, fs, paths, work, ends_at=ends_at), flush=True)

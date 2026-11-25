@@ -86,10 +86,9 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
 
     Run as `python -m recovery inat-index`. Refuses to run when parts from FIRST_PART on already exist.
     """
-    import os
 
     from recovery import hub
-    from recovery.config import work_root
+    from recovery.config import job_work
     from recovery.index import INDEX_PREFIX
 
     api, fs = hub.connect()
@@ -101,7 +100,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     with fs.open(f"datasets/{SOURCE}/{SOURCE_FILE}", "rb") as handle:
         schema = pq.read_schema(fs.open(f"datasets/{hub.REPO}/{index_paths[0]}", "rb"))
         batches = pq.ParquetFile(handle).iter_batches(batch_size=100_000, columns=SOURCE_COLUMNS)
-        folder = work_root() / "inat_index" / os.environ.get("OAR_JOB_ID", "local")
+        folder = job_work("inat_index")
         buffer = hub.CommitBuffer(
             api, "iNaturalist index rows for the photos not stored", limit=hub.COMMIT_BYTES
         )
@@ -130,15 +129,14 @@ def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     Keeps each photo once in the new index parts: rewrites the parts that repeat a photo, deletes the ones
     left empty, and prints how many rows were removed.
     """
-    import os
 
     from recovery import hub
-    from recovery.config import work_root
+    from recovery.config import job_work
     from recovery.index import INDEX_PREFIX
 
     api, fs = hub.connect()
     paths = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= FIRST_PART]
-    work = work_root() / "inat_dedupe" / os.environ.get("OAR_JOB_ID", "local")
+    work = job_work("inat_dedupe")
     adds: list[tuple[Path, str]] = []
     deletes: list[str] = []
     removed = 0

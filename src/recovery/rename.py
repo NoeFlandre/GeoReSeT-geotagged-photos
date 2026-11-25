@@ -163,16 +163,15 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     `delete` and `index` phases once every copy is in the repo.
     """
     import argparse
-    import os
 
-    from recovery.config import work_root
+    from recovery.config import job_work
 
     parser = argparse.ArgumentParser(prog="python -m recovery rename-inat", description=__doc__)
     parser.add_argument("--phase", required=True, choices=["copy", "delete", "index"])
     shards.add_options(parser)
     args = parser.parse_args(argv)
     api, fs = hub.connect()
-    work = work_root() / "rename" / os.environ.get("OAR_JOB_ID", "local")
+    work = job_work("rename")
     ends_at = shards.deadline(args.budget_minutes * 60 if args.budget_minutes else None)
     if args.phase == "index":
         from recovery.index import INDEX_PREFIX
