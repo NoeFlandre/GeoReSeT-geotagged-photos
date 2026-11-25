@@ -20,3 +20,12 @@ def test_ids_of_keeps_only_the_given_platforms():
 
 def test_ids_of_without_platforms_keeps_every_id():
     assert inat_gap.ids_of([pa.table({"photo_id": ["7", "8"]})]) == {"7", "8"}
+
+
+def test_row_counts_count_the_repeated_photo_ids():
+    tables = [pa.table({"platform": ["inaturalist", "inaturalist", "flickr"], "photo_id": ["1", "1", "2"]})]
+    assert inat_gap.row_counts(tables, platforms=("inaturalist",)) == {
+        "rows": 2,
+        "distinct": 1,
+        "repeated": 1,
+    }

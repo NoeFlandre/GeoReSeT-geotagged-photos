@@ -59,3 +59,28 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     print({"index": len(index), "stored_images": len(stored), "stored_embeddings": len(embedded)}, flush=True)
     print({"stored_images_vs_index": differences(index, stored)}, flush=True)
     print({"embeddings_vs_index": differences(index, embedded)}, flush=True)
+    new_parts = [
+        p for p in hub.list_files(api, INDEX_PREFIX) if int(p.rsplit("-", 1)[1].split(".")[0]) >= 1000
+    ]
+    print(
+        {
+            "index_rows_new_parts": row_counts(
+                hub.read_each(fs, new_parts, ["platform", "photo_id"]), platforms=OLD_AND_NEW
+            )
+        },
+        flush=True,
+    )
+
+
+def row_counts(tables: Iterable, *, platforms: tuple[str, ...]) -> dict[str, int]:
+    """The rows of the given platforms and how many distinct photo ids they have, to find repeated photos."""
+    rows = 0
+    ids: set[str] = set()
+    for table in tables:
+        for platform, photo_id in zip(
+            table["platform"].to_pylist(), table["photo_id"].to_pylist(), strict=True
+        ):
+            if platform in platforms:
+                rows += 1
+                ids.add(str(photo_id))
+    return {"rows": rows, "distinct": len(ids), "repeated": rows - len(ids)}
