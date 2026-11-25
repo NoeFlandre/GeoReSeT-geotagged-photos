@@ -82,6 +82,9 @@ COMMANDS: dict[str, Command] = {
         "the iNaturalist platform renamed to inaturalist: copy, delete, index",
         takes_options=True,
     ),
+    "inat-index": Command(
+        "recovery.inat_index", "index rows of the iNaturalist photos not stored", takes_options=False
+    ),
     "float16": Command(
         "recovery.precision",
         "the embedding files of one source, as float16 and unit length",

@@ -78,3 +78,38 @@ def _write(chunk: list[dict], schema: pa.Schema, folder: Path, number: int) -> t
     local = folder / name
     pq.write_table(pa.Table.from_pylist(chunk, schema=schema), local, compression="zstd")
     return local, f"index/{name}"
+
+
+def main(argv: list[str] | None = None) -> None:  # pragma: no cover
+    """Add the index rows of the iNaturalist photos not stored, as parts FIRST_PART and up, in one run.
+
+    Run as `python -m recovery inat-index`. Refuses to run when parts from FIRST_PART on already exist.
+    """
+    import os
+
+    from huggingface_hub import HfApi, HfFileSystem
+
+    from recovery import hub
+    from recovery.config import hf_token, work_root
+    from recovery.index import INDEX_PREFIX
+
+    token = hf_token()
+    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    index_paths = hub.list_files(api, INDEX_PREFIX)
+    numbers = [int(p.rsplit("-", 1)[1].split(".")[0]) for p in index_paths]
+    if any(number >= FIRST_PART for number in numbers):
+        raise SystemExit(f"index parts from {FIRST_PART} on already exist: remove them before running again")
+    known = known_photo_ids(hub.read_columns(fs, path, ["platform", "photo_id"]) for path in index_paths)
+    with fs.open(f"datasets/{SOURCE}/{SOURCE_FILE}", "rb") as handle:
+        schema = pq.read_schema(fs.open(f"datasets/{hub.REPO}/{index_paths[0]}", "rb"))
+        batches = pq.ParquetFile(handle).iter_batches(batch_size=100_000, columns=SOURCE_COLUMNS)
+        folder = work_root() / "inat_index" / os.environ.get("OAR_JOB_ID", "local")
+        buffer = hub.CommitBuffer(
+            api, "iNaturalist index rows for the photos not stored", limit=hub.COMMIT_BYTES
+        )
+        written = 0
+        for local, repo_path in write_parts(new_rows(batches, known), schema, folder, first=FIRST_PART):
+            buffer.add(local, repo_path)
+            written += 1
+        buffer.flush()
+    print({"known": len(known), "parts": written}, flush=True)
