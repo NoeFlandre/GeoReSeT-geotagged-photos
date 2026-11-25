@@ -1,4 +1,4 @@
-"""Keep each inat_landscape photo once: a photo stored in several shards keeps the lowest-numbered copy.
+"""Keep each inaturalist photo once: a photo stored in several shards keeps the lowest-numbered copy.
 
 The other copies lose their rows in the data, captions, embeddings, scores and shape360 files, and the index
 rows point at the kept shard. Files change in commits of at most DELETE_BATCH operations.
@@ -24,7 +24,7 @@ from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.purge import PHOTO_FOLDERS, rewrite_without
 
-SOURCE = "inat_landscape"
+SOURCE = "inaturalist"
 DELETE_BATCH = 200
 
 
@@ -68,7 +68,7 @@ def _add_shards(copies: dict[str, list[str]], paths: list[str], tables: list[pa.
 
 
 def _copies(api: HubApi, fs: HubFs) -> dict[str, list[str]]:
-    """Each photo of the inat_landscape data, with every shard that holds it (repo paths without data/)."""
+    """Each photo of the inaturalist data, with every shard that holds it (repo paths without data/)."""
     copies: dict[str, list[str]] = defaultdict(list)
     paths = [p for p in hub.list_shards(api) if p.startswith(f"data/{SOURCE}/")]
     for start in range(0, len(paths), 256):
@@ -118,7 +118,7 @@ def _rewrite_shard_files(api: HubApi, fs: HubFs, drop: dict[str, set[str]], work
 
 
 def run(api: HubApi, fs: HubFs, work: Path) -> int:
-    """Keep one copy of each inat_landscape photo stored in several shards. Returns the photos kept once."""
+    """Keep one copy of each inaturalist photo stored in several shards. Returns the photos kept once."""
     kept, drop = plan_within(_copies(api, fs))
     if drop:
         _repoint(api, fs, kept, work)

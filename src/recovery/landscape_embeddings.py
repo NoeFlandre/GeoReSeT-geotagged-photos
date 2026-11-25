@@ -2,7 +2,7 @@
 
 The source embeds each photo with the same model as embed (google/siglip2-base-patch16-224), stored
 as float16 and not scaled to unit length. The copy keeps one row per photo of the subset, as float32 scaled to
-unit length, in embeddings/inat_landscape/part-NNNNN.parquet files of ROWS_PER_SHARD rows (under the Hub's
+unit length, in embeddings/inaturalist/part-NNNNN.parquet files of ROWS_PER_SHARD rows (under the Hub's
 preview size). It resumes: a photo already in the Hub is skipped, and new parts are numbered after the old
 ones.
 
@@ -41,7 +41,7 @@ def part_name(number: int) -> str:
 
 
 def part_number(path: str) -> int:
-    """Number of a part file, e.g. embeddings/inat_landscape/part-00003.parquet -> 3."""
+    """Number of a part file, e.g. embeddings/inaturalist/part-00003.parquet -> 3."""
     return int(Path(path).stem.removeprefix("part-"))
 
 
@@ -149,7 +149,7 @@ def run(
     remaining = subset_ids - copied_photos(api, fs)
     existing = hub.list_files(api, OUT_PREFIX)
     first = max((part_number(p) for p in existing), default=-1) + 1
-    parts = _Parts(work, CommitBuffer(api, "embeddings inat_landscape", limit=COPY_COMMIT_BYTES), first)
+    parts = _Parts(work, CommitBuffer(api, "embeddings inaturalist", limit=COPY_COMMIT_BYTES), first)
     copy_files(source_paths, open_file, remaining, parts)
     parts.close()
     return parts.count

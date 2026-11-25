@@ -129,7 +129,7 @@ def test_score_table_of_an_empty_shard_is_empty():
 
 
 def test_embedding_folder_is_the_staged_copy_for_inaturalist_and_embeddings_otherwise():
-    assert landscape_score.embedding_folder("inat_landscape") == "embeddings_port/inat_landscape"
+    assert landscape_score.embedding_folder("inaturalist") == "embeddings/inaturalist"
     assert landscape_score.embedding_folder("flickr") == "embeddings/flickr"
 
 
@@ -161,10 +161,10 @@ def test_run_scores_only_the_shards_of_its_part(tmp_path, hub_root, write_table)
 
 
 def test_run_scores_the_staged_inaturalist_copy_into_its_own_scores_folder(tmp_path, hub_root, write_table):
-    shard = write_table(tmp_path / "part.parquet", _embedding_table([("inat_landscape", "9", E1)]))
-    hub = FakeHub(hub_root, {"embeddings_port/inat_landscape/part-01000.parquet": shard})
-    assert landscape_score.run(hub, hub, "inat_landscape", _prompts(), tmp_path / "work") == 1
-    assert (hub_root / "scores/inat_landscape/part-01000.parquet").exists()
+    shard = write_table(tmp_path / "part.parquet", _embedding_table([("inaturalist", "9", E1)]))
+    hub = FakeHub(hub_root, {"embeddings/inaturalist/part-01000.parquet": shard})
+    assert landscape_score.run(hub, hub, "inaturalist", _prompts(), tmp_path / "work") == 1
+    assert (hub_root / "scores/inaturalist/part-01000.parquet").exists()
 
 
 def test_run_scores_nothing_for_a_source_without_embeddings(tmp_path, hub_root):
@@ -186,8 +186,8 @@ def test_load_thresholds_refuses_another_count(tmp_path):
 
 
 def test_parser_takes_the_inaturalist_source_and_a_part():
-    args = landscape_score._parser().parse_args(["--source", "inat_landscape", "--part", "1/4"])
-    assert (args.source, args.part) == ("inat_landscape", (1, 4))
+    args = landscape_score._parser().parse_args(["--source", "inaturalist", "--part", "1/4"])
+    assert (args.source, args.part) == ("inaturalist", (1, 4))
 
 
 def test_parser_refuses_a_source_that_is_not_a_platform():
@@ -240,11 +240,11 @@ def test_run_scores_the_staged_inaturalist_parts_that_have_no_platform_column(tm
 
     staged = tmp_path / "part.parquet"
     pq.write_table(inat_port.embedding_table(["9"], E1[None, :]), staged)
-    hub = FakeHub(hub_root, {"embeddings_port/inat_landscape/part-01000.parquet": staged})
+    hub = FakeHub(hub_root, {"embeddings/inaturalist/part-01000.parquet": staged})
     prompts = _prompts()
-    assert landscape_score.run(hub, hub, "inat_landscape", prompts, tmp_path / "work") == 1
-    written = pq.read_table(hub_root / "scores/inat_landscape/part-01000.parquet")
-    assert written.column("platform").to_pylist() == ["inat_landscape"]
+    assert landscape_score.run(hub, hub, "inaturalist", prompts, tmp_path / "work") == 1
+    written = pq.read_table(hub_root / "scores/inaturalist/part-01000.parquet")
+    assert written.column("platform").to_pylist() == ["inaturalist"]
     assert written.column("photo_id").to_pylist() == ["9"]
     assert written.column("score_landscape").to_pylist() == pytest.approx(
         landscape_score.landscape_scores(E1[None, :], prompts).tolist(), rel=1e-3

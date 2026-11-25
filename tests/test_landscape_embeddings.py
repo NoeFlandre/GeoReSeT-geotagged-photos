@@ -31,7 +31,7 @@ def _part(path, ids, values):
 
 def test_part_names_round_trip():
     assert le.part_name(3) == "part-00003.parquet"
-    assert le.part_number("embeddings/inat_landscape/part-00003.parquet") == 3
+    assert le.part_number("embeddings/inaturalist/part-00003.parquet") == 3
 
 
 def test_float_rows_returns_the_requested_rows_as_float32():
@@ -64,18 +64,16 @@ def test_parts_write_full_parts_and_the_rest_at_close(tmp_path, monkeypatch, hub
     parts.close()
     assert parts.count == 3
     assert [path for path, _ in api.uploads] == [
-        "embeddings/inat_landscape/part-00003.parquet",
-        "embeddings/inat_landscape/part-00004.parquet",
+        "embeddings/inaturalist/part-00003.parquet",
+        "embeddings/inaturalist/part-00004.parquet",
     ]
-    assert pq.read_table(hub_root / "embeddings/inat_landscape/part-00003.parquet")[
-        "photo_id"
-    ].to_pylist() == [
+    assert pq.read_table(hub_root / "embeddings/inaturalist/part-00003.parquet")["photo_id"].to_pylist() == [
         "1",
         "2",
     ]
-    assert pq.read_table(hub_root / "embeddings/inat_landscape/part-00004.parquet")[
-        "photo_id"
-    ].to_pylist() == ["3"]
+    assert pq.read_table(hub_root / "embeddings/inaturalist/part-00004.parquet")["photo_id"].to_pylist() == [
+        "3"
+    ]
 
 
 def test_parts_close_without_rows_uploads_nothing(tmp_path, hub_root):
@@ -128,7 +126,7 @@ def test_copy_files_skips_the_embeddings_of_a_file_with_nothing_left(tmp_path, h
 
 def test_copied_photos_reads_the_ids_already_in_the_hub(tmp_path, hub_root):
     part = _part(tmp_path / "part.parquet", ["1", "2"], [1.0, 2.0])
-    api = FakeHub(hub_root, {"embeddings/inat_landscape/part-00000.parquet": part})
+    api = FakeHub(hub_root, {"embeddings/inaturalist/part-00000.parquet": part})
     assert le.copied_photos(api, api) == {1, 2}
 
 
@@ -140,7 +138,7 @@ def test_run_copies_only_the_missing_photos_and_numbers_new_parts_after_the_old_
     source.mkdir()
     pq.write_table(_source([1, 2, 3, 4, 5], [1.0, 2.0, 3.0, 4.0, 5.0]), source / "s.parquet")
     existing = _part(tmp_path / "old.parquet", ["1"], [1.0])
-    api = FakeHub(hub_root, {"embeddings/inat_landscape/part-00000.parquet": existing})
+    api = FakeHub(hub_root, {"embeddings/inaturalist/part-00000.parquet": existing})
 
     def open_file(path: str):
         return (source / path).open("rb")
@@ -148,12 +146,10 @@ def test_run_copies_only_the_missing_photos_and_numbers_new_parts_after_the_old_
     copied = le.run(api, api, {1, 2, 3, 4, 5}, ["s.parquet"], open_file, tmp_path / "work")
     assert copied == 4
     assert [path for path, _ in api.uploads] == [
-        "embeddings/inat_landscape/part-00001.parquet",
-        "embeddings/inat_landscape/part-00002.parquet",
+        "embeddings/inaturalist/part-00001.parquet",
+        "embeddings/inaturalist/part-00002.parquet",
     ]
-    assert pq.read_table(hub_root / "embeddings/inat_landscape/part-00002.parquet")[
-        "photo_id"
-    ].to_pylist() == [
+    assert pq.read_table(hub_root / "embeddings/inaturalist/part-00002.parquet")["photo_id"].to_pylist() == [
         "4",
         "5",
     ]
@@ -161,4 +157,4 @@ def test_run_copies_only_the_missing_photos_and_numbers_new_parts_after_the_old_
 
 @pytest.mark.parametrize("name", ["part-00000.parquet", "part-00007.parquet"])
 def test_part_number_reads_the_number_from_the_file_name(name):
-    assert le.part_number(f"embeddings/inat_landscape/{name}") == int(name[5:10])
+    assert le.part_number(f"embeddings/inaturalist/{name}") == int(name[5:10])

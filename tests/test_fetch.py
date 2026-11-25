@@ -277,5 +277,5 @@ def test_cut_shards_keeps_every_result_in_order(sizes, budget):
 
 def test_fetch_rows_download_the_source_link_as_it_is(tmp_path):
     chunk = [{"photo_id": "1", "url": "https://x.org/photos/1/original.jpg"}]
-    items = fetch._fetch_chunk(chunk, "inat_landscape", tmp_path, 1, lambda item, _: item)
+    items = fetch._fetch_chunk(chunk, "inaturalist", tmp_path, 1, lambda item, _: item)
     assert items[0]["fetch_url"] == "https://x.org/photos/1/original.jpg"

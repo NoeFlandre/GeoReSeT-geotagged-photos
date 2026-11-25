@@ -1,12 +1,12 @@
-"""The iNaturalist landscape subset: its photos join the manifest as the `inat_landscape` source.
+"""The iNaturalist landscape subset: its photos join the manifest as the `inaturalist` source.
 
 The subset is read from NoeFlandre/inat-landscape-filtering, which is only read, never written: config
 contrast_ge_0_04, the photos with score_contrast >= 0.04 and their 500 px image (url_medium). The source lists
 a photo twice when it belongs to two observations; the copy keeps the first row of each photo.
 
 Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape
-Downloads the subset to RECOVERY_ROOT/landscape/ and replaces the inat_landscape rows of
-RECOVERY_ROOT/manifest.parquet. Then run `python -m recovery fetch --source inat_landscape`.
+Downloads the subset to RECOVERY_ROOT/landscape/ and replaces the inaturalist rows of
+RECOVERY_ROOT/manifest.parquet. Then run `python -m recovery fetch --source inaturalist`.
 """
 
 from __future__ import annotations

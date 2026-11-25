@@ -16,8 +16,8 @@ configs:
   data_files: "data/flickr/*.parquet"
 - config_name: kartaview
   data_files: "data/kartaview/*.parquet"
-- config_name: inat_landscape
-  data_files: "data/inat_landscape/*.parquet"
+- config_name: inaturalist
+  data_files: "data/inaturalist/*.parquet"
 - config_name: shape360
   data_files: "shape360/*/*.parquet"
 - config_name: embeddings
@@ -42,7 +42,7 @@ Work in progress. Generated 2026-11-16 from 9,428,689 index rows.
 |---|---:|---:|---:|---:|
 | mapillary | 3,684,835 | 110,950 | 3.0% | 83 KB |
 | flickr | 2,546,251 | 2,533,244 | 99.5% | 67 KB |
-| inat_landscape | 2,190,720 | 2,190,521 | 100.0% | 130 KB |
+| inaturalist | 2,190,720 | 2,190,521 | 100.0% | 130 KB |
 | wikimedia | 836,052 | 0 | 0.0% | n/a |
 | inaturalist | 106,206 | 85,912 | 80.9% | 140 KB |
 | kartaview | 50,459 | 1,840 | 3.6% | 290 KB |
@@ -51,7 +51,7 @@ Work in progress. Generated 2026-11-16 from 9,428,689 index rows.
 | wildlife_insights | 696 | 0 | 0.0% | n/a |
 | iwildcam | 657 | 0 | 0.0% | n/a |
 
-iNaturalist landscape subset (`inat_landscape`): 2,190,521 of 2,190,720 photos stored, and
+iNaturalist landscape subset (`inaturalist`): 2,190,521 of 2,190,720 photos stored, and
 2,190,521 with an embedding. Its photos are also in `inaturalist` for 298 of them.
 
 Status of every photo:
@@ -84,7 +84,7 @@ Most common licenses among stored photos:
 | config | content |
 |---|---|
 | `mapillary`, `inaturalist`, `flickr`, `kartaview` | stored photos of one platform. One row per attempt, image in `image` |
-| `inat_landscape` | the iNaturalist landscape subset, see below. Same layout as the platforms above |
+| `inaturalist` | the iNaturalist landscape subset, see below. Same layout as the platforms above |
 | `embeddings` | SigLIP2 image embedding (768 values, unit length) of each stored photo, with its platform and photo_id |
 | `index` | every photo of the source table, one row each, no image bytes; `embedded` tells whether it has an embedding |
 
@@ -117,7 +117,7 @@ emb[0]["embedding"]  # 768 floats
 | column | meaning |
 |---|---|
 | `image` | photo bytes and file name. Null when the download failed |
-| `origin` | `raw` (source table), `cluster_sample` (cluster viewer data) or `inat_landscape` (landscape subset). |
+| `origin` | `raw` (source table), `cluster_sample` (cluster viewer data) or `inaturalist` (landscape subset). |
 | `platform`, `photo_id` | id of the photo on its platform |
 | `status` | `ok`, or the failure (`http_404`, ...). In the index: the reason no image is stored |
 | `url`, `fetch_url` | link in the source, and the link downloaded (iNaturalist: medium size) |
@@ -133,19 +133,19 @@ The photos with `score_contrast` at least 0.04 in
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering)
 (config `contrast_ge_0_04`), read only. One row per photo, at its 500 px image. Its SigLIP2 embeddings are copied
 from that dataset: the same model, stored there as float16 and not scaled, kept here as float32 scaled to unit
-length, in `embeddings/inat_landscape/`. Scores and licenses as in that dataset.
+length, in `embeddings/inaturalist/`. Scores and licenses as in that dataset.
 
 **Both maps below use only the iNaturalist landscape photos with `score_contrast` at least 0.04 (the subset above).
 No other photo of this dataset is used.** Source: [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering),
 config `contrast_ge_0_04`, read only.
 
-![Photos per H3 cell, iNaturalist landscape photos with score_contrast at least 0.04](assets/inat_landscape_counts.png)
+![Photos per H3 cell, iNaturalist landscape photos with score_contrast at least 0.04](assets/inaturalist_counts.png)
 
-![What the photos of each H3 cell show, as a colour (PCA of the embeddings of the same photos)](assets/inat_landscape_pca.png)
+![What the photos of each H3 cell show, as a colour (PCA of the embeddings of the same photos)](assets/inaturalist_pca.png)
 
 ## Landscape score
 
-Each stored photo of the four platforms (not `inat_landscape`, which has its own scores) has a score in the config
+Each stored photo of the four platforms (not `inaturalist`, which has its own scores) has a score in the config
 `scores`, column `score_landscape`: its SigLIP2 embedding against the prompt "a photo of a landscape", as in
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering). It is
 `sigmoid(scale * cosine + bias)`, with the scale and the bias of the model. No negative prompt is used. 2,731,946
@@ -181,7 +181,7 @@ treat the flagged set as a first pass to review. The config `shape360` holds the
 | platform | stored photos checked | 2:1 candidates | flagged | share |
 |---|---:|---:|---:|---:|
 | flickr | 2,533,244 | 9,176 | 1,567 | 0.06% |
-| inat_landscape | 2,190,521 | 3,296 | 33 | 0.00% |
+| inaturalist | 2,190,521 | 3,296 | 33 | 0.00% |
 | mapillary | 110,950 | 8,168 | 2,250 | 2.03% |
 | inaturalist | 85,912 | 89 | 0 | 0.00% |
 | kartaview | 1,840 | 11 | 2 | 0.11% |

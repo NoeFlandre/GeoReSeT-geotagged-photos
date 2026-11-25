@@ -83,7 +83,7 @@ def test_run_embeds_each_caption_shard_once_and_skips_the_done_ones(hub_root, wr
 
 
 def test_the_parser_takes_the_landscape_subset_too():
-    assert caption_embed._parser().parse_args(["--source", "inat_landscape"]).source == "inat_landscape"
+    assert caption_embed._parser().parse_args(["--source", "inaturalist"]).source == "inaturalist"
 
 
 def test_the_queue_worker_embeds_each_claimed_caption_shard_into_its_outbox(tmp_path, hub_root, write_table):

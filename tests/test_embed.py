@@ -152,7 +152,7 @@ def test_main_rejects_an_unknown_source():
 def test_parser_refuses_the_landscape_source():
     """The landscape embeddings are copied from the source dataset, never computed here."""
     with pytest.raises(SystemExit):
-        embed._parser().parse_args(["--source", "inat_landscape"])
+        embed._parser().parse_args(["--source", "inaturalist"])
 
 
 def test_in_part_takes_the_shard_number_modulo_the_parts():

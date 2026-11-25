@@ -224,8 +224,8 @@ def test_subset_uploads_maps_the_landscape_subset_then_each_platform(
     )
     uploads = maps.subset_uploads(api, api, subset, platforms=("flickr",))
     assert [name for _, name in uploads] == [
-        "assets/inat_landscape_counts.png",
-        "assets/inat_landscape_pca.png",
+        "assets/inaturalist_counts.png",
+        "assets/inaturalist_pca.png",
         "assets/flickr_counts.png",
         "assets/flickr_pca.png",
     ]

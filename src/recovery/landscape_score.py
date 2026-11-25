@@ -11,8 +11,7 @@ lowers the score whatever the others say, and a weak negative changes nothing. T
 metadata of each score shard and in dataset/landscape_thresholds.json.
 
 Each embedding shard gives a score shard, scores/<source>/shard-NNNNN.parquet (platform, photo_id,
-score_landscape), overwritten by this version. The iNaturalist photos are read from their staged copy,
-embeddings_port/inat_landscape, until it moves into embeddings/.
+score_landscape), overwritten by this version. The iNaturalist photos are read from embeddings/inaturalist.
 
 Run (Grid'5000 CPU node):
   HF_TOKEN=... RECOVERY_ROOT=... python -m recovery landscape-score [--source S] [--part K/N]
@@ -69,7 +68,7 @@ VERSION = "landscape-v3"
 COMBINATION = "positive x (1 - max negative)"
 SCORE = "score_landscape"
 SCORED_SOURCES: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
-INAT_STAGED = "embeddings_port/inat_landscape"  # until the staged copy moves into embeddings/
+INAT_STAGED = "embeddings/inaturalist"
 # the thresholds of every source: its percentiles at these levels
 QUANTILES = (0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
 SCORES_DIR = "scores"

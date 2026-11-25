@@ -13,12 +13,12 @@ caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5
 
 ```
 manifest          every photo with a public https link                       -> manifest.parquet (local)
-landscape         the iNaturalist landscape subset, as manifest rows (source inat_landscape)
+landscape         the iNaturalist landscape subset, as manifest rows (source inaturalist)
 fetch             download per source, shards of about 40 MB of images       -> data/<source>/shard-NNNNN.parquet
 mapillary-fetch   the mapillary:// rows through the Graph API, capped         -> data/mapillary/shard-NNNNN.parquet
 index-recovered   mark the stored photos that have an embedding as embedded in the index (one pass)
 embed             SigLIP2 embedding of each stored photo (CPU jobs on Abaca)  -> embeddings/<source>/shard-NNNNN.parquet
-landscape-embeddings  the subset's embeddings, copied read only             -> embeddings/inat_landscape/part-NNNNN.parquet
+landscape-embeddings  the subset's embeddings, copied read only             -> embeddings/inaturalist/part-NNNNN.parquet
 reshard           split any Parquet file above 50 MB, same rows              -> replaces the big files, one commit per group
 index             status of every photo of the source table                 -> index/part-NNNNN.parquet
 shape             2:1 shape and edge check of the stored images              -> shape360/

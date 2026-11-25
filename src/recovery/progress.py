@@ -1,6 +1,6 @@
 """Progress lines for long jobs: how far, how long so far, and how long is left (seconds to days).
 
-    progress = Progress("scan captions/inat_landscape", total=7858)
+    progress = Progress("scan captions/inaturalist", total=7858)
     for path in paths:
         ...
         progress.advance()

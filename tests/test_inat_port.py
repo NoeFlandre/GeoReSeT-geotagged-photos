@@ -27,7 +27,7 @@ def test_a_photo_of_the_source_becomes_an_index_row_without_an_image():
         "url_medium": "https://static.inaturalist.org/photos/1/medium.jpg",
     }
     row = inat_port.index_row(source)
-    assert row["platform"] == "inat_landscape"
+    assert row["platform"] == "inaturalist"
     assert row["photo_id"] == "123"
     assert row["status"] == "not stored"
     assert row["url"] == source["url_medium"]

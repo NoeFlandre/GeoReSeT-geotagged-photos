@@ -1,4 +1,4 @@
-"""The iNaturalist photos of NoeFlandre/inat-landscape-filtering, unified with the inat_landscape source.
+"""The iNaturalist photos of NoeFlandre/inat-landscape-filtering, unified with the inaturalist source.
 
 Every photo becomes an index row without an image (status "not stored", with its medium-size URL) and an
 embedding stored as float16 and scaled to unit length, the format of every other embedding of the dataset.
@@ -17,7 +17,7 @@ import pyarrow.parquet as pq
 
 from recovery.embed import DIM, normalise
 
-PLATFORM = "inat_landscape"
+PLATFORM = "inaturalist"
 EMBEDDING_SCHEMA = pa.schema(
     [
         pa.field("photo_id", pa.string()),
@@ -92,7 +92,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     parser.add_argument("--worker", type=int, default=0)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--rows", type=int, default=25_000, help="rows of each part (about 40 MB)")
-    parser.add_argument("--folder", default="embeddings_port/inat_landscape", help="repo folder of the parts")
+    parser.add_argument("--folder", default="embeddings/inaturalist", help="repo folder of the parts")
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     source = "NoeFlandre/inat-landscape-filtering"
     token = hf_token()

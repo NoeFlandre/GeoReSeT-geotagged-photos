@@ -17,8 +17,8 @@ configs:
   data_files: "data/mapillary/*.parquet"
 - config_name: flickr
   data_files: "data/flickr/*.parquet"
-- config_name: inat_landscape
-  data_files: "data/inat_landscape/*.parquet"
+- config_name: inaturalist
+  data_files: "data/inaturalist/*.parquet"
 - config_name: captions
   data_files: "captions/gemma-4-E4B-it/*/*.parquet"
 - config_name: embeddings
@@ -68,7 +68,7 @@ The photos come from the public links of the photo table behind
 ```python
 from datasets import load_dataset
 
-photos = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inat_landscape", split="train")
+photos = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inaturalist", split="train")
 photos[0]["image"], photos[0]["lat"], photos[0]["lon"]
 
 captions = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "captions", split="train")
@@ -82,7 +82,7 @@ Every table joins on `platform` and `photo_id`.
 | config | one row per | content |
 |---|---|---|
 | `flickr`, `mapillary` | photo | the image, its coordinates, date, license and source link |
-| `inat_landscape` | photo | a landscape subset of iNaturalist (see below), same columns |
+| `inaturalist` | photo | a landscape subset of iNaturalist (see below), same columns |
 | `captions` | photo | a one-paragraph description written by Gemma 4 E4B |
 | `captions_lfm` | photo | a second one-paragraph description, written by LFM3-VL-2B |
 | `embeddings` | photo | a SigLIP2 image embedding, 768 numbers |
@@ -182,15 +182,15 @@ the lowest threshold removes.
 
 ## iNaturalist landscape subset
 
-`inat_landscape` holds the photos with `score_contrast` at least 0.04 in
+`inaturalist` holds the photos with `score_contrast` at least 0.04 in
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering): {landscape_stored}
 of {landscape_photos} stored. Their embeddings come from that
 dataset. The three maps use only this subset.
 
-![Photos per H3 cell, iNaturalist landscape subset](assets/inat_landscape_counts.png)
+![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
 
-![What the photos of each H3 cell show, as a colour (PCA of their embeddings)](assets/inat_landscape_pca.png)
-![What the captions of each H3 cell say, the landscape subset](assets/caption_pca_inat_landscape.png)
+![What the photos of each H3 cell show, as a colour (PCA of their embeddings)](assets/inaturalist_pca.png)
+![What the captions of each H3 cell say, the landscape subset](assets/caption_pca_inaturalist.png)
 
 ## Maps by platform
 
@@ -265,7 +265,7 @@ eye, so treat it as a first pass.
 | `status` | `ok`, or why there is no photo (`http_404`, ...) |
 | `bytes` | size of the image |
 | `scene_id`, `cluster_id` | scene and cluster in the GeoReSeT corpus, when known |
-| `origin` | where the row came from: `raw`, `cluster_sample` or `inat_landscape` |
+| `origin` | where the row came from: `raw`, `cluster_sample` or `inaturalist` |
 | `caption`, `finish_reason`, `n_new_tokens` | `captions`, `captions_lfm`: the paragraph, why it stopped, its length in tokens |
 | `embedding` | `embeddings`: 768 numbers; `caption_embeddings`, `caption_embeddings_lfm`: 1,024 numbers |
 | `score_landscape` | `scores`: the landscape score |

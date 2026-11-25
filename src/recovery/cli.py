@@ -101,7 +101,7 @@ COMMANDS: dict[str, Command] = {
     ),
     "dedupe": Command(
         "recovery.dedupe",
-        "keep one copy of each inat_landscape photo stored in several shards",
+        "keep one copy of each inaturalist photo stored in several shards",
         takes_options=False,
     ),
     "drop": Command("recovery.drop", "delete one platform: index rows, files and images", takes_options=True),

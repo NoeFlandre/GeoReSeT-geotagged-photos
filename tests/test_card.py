@@ -55,7 +55,7 @@ def test_license_table_shows_missing_licenses_as_a_dash():
 def test_landscape_stats_count_the_subset_photos_stored_and_embedded():
     index = pl.DataFrame(
         {
-            "platform": ["inat_landscape", "inat_landscape", "inat_landscape", "flickr"],
+            "platform": ["inaturalist", "inaturalist", "inaturalist", "flickr"],
             "photo_id": ["1", "2", "3", "2"],
             "status": ["ok", "not_attempted", "ok", "ok"],
             "embedded": [True, False, False, False],
