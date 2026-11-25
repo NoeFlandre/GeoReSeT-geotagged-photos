@@ -149,8 +149,6 @@ corpus instruction `Instruct: Identify the land use or land cover described`, on
 
 The captions are written by machines and nobody checked them: they can be wrong.
 
-The captions are written by a machine and nobody checked them: they can be wrong.
-
 ## Embeddings and landscape score
 
 `embeddings` holds the [SigLIP2](https://huggingface.co/google/siglip2-base-patch16-224) embedding of each stored
