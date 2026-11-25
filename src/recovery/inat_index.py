@@ -113,9 +113,12 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     print({"known": len(known), "parts": written}, flush=True)
 
 
-def keep_first_of_each_photo(table: pa.Table) -> pa.Table:
-    """The rows of an index part with each (platform, photo id) kept once, the first one. Order is kept."""
-    seen: set[tuple[str, str]] = set()
+def keep_first_of_each_photo(table: pa.Table, seen: set[tuple[str, str]] | None = None) -> pa.Table:
+    """The rows of an index part with each (platform, photo id) kept once, the first one. Order is kept.
+
+    `seen` holds the keys kept in the earlier parts, so a photo repeated across parts is kept once too.
+    """
+    seen = set() if seen is None else seen
     keep: list[bool] = []
     for platform, photo_id in zip(table["platform"].to_pylist(), table["photo_id"].to_pylist(), strict=True):
         key = (platform, str(photo_id))
@@ -127,8 +130,8 @@ def keep_first_of_each_photo(table: pa.Table) -> pa.Table:
 def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """Run as `python -m recovery inat-dedupe`.
 
-    Keeps each photo once in the new index parts: rewrites the parts that repeat a photo, deletes the ones
-    left empty, and prints how many rows were removed.
+    Keeps each photo once across the new index parts, in part order: rewrites the parts that repeat a photo,
+    deletes the ones left empty, and prints how many rows were removed.
     """
 
     from recovery import hub
@@ -141,9 +144,10 @@ def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     adds: list[tuple[Path, str]] = []
     deletes: list[str] = []
     removed = 0
+    seen: set[tuple[str, str]] = set()
     for path in paths:
         table = hub.read_table(fs, path)
-        kept = keep_first_of_each_photo(table)
+        kept = keep_first_of_each_photo(table, seen)
         if kept.num_rows == table.num_rows:
             continue
         removed += table.num_rows - kept.num_rows

@@ -119,3 +119,11 @@ def test_row_counts_count_the_repeated_photo_ids():
         "distinct": 1,
         "repeated": 1,
     }
+
+
+def test_keep_first_across_parts_drops_a_photo_already_kept_in_an_earlier_part():
+    seen: set[tuple[str, str]] = set()
+    first = pa.table({"platform": ["inaturalist", "inaturalist"], "photo_id": ["1", "2"]})
+    later = pa.table({"platform": ["inaturalist"], "photo_id": ["2"]})
+    assert inat_index.keep_first_of_each_photo(first, seen)["photo_id"].to_pylist() == ["1", "2"]
+    assert inat_index.keep_first_of_each_photo(later, seen).num_rows == 0
