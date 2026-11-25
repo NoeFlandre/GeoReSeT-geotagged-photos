@@ -7,12 +7,17 @@ import pytest
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import caption, shards
+from recovery import caption, embed, shards
 from recovery.caption import Completion, Settings
 from recovery.g5k.worksite import WorkSite
 
 SETTINGS = Settings(prompt_version="caption-v1", prompt="P", code_commit="abc", max_new_tokens=2, cap=8)
 IMAGE_STRUCT = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
+
+
+def _decoded(photos):
+    """The (platform, photo id, image) photos a caption call takes, from (platform, photo id, bytes)."""
+    return [(p, i, embed.decode(data)) for p, i, data in photos]
 
 
 def _jpeg(size=(8, 6), color=(10, 20, 30)) -> bytes:
@@ -93,13 +98,13 @@ def test_seed_depends_on_the_photo_only():
 
 def test_no_photo_means_no_call():
     captioner = FakeCaptioner()
-    assert caption.caption_photos(captioner, [], SETTINGS) == []
+    assert caption.caption_images(captioner, [], SETTINGS) == []
     assert captioner.calls == []
 
 
 def test_a_caption_that_stops_keeps_the_first_budget():
     captioner = FakeCaptioner()
-    (row,) = caption.caption_photos(captioner, [("flickr", "1", _jpeg())], SETTINGS)
+    (row,) = caption.caption_images(captioner, _decoded([("flickr", "1", _jpeg())]), SETTINGS)
     assert captioner.calls == [(2, [caption.seed_for("flickr", "1")])]
     assert row["caption"] == "a photo of 8x6"
     assert row["max_new_tokens"] == 2
@@ -119,7 +124,9 @@ def test_a_caption_that_stops_keeps_the_first_budget():
 def test_only_the_cut_captions_are_generated_again_with_twice_the_budget():
     cut = caption.seed_for("flickr", "1")
     captioner = FakeCaptioner(need={cut: 4})
-    rows = caption.caption_photos(captioner, [("flickr", "1", _jpeg()), ("flickr", "2", _jpeg())], SETTINGS)
+    rows = caption.caption_images(
+        captioner, _decoded([("flickr", "1", _jpeg()), ("flickr", "2", _jpeg())]), SETTINGS
+    )
     assert captioner.calls[0][0] == 2
     assert captioner.calls[1] == (4, [cut])
     assert [row["max_new_tokens"] for row in rows] == [4, 2]
@@ -128,17 +135,19 @@ def test_only_the_cut_captions_are_generated_again_with_twice_the_budget():
 
 def test_a_caption_still_cut_at_the_cap_is_kept_with_its_reason():
     captioner = FakeCaptioner(default=100)
-    (row,) = caption.caption_photos(captioner, [("flickr", "1", _jpeg())], SETTINGS)
+    (row,) = caption.caption_images(captioner, _decoded([("flickr", "1", _jpeg())]), SETTINGS)
     assert [budget for budget, _ in captioner.calls] == [2, 4, 8]
     assert row["max_new_tokens"] == 8
     assert row["finish_reason"] == "length"
 
 
-def test_caption_table_has_one_row_per_photo_with_an_image():
+def test_caption_batch_has_one_row_per_photo_with_an_image():
     table = _photo_table(
         [("flickr", "1", "ok", _jpeg()), ("flickr", "2", "ok", None), ("flickr", "3", "http_404", None)]
     )
-    out = caption.caption_table(FakeCaptioner(), table, SETTINGS)
+    out = caption.caption_batch(
+        FakeCaptioner(), [("flickr/shard-00000.parquet", caption.prepare(table))], SETTINGS
+    )[0]
     assert out.schema == caption.SCHEMA
     assert out.column("photo_id").to_pylist() == ["1"]
 

@@ -139,11 +139,6 @@ if __name__ == "__main__":  # pragma: no cover
 PART_BASE = 1000  # the staged parts are numbered from here, so no two workers pick the same name
 
 
-def source_slice(files: Sequence[str], worker: int, workers: int) -> list[str]:
-    """The source files of one worker: every `workers`-th file, from its offset `worker`."""
-    return [path for index, path in enumerate(files) if index % workers == worker]
-
-
 def staged_part_name(source_index: int, split: int) -> str:
     """The name of one part of a source file: its index among the source files, then its split."""
     return part_name(PART_BASE + source_index * 100 + split)

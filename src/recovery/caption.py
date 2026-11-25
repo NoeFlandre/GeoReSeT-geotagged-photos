@@ -236,21 +236,9 @@ def caption_images(captioner: Captioner, photos: list[Photo], settings: Settings
     ]
 
 
-def caption_photos(
-    captioner: Captioner, photos: list[tuple[str, str, bytes]], settings: Settings
-) -> list[Row]:
-    """The caption rows of (platform, photo_id, image bytes) photos, in the same order."""
-    return caption_images(captioner, [(p, i, embed.decode(data)) for p, i, data in photos], settings)
-
-
 def prepare(table: pa.Table) -> list[Photo]:
     """The decoded photos of one photo shard that have an image."""
     return [(p, i, embed.decode(data)) for p, i, data in embed.ok_photos(table)]
-
-
-def caption_table(captioner: Captioner, table: pa.Table, settings: Settings) -> pa.Table:
-    """The caption table of one photo shard, with one row per photo that has an image."""
-    return pa.Table.from_pylist(caption_images(captioner, prepare(table), settings), schema=SCHEMA)
 
 
 def caption_batch(captioner: Captioner, batch: Batch, settings: Settings) -> list[pa.Table]:

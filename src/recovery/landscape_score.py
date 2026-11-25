@@ -155,13 +155,6 @@ def negative_maxima(probs: np.ndarray) -> np.ndarray:
     return probs[:, 1:].argmax(axis=1)
 
 
-def landscape_scores(
-    embeddings: np.ndarray, prompts: Prompts, calibration: Calibration | None = None
-) -> np.ndarray:
-    """The landscape score of each embedding row, as float64. Rows need not be unit length."""
-    return combined(probabilities(embeddings, prompts, calibration))
-
-
 def score_shard(
     table: pa.Table, prompts: Prompts, calibration: Calibration | None = None
 ) -> tuple[pa.Table, np.ndarray]:
@@ -175,11 +168,6 @@ def score_shard(
         SCORE: combined(probs),
     }
     return pa.table(columns, schema=SCHEMA), negative_maxima(probs)
-
-
-def score_table(table: pa.Table, prompts: Prompts) -> pa.Table:
-    """Platform, photo id and landscape score of each row of an embedding shard."""
-    return score_shard(table, prompts)[0]
 
 
 def load_prompts(name: str = embed.MODEL) -> Prompts:  # pragma: no cover

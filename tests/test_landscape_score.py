@@ -95,37 +95,39 @@ def test_no_negative_names_a_built_structure_or_a_timestamp():
 def test_landscape_scores_are_the_combined_probabilities():
     embeddings = np.stack([E1, E2, -E1])
     prompts = _prompts()
-    assert landscape_score.landscape_scores(embeddings, prompts) == pytest.approx(
+    assert landscape_score.combined(landscape_score.probabilities(embeddings, prompts)) == pytest.approx(
         combined(probabilities(embeddings, prompts))
     )
 
 
 def test_no_embeddings_give_no_scores():
-    assert landscape_score.landscape_scores(np.zeros((0, embed.DIM)), _prompts()).shape == (0,)
+    assert landscape_score.combined(
+        landscape_score.probabilities(np.zeros((0, embed.DIM)), _prompts())
+    ).shape == (0,)
 
 
 def test_score_table_has_one_row_per_photo_and_the_score_schema():
     table = _embedding_table([("flickr", "1", E1), ("mapillary", "2", E2)])
     prompts = _prompts()
-    scored = landscape_score.score_table(table, prompts)
+    scored = landscape_score.score_shard(table, prompts)[0]
     assert scored.schema.names == ["platform", "photo_id", "score_landscape"]
     assert scored.column("score_landscape").type == pa.float64()
     assert scored.column("platform").to_pylist() == ["flickr", "mapillary"]
     assert scored.column("photo_id").to_pylist() == ["1", "2"]
     assert scored.column("score_landscape").to_pylist() == pytest.approx(
-        landscape_score.landscape_scores(np.stack([E1, E2]), prompts).tolist()
+        landscape_score.combined(landscape_score.probabilities(np.stack([E1, E2]), prompts)).tolist()
     )
 
 
 def test_score_table_records_the_version_and_the_prompts_in_its_metadata():
-    scored = landscape_score.score_table(_embedding_table([("flickr", "1", E1)]), _prompts())
+    scored = landscape_score.score_shard(_embedding_table([("flickr", "1", E1)]), _prompts())[0]
     metadata = scored.schema.metadata
     assert metadata[b"version"] == VERSION.encode()
     assert json.loads(metadata[b"prompts"]) == list(PROMPTS)
 
 
 def test_score_table_of_an_empty_shard_is_empty():
-    assert landscape_score.score_table(_embedding_table([]), _prompts()).num_rows == 0
+    assert landscape_score.score_shard(_embedding_table([]), _prompts())[0].num_rows == 0
 
 
 def test_embedding_folder_is_the_staged_copy_for_inaturalist_and_embeddings_otherwise():
@@ -144,7 +146,7 @@ def test_run_overwrites_the_score_of_each_embedding_shard(tmp_path, hub_root, wr
     assert landscape_score.run(hub, hub, "flickr", prompts, tmp_path / "work") == 1
     written = pq.read_table(hub_root / "scores/flickr/shard-00000.parquet")
     assert written.column("score_landscape").to_pylist() == pytest.approx(
-        landscape_score.landscape_scores(E1[None, :], prompts).tolist()
+        landscape_score.combined(landscape_score.probabilities(E1[None, :], prompts)).tolist()
     )
 
 
@@ -247,7 +249,7 @@ def test_run_scores_the_staged_inaturalist_parts_that_have_no_platform_column(tm
     assert written.column("platform").to_pylist() == ["inaturalist"]
     assert written.column("photo_id").to_pylist() == ["9"]
     assert written.column("score_landscape").to_pylist() == pytest.approx(
-        landscape_score.landscape_scores(E1[None, :], prompts).tolist(), rel=1e-3
+        landscape_score.combined(landscape_score.probabilities(E1[None, :], prompts)).tolist(), rel=1e-3
     )
 
 

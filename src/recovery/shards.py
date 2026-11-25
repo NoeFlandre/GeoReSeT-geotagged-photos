@@ -24,10 +24,15 @@ def parse_part(text: str) -> tuple[int, int]:
     return int(index), int(parts)
 
 
+def number(name: str) -> int:
+    """The number of a shard or part file name: 42 for data/x/shard-00042.parquet."""
+    return int(Path(name).stem.rsplit("-", 1)[1])
+
+
 def in_part(name: str, part: tuple[int, int]) -> bool:
     """Whether the shard `name` belongs to part K of N: its number modulo N is K."""
     index, parts = part
-    return int(Path(name).stem.rsplit("-", 1)[1]) % parts == index
+    return number(name) % parts == index
 
 
 def todo(paths: list[str], done: set[str], part: tuple[int, int]) -> list[str]:

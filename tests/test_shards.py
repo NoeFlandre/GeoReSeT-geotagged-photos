@@ -95,3 +95,8 @@ def test_run_shards_builds_the_shards_in_batches(tmp_path, hub_root, write_table
         commit_bytes=10**9,
     )
     assert count == 3 and calls == [2, 1]
+
+
+def test_number_reads_the_number_of_a_shard_or_part_file_name():
+    assert shards.number("data/x/shard-00042.parquet") == 42
+    assert shards.number("part-01000.parquet") == 1000

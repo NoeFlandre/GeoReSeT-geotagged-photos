@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from recovery import shards
 from recovery.inat_index import OLD_AND_NEW
 
 SAMPLE = 5
@@ -59,9 +60,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     print({"index": len(index), "stored_images": len(stored), "stored_embeddings": len(embedded)}, flush=True)
     print({"stored_images_vs_index": differences(index, stored)}, flush=True)
     print({"embeddings_vs_index": differences(index, embedded)}, flush=True)
-    new_parts = [
-        p for p in hub.list_files(api, INDEX_PREFIX) if int(p.rsplit("-", 1)[1].split(".")[0]) >= 1000
-    ]
+    new_parts = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= 1000]
     print(
         {
             "index_rows_new_parts": row_counts(

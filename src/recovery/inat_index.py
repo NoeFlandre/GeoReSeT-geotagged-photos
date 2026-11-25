@@ -17,6 +17,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from recovery import shards
 from recovery.inat_port import index_row
 from recovery.index import INDEX_ROWS_PER_PART
 
@@ -96,7 +97,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
     index_paths = hub.list_files(api, INDEX_PREFIX)
-    numbers = [int(p.rsplit("-", 1)[1].split(".")[0]) for p in index_paths]
+    numbers = [shards.number(p) for p in index_paths]
     if any(number >= FIRST_PART for number in numbers):
         raise SystemExit(f"index parts from {FIRST_PART} on already exist: remove them before running again")
     known = known_photo_ids(hub.read_columns(fs, path, ["platform", "photo_id"]) for path in index_paths)
@@ -142,9 +143,7 @@ def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
 
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    paths = [
-        p for p in hub.list_files(api, INDEX_PREFIX) if int(p.rsplit("-", 1)[1].split(".")[0]) >= FIRST_PART
-    ]
+    paths = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= FIRST_PART]
     work = work_root() / "inat_dedupe" / os.environ.get("OAR_JOB_ID", "local")
     adds: list[tuple[Path, str]] = []
     deletes: list[str] = []
