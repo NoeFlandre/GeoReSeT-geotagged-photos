@@ -77,6 +77,11 @@ COMMANDS: dict[str, Command] = {
     "reshard": Command(
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
+    "rename-inat": Command(
+        "recovery.rename",
+        "the iNaturalist platform renamed to inaturalist: copy, delete, index",
+        takes_options=True,
+    ),
     "float16": Command(
         "recovery.precision",
         "the embedding files of one source, as float16 and unit length",
