@@ -44,14 +44,11 @@ def ids_of(tables: Iterable, *, platforms: tuple[str, ...] | None = None) -> set
 
 def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """Run as `python -m recovery inat-gap`."""
-    from huggingface_hub import HfApi, HfFileSystem
 
     from recovery import hub
-    from recovery.config import hf_token
     from recovery.index import INDEX_PREFIX
 
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     index = ids_of(
         hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id"]), platforms=OLD_AND_NEW
     )

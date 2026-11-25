@@ -22,11 +22,10 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image
 
 from recovery import hub, scan
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 
 FLAGS_PATH = "flags/shape360.parquet"
@@ -238,8 +237,7 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     if argv and "--consolidate" in argv:
         print(f"shape360: {consolidate(api, fs, work_root())} parts written", flush=True)
         return

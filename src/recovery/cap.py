@@ -12,6 +12,8 @@ import hashlib
 from collections import defaultdict
 from collections.abc import Iterable
 
+from recovery import hub
+
 CAP = 1000  # photos per H3 cell
 SEED = "georeset-cap-v1"
 CAPPED_PLATFORMS = ("mapillary", "wikimedia")
@@ -45,7 +47,6 @@ def dropped_photos(api, fs) -> list[tuple[str, str, str]]:  # pragma: no cover
     """(platform, photo id, shard) of every photo above the cap, read from the index on the Hub."""
     import h3.api.basic_int as h3_int
 
-    from recovery import hub
     from recovery.index import INDEX_PREFIX
     from recovery.platform_density import RESOLUTION
 
@@ -73,15 +74,13 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
 
     import pyarrow as pa
     import pyarrow.parquet as pq
-    from huggingface_hub import HfApi, HfFileSystem
 
-    from recovery.config import hf_token, work_root
+    from recovery.config import work_root
 
     parser = argparse.ArgumentParser(prog="python -m recovery cap", description=__doc__)
     parser.add_argument("--out", type=Path, default=work_root() / "cap")
     args = parser.parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     drops = dropped_photos(api, fs)
     table = pa.table(
         {

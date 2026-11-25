@@ -83,10 +83,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     import argparse
     import sys
 
-    from huggingface_hub import HfApi, HfFileSystem
-
     from recovery import hub
-    from recovery.config import hf_token
 
     parser = argparse.ArgumentParser(prog="python -m recovery inat-port", description=__doc__)
     parser.add_argument("--worker", type=int, default=0)
@@ -95,8 +92,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     parser.add_argument("--folder", default="embeddings/inaturalist", help="repo folder of the parts")
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
     source = "NoeFlandre/inat-landscape-filtering"
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     known = {
         str(i)
         for table in hub.read_each(fs, hub.list_files(api, f"embeddings/{PLATFORM}/"), ["photo_id"])

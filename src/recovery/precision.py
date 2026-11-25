@@ -92,17 +92,14 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     import argparse
     import os
 
-    from huggingface_hub import HfApi, HfFileSystem
-
     from recovery import shards
-    from recovery.config import hf_token, work_root
+    from recovery.config import work_root
 
     parser = argparse.ArgumentParser(prog="python -m recovery float16", description=__doc__)
     parser.add_argument("--source", required=True, help="the source whose embedding files are converted")
     shards.add_options(parser)
     args = parser.parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     paths = [
         p
         for p in hub.list_files(api, f"embeddings/{args.source}/")

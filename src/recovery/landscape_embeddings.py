@@ -20,10 +20,9 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.embed import DIM, SCHEMA, normalise
 from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.landscape import SOURCE_REPO, SUBSET_FILE
@@ -156,8 +155,7 @@ def run(
 
 
 def main() -> None:  # pragma: no cover
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     subset = pl.read_parquet(work_root() / "landscape" / SUBSET_FILE, columns=["photo_id"])
     files = sorted(
         f for f in api.list_repo_files(SOURCE_REPO, repo_type="dataset") if f.startswith(SOURCE_PREFIX)

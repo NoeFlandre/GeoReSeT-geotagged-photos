@@ -88,14 +88,11 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """
     import os
 
-    from huggingface_hub import HfApi, HfFileSystem
-
     from recovery import hub
-    from recovery.config import hf_token, work_root
+    from recovery.config import work_root
     from recovery.index import INDEX_PREFIX
 
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     index_paths = hub.list_files(api, INDEX_PREFIX)
     numbers = [shards.number(p) for p in index_paths]
     if any(number >= FIRST_PART for number in numbers):
@@ -135,14 +132,11 @@ def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """
     import os
 
-    from huggingface_hub import HfApi, HfFileSystem
-
     from recovery import hub
-    from recovery.config import hf_token, work_root
+    from recovery.config import work_root
     from recovery.index import INDEX_PREFIX
 
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     paths = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= FIRST_PART]
     work = work_root() / "inat_dedupe" / os.environ.get("OAR_JOB_ID", "local")
     adds: list[tuple[Path, str]] = []

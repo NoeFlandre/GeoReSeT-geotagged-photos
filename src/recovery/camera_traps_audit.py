@@ -18,10 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import h3.api.basic_int as h3_int
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
-from recovery.config import hf_token
 
 SOURCES = ("iwildcam", "snapshotusa", "wildlife_insights", "wildobs")
 RESOLUTION = 5  # H3 resolution 5, as the maps of the dataset
@@ -142,8 +140,7 @@ def read_photos(api, fs, source: str) -> list[Photo]:  # pragma: no cover
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = list(sys.argv[1:] if argv is None else argv)
     out = Path(args[0] if args else "camera_traps_audit")
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     photos = [found for source in SOURCES for found in read_photos(api, fs, source)]
     data = report(photos)
     out.mkdir(parents=True, exist_ok=True)

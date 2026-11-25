@@ -23,11 +23,10 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pyarrow as pa
-from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from recovery import embed, hub
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import SCORE, SCORES_DIR, VERSION, load_thresholds
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
@@ -291,8 +290,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     if args.mode == "preview":
         preview(api, fs, args.out or work_root() / "preview")
         return

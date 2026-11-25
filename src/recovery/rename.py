@@ -165,16 +165,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     import argparse
     import os
 
-    from huggingface_hub import HfApi, HfFileSystem
-
-    from recovery.config import hf_token, work_root
+    from recovery.config import work_root
 
     parser = argparse.ArgumentParser(prog="python -m recovery rename-inat", description=__doc__)
     parser.add_argument("--phase", required=True, choices=["copy", "delete", "index"])
     shards.add_options(parser)
     args = parser.parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     work = work_root() / "rename" / os.environ.get("OAR_JOB_ID", "local")
     ends_at = shards.deadline(args.budget_minutes * 60 if args.budget_minutes else None)
     if args.phase == "index":

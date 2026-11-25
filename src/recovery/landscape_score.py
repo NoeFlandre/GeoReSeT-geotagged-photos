@@ -30,10 +30,9 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import embed, hub, shards
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
@@ -351,8 +350,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     if args.thresholds:
         scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
         print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
