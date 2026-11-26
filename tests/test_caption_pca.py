@@ -9,8 +9,8 @@ def _children(parent: int, n: int) -> list[int]:
 
 
 def test_places_are_the_cells_with_at_least_20_captions():
-    place = int(h3_int.latlng_to_cell(48.0, 2.0, caption_pca.PLACE_RESOLUTION))
-    small = int(h3_int.latlng_to_cell(-30.0, 150.0, caption_pca.PLACE_RESOLUTION))
+    place = int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))
+    small = int(h3_int.latlng_to_cell(-30.0, 150.0, maps.CELL_RESOLUTION))
     cells = np.array([place, small], dtype=np.uint64)
     means = np.array([[0.5, 0.5], [3.0, 3.0]])
     counts = np.array([30.0, 5.0])
@@ -18,15 +18,6 @@ def test_places_are_the_cells_with_at_least_20_captions():
     assert keys.tolist() == [place]
     assert place_means.tolist() == [[0.5, 0.5]]
     assert totals.tolist() == [30.0]
-
-
-def test_photos_move_to_their_resolution_4_cell():
-    import polars as pl
-
-    fine = int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))
-    photos = pl.DataFrame({"photo_id": ["1"], "h3_cell": pl.Series([fine], dtype=pl.UInt64)})
-    moved = maps.to_place_cells(photos)
-    assert moved["h3_cell"].to_list() == [int(h3_int.cell_to_parent(fine, caption_pca.PLACE_RESOLUTION))]
 
 
 def test_variance_shares_are_each_axis_part_of_the_total_spread():
@@ -57,7 +48,7 @@ def test_extremes_keep_the_captions_at_each_end_of_each_axis():
 
 
 def test_caption_map_is_written_as_a_png(tmp_path):
-    cells = np.array([int(h3_int.latlng_to_cell(48.0, 2.0, caption_pca.PLACE_RESOLUTION))], dtype=np.uint64)
+    cells = np.array([int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))], dtype=np.uint64)
     colours = np.array([[0.2, 0.4, 0.6, 1.0]])
     path = caption_pca.caption_map(cells, colours, tmp_path / "map.png", "flickr")
     assert path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

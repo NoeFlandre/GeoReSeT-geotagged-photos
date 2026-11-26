@@ -1,8 +1,8 @@
 """Maps of each subset (the landscape subset and each platform), drawn as the maps of the inat card are drawn.
 
 Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
-  counts  photos per H3 cell (resolution 5), each resolution-4 cell the mean of its children
-  pca     the mean SigLIP2 embedding of each resolution-4 cell (all its photos), projected on the 3
+  counts  photos per H3 cell (resolution 5)
+  pca     the mean SigLIP2 embedding of each H3 cell (resolution 5, all its photos), projected on the 3
           first principal components of all cells, as red, green, blue
 
 The landscape subset comes from recovery.landscape and recovery.landscape_embeddings; a platform's photos
@@ -38,7 +38,6 @@ from recovery.landscape_embeddings import OUT_PREFIX, float_rows
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
-DISPLAY_RESOLUTION = 4
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset of the source (at most 1,000 per H3 cell)"
 LATITUDES = (-60, 85)
@@ -78,16 +77,6 @@ def cell_rings(cells: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
         rings.append(np.column_stack(equal_earth(lon, lat)))
         owners.append(i)
     return rings, np.array(owners, dtype=np.int64)
-
-
-def display_means(cells: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(parent cells, mean of the values of their children). `values` has one row per child cell."""
-    matrix = values.reshape(len(cells), -1).astype(np.float64)
-    parents = np.array([h3_int.cell_to_parent(int(c), DISPLAY_RESOLUTION) for c in cells], dtype=np.uint64)
-    keys, inverse = np.unique(parents, return_inverse=True)
-    sums = np.zeros((len(keys), matrix.shape[1]))
-    np.add.at(sums, inverse, matrix)
-    return keys, sums / np.bincount(inverse)[:, None]
 
 
 def principal_axes(matrix: np.ndarray, components: int = 3) -> tuple[np.ndarray, np.ndarray]:
@@ -155,34 +144,31 @@ def _save(fig: Figure, path: Path) -> Path:
 
 
 def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path, label: str) -> Path:
-    """Photos per H3 cell, each display cell the mean of its children, on a log scale."""
-    keys, means = display_means(cells, counts)
-    values = means[:, 0]
-    low = max(float(values.min()), 1e-9)
-    norm = LogNorm(vmin=low, vmax=max(float(values.max()), 2 * low))
+    """Photos per H3 cell (resolution 5), on a log scale."""
+    low = max(float(counts.min()), 1e-9)
+    norm = LogNorm(vmin=low, vmax=max(float(counts.max()), 2 * low))
     cmap = LinearSegmentedColormap.from_list("ramp", RAMP)
     fig, ax = _figure()
     _land(ax)
-    _draw(ax, keys, cmap(norm(np.maximum(values, low))))
+    _draw(ax, cells, cmap(norm(np.maximum(counts, low))))
     _extent(ax)
     colourbar = fig.colorbar(ScalarMappable(norm, cmap), ax=ax, orientation="horizontal", fraction=0.04)
     colourbar.set_label("photos per cell, log scale")
     _caption(
         fig,
-        f"Photos of {label} per H3 cell (resolution {CELL_RESOLUTION}), each resolution-{DISPLAY_RESOLUTION} "
-        "cell the mean of its children. Light grey: land with no value; white: sea.",
+        f"Photos of {label} per H3 cell (resolution {CELL_RESOLUTION}). "
+        "Light grey: land with no value; white: sea.",
     )
     return _save(fig, path)
 
 
 def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Path:
-    """Each resolution-4 cell's mean embedding projected on the 3 first principal components of all cells."""
+    """Each H3 cell's mean embedding projected on the 3 first principal components of all cells."""
     mean, axes = principal_axes(means)
-    keys = cells
     rgb = rgb_from_scores((means - mean) @ axes)
     fig, ax = _figure()
     _land(ax)
-    _draw(ax, keys, np.column_stack([rgb, np.ones(len(rgb))]))
+    _draw(ax, cells, np.column_stack([rgb, np.ones(len(rgb))]))
     _extent(ax)
     _caption(fig, photo_pca_caption(label))
     return _save(fig, path)
@@ -191,10 +177,9 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Pat
 def photo_pca_caption(label: str) -> str:
     """The caption under a photo PCA map."""
     return (
-        f"Mean SigLIP2 embedding of all photos of each H3 cell (resolution 4) of {label}, projected on the "
-        "3 first "
-        "principal components of all cells, as red, green and blue. Places with similar colours have similar "
-        "photos; a colour has no fixed meaning."
+        f"Mean SigLIP2 embedding of all photos of each H3 cell (resolution {CELL_RESOLUTION}) of {label}, "
+        "projected on the 3 first principal components of all cells, as red, green and blue. Places with "
+        "similar colours have similar photos; a colour has no fixed meaning."
     )
 
 
@@ -227,25 +212,21 @@ def cell_means(
     return cells, sums / np.maximum(counts, 1)[:, None]
 
 
-def to_place_cells(photos: pl.DataFrame) -> pl.DataFrame:
-    """The photos with their H3 cell moved up to the resolution-4 cell that contains it."""
-    parents = [h3_int.cell_to_parent(int(c), DISPLAY_RESOLUTION) for c in photos["h3_cell"].to_list()]
-    return photos.with_columns(h3_cell=pl.Series(parents, dtype=pl.UInt64))
-
-
-def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
-    """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5) and its rank in that cell.
-
-    Photos without coordinates are left out.
-    """
-    tables = hub.read_each(fs, hub.list_shards(api, source), ["photo_id", "lat", "lon"])
-    frames = [_EMPTY_PHOTOS, *(pl.DataFrame(table) for table in tables)]
-    photos = pl.concat(frames).drop_nulls(["lat", "lon"])
+def with_h3_cells(photos: pl.DataFrame) -> pl.DataFrame:
+    """The photos (photo_id, lat, lon) with their H3 cell at CELL_RESOLUTION; no-coordinate photos go."""
+    photos = photos.drop_nulls(["lat", "lon"])
     cells = [
         h3_int.latlng_to_cell(lat, lon, CELL_RESOLUTION)
         for lat, lon in zip(photos["lat"].to_list(), photos["lon"].to_list(), strict=True)
     ]
-    return photos.with_columns(h3_cell=pl.Series(cells, dtype=pl.UInt64)).select(
+    return photos.with_columns(h3_cell=pl.Series(cells, dtype=pl.UInt64)).select("photo_id", "h3_cell")
+
+
+def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
+    """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5), its rank in that cell."""
+    tables = hub.read_each(fs, hub.list_shards(api, source), ["photo_id", "lat", "lon"])
+    frames = [_EMPTY_PHOTOS, *(pl.DataFrame(table) for table in tables)]
+    return with_h3_cells(pl.concat(frames)).select(
         "photo_id", "h3_cell", cell_rank=pl.int_range(pl.len()).over("h3_cell")
     )
 
@@ -264,17 +245,17 @@ def subset_maps(
         ASSETS / f"{name}_counts.png",
         label,
     )
-    cells, means = cell_means(api, fs, to_place_cells(photos), prefix)
+    cells, means = cell_means(api, fs, photos, prefix)
     pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label)
     return [(counts, f"assets/{counts.name}"), (pca, f"assets/{pca.name}")]
 
 
 def landscape_uploads(api: HubApi, fs: HubFs, subset: pl.DataFrame) -> list[tuple[Path, str]]:
     """The maps of the landscape subset, as (local file, Hub path) pairs."""
-    landscape = unique_photos(subset).with_columns(
-        photo_id=pl.col("photo_id").cast(pl.String), h3_cell=pl.col("h3_cell").cast(pl.UInt64)
+    photos = unique_photos(subset).select(
+        photo_id=pl.col("photo_id").cast(pl.String), lat=pl.col("latitude"), lon=pl.col("longitude")
     )
-    return subset_maps(api, fs, LANDSCAPE, landscape, OUT_PREFIX, LANDSCAPE_LABEL)
+    return subset_maps(api, fs, LANDSCAPE, with_h3_cells(photos), OUT_PREFIX, LANDSCAPE_LABEL)
 
 
 def platform_uploads(api: HubApi, fs: HubFs, source: str) -> list[tuple[Path, str]]:

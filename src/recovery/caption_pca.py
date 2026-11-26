@@ -1,6 +1,6 @@
 """PCA maps of the caption embeddings, one per platform, as in the GeoReSeT corpus.
 
-Each caption's embedding is averaged per H3 cell (resolution 4), and cells with fewer than MIN_CAPTIONS
+Each caption's embedding is averaged per H3 cell (resolution 5), and cells with fewer than MIN_CAPTIONS
 captions are left out.
 One PCA per platform gives three axes; each place is coloured by its scores on them (red, green,
 blue), each axis stretched between its 2nd and 98th percentile. The captions at both ends of each
@@ -30,7 +30,6 @@ from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
 MIN_CAPTIONS = 20
-PLACE_RESOLUTION = maps.DISPLAY_RESOLUTION
 LOW, HIGH = 2, 98
 EXTREMES = 5
 AXES = 3
@@ -57,7 +56,8 @@ def caption_map(cells: np.ndarray, colours: np.ndarray, path: Path, label: str) 
     maps._extent(ax)
     maps._caption(
         fig,
-        f"Mean caption embedding of each H3 cell (resolution 4) of {label}, projected on the 3 first "
+        f"Mean caption embedding of each H3 cell (resolution {maps.CELL_RESOLUTION}) of {label}, "
+        "projected on the 3 first "
         "principal components of its cells, as red, green and "
         "blue. "
         "Places with similar colours have similar captions; a colour has no fixed meaning.",
@@ -95,9 +95,8 @@ def run(
 ) -> Path:  # pragma: no cover
     """Map, variance and axis ends of one platform, written to the Hub. Returns the local map file."""
     photos = maps.platform_photos(api, fs, source)
-    placed = maps.to_place_cells(photos)
-    cells, means = maps.cell_means(api, fs, placed, f"caption_embeddings/{model}/{source}/", DIM)
-    counts = placed.group_by("h3_cell").len().sort("h3_cell")["len"].to_numpy().astype(float)
+    cells, means = maps.cell_means(api, fs, photos, f"caption_embeddings/{model}/{source}/", DIM)
+    counts = photos.group_by("h3_cell").len().sort("h3_cell")["len"].to_numpy().astype(float)
     keys, place_means, _ = places(cells, counts, means)
     mean, axes = maps.principal_axes(place_means, AXES)
     scores = (place_means - mean) @ axes

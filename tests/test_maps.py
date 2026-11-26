@@ -52,21 +52,12 @@ def test_cell_rings_draws_a_cell_across_the_antimeridian_on_both_sides(monkeypat
     assert len(rings) == 2
 
 
-def test_display_means_averages_the_children_of_each_parent():
-    parent = h3_int.cell_to_parent(PARIS, 4)
-    children = sorted(h3_int.cell_to_children(parent, 5))[:2]
-    tokyo_parent = h3_int.cell_to_parent(TOKYO, 4)
-    keys, means = maps.display_means(
-        np.array([children[0], children[1], TOKYO], dtype=np.uint64), np.array([1.0, 3.0, 10.0])
-    )
-    assert dict(zip(keys.tolist(), means[:, 0].tolist(), strict=True)) == {parent: 2.0, tokyo_parent: 10.0}
-
-
-def test_display_means_keeps_every_column_of_the_values():
-    values = np.array([[1.0, 2.0], [3.0, 4.0]])
-    keys, means = maps.display_means(np.array([PARIS, PARIS], dtype=np.uint64), values)
-    assert keys.tolist() == [h3_int.cell_to_parent(PARIS, 4)]
-    assert means.tolist() == [[2.0, 3.0]]
+def test_photos_are_placed_in_resolution_5_cells_from_their_coordinates():
+    photos = pl.DataFrame({"photo_id": ["1"], "lat": [48.85], "lon": [2.35]})
+    placed = maps.with_h3_cells(photos)
+    cell = placed["h3_cell"].to_list()[0]
+    assert cell == PARIS and h3_int.get_resolution(cell) == 5
+    assert placed["photo_id"].to_list() == ["1"]
 
 
 def test_principal_axes_are_orthonormal_and_follow_the_largest_variance():
@@ -302,6 +293,6 @@ def test_the_maps_command_takes_one_subset_at_a_time():
     assert maps._parser().parse_args([]).source is None
 
 
-def test_photo_pca_caption_describes_the_resolution_4_average_of_all_photos():
+def test_photo_pca_caption_describes_the_resolution_5_average_of_all_photos():
     text = maps.photo_pca_caption("the flickr photos")
-    assert "resolution 4" in text and "resolution 5" not in text and "first 50" not in text
+    assert "resolution 5" in text and "resolution 4" not in text and "first 50" not in text
