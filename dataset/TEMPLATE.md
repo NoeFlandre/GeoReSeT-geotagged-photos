@@ -180,10 +180,11 @@ the lowest threshold removes.
 
 ## iNaturalist landscape subset
 
-`inaturalist` holds the photos with `score_contrast` at least 0.04 in
-[NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering): {landscape_stored}
-of {landscape_photos} stored. Their embeddings come from that
-dataset. The three maps use only this subset.
+`inaturalist` holds every iNaturalist photo of
+[NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering)
+that is its landscape selection (`{landscape_stored}` of `{landscape_photos}` stored). Every iNaturalist photo,
+stored or not, has an embedding and the landscape score of the section above, computed the same way as for the
+other platforms. The three maps use only the stored photos of this selection.
 
 ![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
 

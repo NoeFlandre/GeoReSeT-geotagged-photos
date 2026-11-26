@@ -40,7 +40,7 @@ from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 CELL_RESOLUTION = 5
 DISPLAY_RESOLUTION = 4
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
-LANDSCAPE_LABEL = "the landscape subset (score_contrast >= 0.04, at most 1,000 per H3 cell)"
+LANDSCAPE_LABEL = "the landscape subset of the source (at most 1,000 per H3 cell)"
 LATITUDES = (-60, 85)
 LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"
 ASSETS = Path("dataset") / "assets"
