@@ -26,10 +26,9 @@ from pathlib import Path
 
 import polars as pl
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import COMMIT_BYTES, HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.schema import EXTRA_SOURCES, MAX_FILE_BYTES, SHARD_IMAGE_BYTES, SOURCES, split_offsets
@@ -277,8 +276,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     source = _parser().parse_args(argv).source
-    token = hf_token()
-    replaced = reshard_source(HfApi(token=token), HfFileSystem(token=token), source, work_root())
+    api, fs = hub.connect()
+    replaced = reshard_source(api, fs, source, work_root())
     print(f"{source}: {len(replaced)} files re-sharded", flush=True)
 
 

@@ -16,10 +16,9 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.purge import PHOTO_FOLDERS, rewrite_without
@@ -127,8 +126,8 @@ def run(api: HubApi, fs: HubFs, work: Path) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    token = hf_token()
-    kept = run(HfApi(token=token), HfFileSystem(token=token), work_root())
+    api, fs = hub.connect()
+    kept = run(api, fs, work_root())
     print(f"dedupe: {kept:,} {SOURCE} photos kept once", flush=True)
 
 

@@ -175,8 +175,8 @@ def test_main_fetches_only_what_is_missing(tmp_path, monkeypatch, hub_root):
         }
     ).write_parquet(tmp_path / "manifest.parquet")
     hub = FakeHub(hub_root)
-    monkeypatch.setattr(fetch, "HfApi", lambda token: hub)
-    monkeypatch.setattr(fetch, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setattr(fetch.hub, "stored_photos", lambda api, fs, source: ({("flickr", "1")}, []))
     seen = []
 
@@ -204,8 +204,8 @@ def test_main_reads_the_manifest_in_slices_and_numbers_the_shards_across_them(
         }
     ).write_parquet(tmp_path / "manifest.parquet")
     hub = FakeHub(hub_root)
-    monkeypatch.setattr(fetch, "HfApi", lambda token: hub)
-    monkeypatch.setattr(fetch, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setattr(fetch.hub, "stored_photos", lambda api, fs, source: ({("flickr", "1")}, []))
     seen = []
 

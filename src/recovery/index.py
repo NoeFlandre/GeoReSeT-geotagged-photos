@@ -16,10 +16,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
-from recovery.config import audit_root, hf_token, work_root
+from recovery.config import audit_root, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.manifest import RAW_COLUMNS, normalize_raw, read_scene_ids
 
@@ -151,8 +150,8 @@ def run(api: HubApi, fs: HubFs, audit: Path, work: Path) -> pl.DataFrame:
 
 
 def main() -> None:
-    token = hf_token()
-    run(HfApi(token=token), HfFileSystem(token=token), audit_root(), work_root())
+    api, fs = hub.connect()
+    run(api, fs, audit_root(), work_root())
 
 
 if __name__ == "__main__":

@@ -21,10 +21,9 @@ from typing import Protocol
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import caption, hub, layout, shards
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.g5k.worksite import WorkSite
 from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
@@ -162,11 +161,11 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
-    token = hf_token()
+    api, fs = hub.connect()
     budget_s = None if args.budget_minutes is None else args.budget_minutes * 60
     done = run(
-        HfApi(token=token),
-        HfFileSystem(token=token),
+        api,
+        fs,
         args.source,
         HarrierEncoder(),
         work_root(),

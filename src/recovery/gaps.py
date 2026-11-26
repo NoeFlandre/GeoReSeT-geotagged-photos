@@ -8,10 +8,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 
@@ -35,8 +33,8 @@ def missing_captions(api: HubApi, fs: HubFs, model: str = layout.GEMMA) -> pl.Da
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    token = hf_token()
-    missing = missing_captions(HfApi(token=token), HfFileSystem(token=token))
+    api, fs = hub.connect()
+    missing = missing_captions(api, fs)
     print(f"stored photos without a caption: {missing.height:,}", flush=True)
     print(missing.group_by("platform").agg(pl.len().alias("photos")).sort("platform"), flush=True)
     print(

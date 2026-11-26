@@ -17,10 +17,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX, best_attempts, read_attempts
 
@@ -107,7 +106,5 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m recovery index-recovered", description=__doc__)
     parser.add_argument("--expected", type=int, default=None, help="commit only if this many rows change")
     args = parser.parse_args(argv)
-    token = hf_token()
-    run(
-        HfApi(token=token), HfFileSystem(token=token), work_root() / "index-recovered", expected=args.expected
-    )
+    api, fs = hub.connect()
+    run(api, fs, work_root() / "index-recovered", expected=args.expected)

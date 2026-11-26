@@ -13,10 +13,9 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.schema import EXTRA_SOURCES, SOURCES
@@ -86,8 +85,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     source = _parser().parse_args(argv).source
-    token = hf_token()
-    rows, files = drop(HfApi(token=token), HfFileSystem(token=token), source, work_root())
+    api, fs = hub.connect()
+    rows, files = drop(api, fs, source, work_root())
     print(f"{source}: {rows:,} index and flag rows, {files:,} files deleted", flush=True)
 
 

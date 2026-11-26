@@ -137,8 +137,8 @@ def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsy
     fake = FakeHub(hub_root)
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path))
-    monkeypatch.setattr(embed, "HfApi", lambda token: fake)
-    monkeypatch.setattr(embed, "HfFileSystem", lambda token: fake)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: fake)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: fake)
     monkeypatch.setattr(embed, "SiglipEncoder", FakeEncoder)
     embed.main(["--source", "flickr"])
     assert "flickr: 1 shards embedded" in capsys.readouterr().out

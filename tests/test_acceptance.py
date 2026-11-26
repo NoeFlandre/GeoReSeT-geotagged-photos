@@ -23,9 +23,8 @@ def dataset(tmp_path, monkeypatch, hub_root):
         }
     ).write_parquet(tmp_path / "manifest.parquet")
     hub = FakeHub(hub_root)
-    for module in (fetch, verify):
-        monkeypatch.setattr(module, "HfApi", lambda token: hub)
-        monkeypatch.setattr(module, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setattr(fetch, "download_one", _download)
     return hub
 

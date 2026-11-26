@@ -116,8 +116,8 @@ def test_main_reshards_the_source_with_the_hub_clients(tmp_path, monkeypatch, hu
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path))
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     fake = FakeHub(hub_root)
-    monkeypatch.setattr(reshard, "HfApi", lambda token: fake)
-    monkeypatch.setattr(reshard, "HfFileSystem", lambda token: fake)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: fake)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: fake)
     reshard.main(["--source", "flickr"])
     assert "flickr: 0 files re-sharded" in capsys.readouterr().out
 

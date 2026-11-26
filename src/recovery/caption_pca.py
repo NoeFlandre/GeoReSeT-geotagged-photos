@@ -22,11 +22,10 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout, maps
 from recovery.caption_embed import DIM
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
@@ -138,8 +137,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     source = _parser().parse_args(argv).source
-    token = hf_token()
-    png = run(HfApi(token=token), HfFileSystem(token=token), source, work_root())
+    api, fs = hub.connect()
+    png = run(api, fs, source, work_root())
     print(f"{source}: {png}", flush=True)
 
 

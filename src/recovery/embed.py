@@ -23,11 +23,10 @@ from typing import Protocol
 
 import numpy as np
 import pyarrow as pa
-from huggingface_hub import HfApi, HfFileSystem
 from PIL import Image, ImageFile, UnidentifiedImageError
 
 from recovery import hub, shards
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
@@ -201,11 +200,11 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    token = hf_token()
+    api, fs = hub.connect()
     budget_s = None if args.budget_minutes is None else args.budget_minutes * 60
     embedded = run(
-        HfApi(token=token),
-        HfFileSystem(token=token),
+        api,
+        fs,
         args.source,
         SiglipEncoder(),
         work_root(),

@@ -14,10 +14,9 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.progress import Progress
@@ -163,8 +162,8 @@ def purge(api: HubApi, fs: HubFs, work: Path) -> int:
 
 
 def main() -> None:  # pragma: no cover
-    token = hf_token()
-    dropped = purge(HfApi(token=token), HfFileSystem(token=token), work_root())
+    api, fs = hub.connect()
+    dropped = purge(api, fs, work_root())
     print(f"purged {dropped} photos", flush=True)
     sys.exit(0)
 

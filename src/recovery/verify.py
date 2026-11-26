@@ -11,10 +11,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from huggingface_hub import HfApi, HfFileSystem
-
 from recovery import hub
-from recovery.config import hf_token
 from recovery.hub import HubApi, HubFs
 from recovery.schema import MAX_FILE_BYTES
 
@@ -83,8 +80,8 @@ def check_dataset(api: HubApi, fs: HubFs, *, max_bytes: int = MAX_FILE_BYTES) ->
 
 
 def main() -> None:
-    token = hf_token()
-    report = check_dataset(HfApi(token=token), HfFileSystem(token=token), max_bytes=MAX_FILE_BYTES)
+    api, fs = hub.connect()
+    report = check_dataset(api, fs, max_bytes=MAX_FILE_BYTES)
     print(f"parquet files: {report.files}, largest {report.largest_bytes / 1e6:.1f} MB")
     print(f"photos stored: {report.stored:,}, stored more than once: {report.duplicates:,}")
     for path in report.too_big:

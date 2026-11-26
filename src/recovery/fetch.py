@@ -17,10 +17,9 @@ from typing import Any
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub
-from recovery.config import hf_token, work_root
+from recovery.config import work_root
 from recovery.download import fetch as download_one
 from recovery.hub import CommitBuffer
 from recovery.schema import COLUMNS, SCHEMA, SHARD_IMAGE_BYTES, SOURCES, shard_name, split_offsets
@@ -137,9 +136,8 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = _parser().parse_args(argv)
-    token = hf_token()
-    api = HfApi(token=token)
-    done, paths = hub.stored_photos(api, HfFileSystem(token=token), args.source)
+    api, fs = hub.connect()
+    done, paths = hub.stored_photos(api, fs, args.source)
     rows = (
         pl.scan_parquet(work_root() / "manifest.parquet").filter(pl.col("platform") == args.source).collect()
     )

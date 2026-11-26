@@ -156,8 +156,8 @@ def test_main_builds_the_index_with_the_hub_clients(tmp_path, monkeypatch):
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     calls = []
     monkeypatch.setattr(index, "run", lambda api, fs, audit, work: calls.append((api, fs, audit, work)))
-    monkeypatch.setattr(index, "HfApi", lambda token: ("api", token))
-    monkeypatch.setattr(index, "HfFileSystem", lambda token: ("fs", token))
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: ("api", token))
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: ("fs", token))
     index.main()
     assert calls == [(("api", "hf_test"), ("fs", "hf_test"), tmp_path, tmp_path / "work")]
 

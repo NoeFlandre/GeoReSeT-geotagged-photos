@@ -63,8 +63,8 @@ def test_main_exits_zero_on_a_clean_dataset(hub_root, write_table, tmp_path, mon
         },
     )
     monkeypatch.setenv("HF_TOKEN", "hf_test")
-    monkeypatch.setattr(verify, "HfApi", lambda token: hub)
-    monkeypatch.setattr(verify, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
     with pytest.raises(SystemExit) as exit_info:
         verify.main()
     assert exit_info.value.code == 0
@@ -81,8 +81,8 @@ def test_main_exits_one_and_names_the_big_file(hub_root, write_table, tmp_path, 
         },
     )
     monkeypatch.setenv("HF_TOKEN", "hf_test")
-    monkeypatch.setattr(verify, "HfApi", lambda token: hub)
-    monkeypatch.setattr(verify, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setattr(verify, "MAX_FILE_BYTES", 1)
     with pytest.raises(SystemExit) as exit_info:
         verify.main()

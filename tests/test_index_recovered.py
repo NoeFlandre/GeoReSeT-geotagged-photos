@@ -72,8 +72,8 @@ def test_run_commits_nothing_when_the_count_is_not_the_expected_one(tmp_path, wr
 
 def test_main_reads_the_expected_count(tmp_path, write_table, monkeypatch):
     hub = _hub(tmp_path, write_table)
-    monkeypatch.setattr(index_recovered, "HfApi", lambda token: hub)
-    monkeypatch.setattr(index_recovered, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
     index_recovered.main(["--expected", "1"])
     assert len(hub.uploads) == 1
