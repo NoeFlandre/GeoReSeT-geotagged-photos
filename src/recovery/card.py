@@ -94,12 +94,15 @@ def license_table(index: pl.DataFrame) -> str:
 
 
 def landscape_stats(index: pl.DataFrame) -> dict[str, str]:
-    """The landscape subset: photos, stored and embedded."""
-    landscape = index.filter(pl.col("platform") == LANDSCAPE)
+    """The landscape subset: its photos (the rows with an attempt, not the photos left out), stored, refused
+    by the host (404), and embedded."""
+    landscape = index.filter((pl.col("platform") == LANDSCAPE) & (pl.col("status") != "not stored"))
     stored = landscape["status"] == "ok"
+    refused = landscape["status"] == "http_404"
     return {
         "landscape_photos": f"{landscape.height:,}",
         "landscape_stored": f"{int(stored.sum()):,}",
+        "landscape_refused": f"{int(refused.sum()):,}",
         "landscape_embedded": f"{int((stored & landscape['embedded']).sum()):,}",
     }
 

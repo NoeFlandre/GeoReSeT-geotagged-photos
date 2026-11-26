@@ -127,3 +127,17 @@ def test_keep_first_across_parts_drops_a_photo_already_kept_in_an_earlier_part()
     later = pa.table({"platform": ["inaturalist"], "photo_id": ["2"]})
     assert inat_index.keep_first_of_each_photo(first, seen)["photo_id"].to_pylist() == ["1", "2"]
     assert inat_index.keep_first_of_each_photo(later, seen).num_rows == 0
+
+
+def test_status_split_counts_the_statuses_of_the_stored_photos_and_of_the_others():
+    table = pa.table(
+        {
+            "platform": ["inaturalist", "inaturalist", "inaturalist", "flickr"],
+            "photo_id": ["1", "2", "3", "1"],
+            "status": ["ok", "not stored", "failed", "ok"],
+        }
+    )
+    assert inat_index.status_split([table], {"1", "3"}) == {
+        "stored": {"ok": 1, "failed": 1},
+        "not_stored_in_data": {"not stored": 1},
+    }

@@ -64,7 +64,25 @@ def test_landscape_stats_count_the_subset_photos_stored_and_embedded():
     assert card.landscape_stats(index) == {
         "landscape_photos": "3",
         "landscape_stored": "2",
+        "landscape_refused": "0",
         "landscape_embedded": "1",
+    }
+
+
+def test_landscape_subset_leaves_out_the_photos_not_stored_and_counts_the_refused_ones():
+    index = pl.DataFrame(
+        {
+            "platform": ["inaturalist", "inaturalist", "inaturalist", "inaturalist"],
+            "photo_id": ["1", "2", "3", "4"],
+            "status": ["ok", "http_404", "not stored", "ok"],
+            "embedded": [True, True, True, True],
+        }
+    )
+    assert card.landscape_stats(index) == {
+        "landscape_photos": "3",
+        "landscape_stored": "2",
+        "landscape_refused": "1",
+        "landscape_embedded": "2",
     }
 
 

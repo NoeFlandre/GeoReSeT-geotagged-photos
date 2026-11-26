@@ -11,6 +11,7 @@ whole index from its inputs and would delete them, so run it only after these pa
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
@@ -20,6 +21,7 @@ import pyarrow.parquet as pq
 from recovery import shards
 from recovery.inat_port import index_row
 from recovery.index import INDEX_ROWS_PER_PART
+from recovery.schema import LANDSCAPE
 
 ROWS_PER_PART = INDEX_ROWS_PER_PART
 FIRST_PART = 1000  # the existing index parts are part-00000 to part-00062
@@ -201,11 +203,15 @@ def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     index = ids_of(
         hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id"]), platforms=OLD_AND_NEW
     )
-    stored = ids_of(hub.read_each(fs, hub.list_files(api, "data/inat_landscape/"), ["photo_id"]))
-    embedded = ids_of(hub.read_each(fs, hub.list_files(api, "embeddings/inat_landscape/"), ["photo_id"]))
+    stored = ids_of(hub.read_each(fs, hub.list_files(api, f"data/{LANDSCAPE}/"), ["photo_id"]))
+    embedded = ids_of(hub.read_each(fs, hub.list_files(api, f"embeddings/{LANDSCAPE}/"), ["photo_id"]))
     print({"index": len(index), "stored_images": len(stored), "stored_embeddings": len(embedded)}, flush=True)
     print({"stored_images_vs_index": differences(index, stored)}, flush=True)
     print({"embeddings_vs_index": differences(index, embedded)}, flush=True)
+    statuses = status_split(
+        hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id", "status"]), stored
+    )
+    print({"index_status": statuses}, flush=True)
     new_parts = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= 1000]
     print(
         {
@@ -215,6 +221,23 @@ def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
         },
         flush=True,
     )
+
+
+def status_split(tables: Iterable[pa.Table], stored: set[str]) -> dict[str, dict[str, int]]:
+    """The statuses of the iNaturalist index rows, for the stored photos and for the other photos."""
+    inside: Counter[str] = Counter()
+    outside: Counter[str] = Counter()
+    for table in tables:
+        rows = zip(
+            table["platform"].to_pylist(),
+            table["photo_id"].to_pylist(),
+            table["status"].to_pylist(),
+            strict=True,
+        )
+        for platform, photo_id, status in rows:
+            if platform in OLD_AND_NEW:
+                (inside if str(photo_id) in stored else outside)[status] += 1
+    return {"stored": dict(inside), "not_stored_in_data": dict(outside)}
 
 
 def row_counts(tables: Iterable, *, platforms: tuple[str, ...]) -> dict[str, int]:

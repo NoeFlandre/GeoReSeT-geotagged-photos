@@ -182,7 +182,8 @@ the lowest threshold removes.
 
 `inaturalist` holds every iNaturalist photo of
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering)
-that is its landscape selection (`{landscape_stored}` of `{landscape_photos}` stored). Every iNaturalist photo,
+that is its landscape selection: `{landscape_photos}` photos, of which `{landscape_stored}` are stored and
+`{landscape_refused}` were refused by the host (HTTP 404). Every iNaturalist photo,
 stored or not, has an embedding and the landscape score of the section above, computed the same way as for the
 other platforms. The three maps use only the stored photos of this selection.
 
