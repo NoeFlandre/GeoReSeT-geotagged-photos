@@ -129,17 +129,13 @@ emb[0]["embedding"]  # 768 floats
 
 ## iNaturalist landscape subset
 
-The photos with `score_contrast` at least 0.04 in
+`inaturalist` holds the photos of the landscape selection of
 [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering)
-(config `contrast_ge_0_04`), read only. One row per photo, at its 500 px image. Its SigLIP2 embeddings are copied
-from that dataset: the same model, stored there as float16 and not scaled, kept here as float32 scaled to unit
-length, in `embeddings/inaturalist/`. Scores and licenses as in that dataset.
+(config `contrast_ge_0_04`, read only): 2,187,296 stored, one row per photo at its 500 px image. Every iNaturalist
+photo, stored or not, has an embedding and the landscape score of the section above, computed the same way as for
+the other platforms. The three maps use only the stored photos of this selection.
 
-**Both maps below use only the iNaturalist landscape photos with `score_contrast` at least 0.04 (the subset above).
-No other photo of this dataset is used.** Source: [NoeFlandre/inat-landscape-filtering](https://huggingface.co/datasets/NoeFlandre/inat-landscape-filtering),
-config `contrast_ge_0_04`, read only.
-
-![Photos per H3 cell, iNaturalist landscape photos with score_contrast at least 0.04](assets/inaturalist_counts.png)
+![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
 
 ![What the photos of each H3 cell show, as a colour (PCA of the embeddings of the same photos)](assets/inaturalist_pca.png)
 
