@@ -121,6 +121,11 @@ COMMANDS: dict[str, Command] = {
     "maps": Command("recovery.maps", "the maps of each subset (or of one with --source)", takes_options=True),
     "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
+    "inat-duplicates": Command(
+        "recovery.inat_duplicates",
+        "photos listed twice in the iNaturalist embeddings and scores, against the index",
+        takes_options=False,
+    ),
     "gaps": Command(
         "recovery.gaps", "stored photos with no caption, per platform and shard", takes_options=False
     ),

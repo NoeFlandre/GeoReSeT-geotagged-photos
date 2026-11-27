@@ -1,0 +1,24 @@
+import polars as pl
+
+from recovery import inat_duplicates
+
+
+def test_summarise_counts_the_photos_listed_twice_and_those_with_different_scores():
+    scores = pl.DataFrame(
+        {"photo_id": ["1", "1", "2", "3", "3"], "score_landscape": [0.5, 0.5, 0.2, 0.1, 0.9]}
+    )
+    embedded = pl.DataFrame({"photo_id": ["1", "1", "2", "3", "3", "4"]})
+    indexed = pl.DataFrame({"photo_id": ["1", "2", "3", "4", "5"]})
+    report = inat_duplicates.summarise(scores, embedded, indexed)
+    assert report["score_rows"] == 5 and report["score_photos"] == 3
+    assert report["score_photos_listed_twice"] == 2
+    assert report["score_photos_with_different_scores"] == 1
+    assert report["embedding_rows"] == 6 and report["embedding_photos"] == 4
+    assert report["index_photos"] == 5
+    assert report["embedded_not_scored"] == 1
+    assert report["indexed_not_scored"] == 2
+    assert report["scored_not_embedded"] == 0 and report["scored_not_indexed"] == 0
+
+
+def test_parts_with_duplicates_counts_the_parts_holding_a_photo_twice():
+    assert inat_duplicates.parts_with_duplicates([(3, 3), (4, 3), (2, 2)]) == 1
