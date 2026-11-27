@@ -39,7 +39,7 @@ from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
-LANDSCAPE_LABEL = "the landscape subset of the source (at most 1,000 per H3 cell)"
+LANDSCAPE_LABEL = "the landscape subset of the source"
 LATITUDES = (-60, 85)
 LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"
 ASSETS = Path("dataset") / "assets"
@@ -154,12 +154,16 @@ def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path, label: str) ->
     _extent(ax)
     colourbar = fig.colorbar(ScalarMappable(norm, cmap), ax=ax, orientation="horizontal", fraction=0.04)
     colourbar.set_label("photos per cell, log scale")
-    _caption(
-        fig,
-        f"Photos of {label} per H3 cell (resolution {CELL_RESOLUTION}). "
-        "Light grey: land with no value; white: sea.",
-    )
+    _caption(fig, counts_caption(label))
     return _save(fig, path)
+
+
+def counts_caption(label: str) -> str:
+    """The caption under a counts map."""
+    return (
+        f"Photos of {label} per H3 cell (resolution {CELL_RESOLUTION}). "
+        "Light grey: land with no value; white: sea."
+    )
 
 
 def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Path:

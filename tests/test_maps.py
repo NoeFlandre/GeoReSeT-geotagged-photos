@@ -293,6 +293,10 @@ def test_the_maps_command_takes_one_subset_at_a_time():
     assert maps._parser().parse_args([]).source is None
 
 
+def test_counts_caption_says_per_h3_cell_once_for_the_landscape_subset():
+    assert maps.counts_caption(maps.LANDSCAPE_LABEL).count("per H3 cell") == 1
+
+
 def test_photo_pca_caption_describes_the_resolution_5_average_of_all_photos():
     text = maps.photo_pca_caption("the flickr photos")
     assert "resolution 5" in text and "resolution 4" not in text and "first 50" not in text
