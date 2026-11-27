@@ -177,6 +177,10 @@ the lowest threshold removes.
 
 ![Landscape score, snapshotusa](assets/landscape_score_snapshotusa.jpg)
 
+![Landscape score, inaturalist](assets/landscape_score_inaturalist.jpg)
+
+For iNaturalist only the stored photos can be drawn, since the others have no image.
+
 
 ## iNaturalist landscape subset
 
@@ -185,7 +189,9 @@ the lowest threshold removes.
 that is its landscape selection: `{landscape_photos}` photos, of which `{landscape_stored}` are stored and
 `{landscape_refused}` were refused by the host (HTTP 404). Every iNaturalist photo,
 stored or not, has an embedding and the landscape score of the section above, computed the same way as for the
-other platforms. The three maps use only the stored photos of this selection.
+other platforms. The source lists some photos twice, once per observation: `embeddings` and `scores` keep the first
+row of each photo, so every photo has one row in each, and the thresholds and counts above count each photo once.
+The three maps use only the stored photos of this selection.
 
 ![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
 
