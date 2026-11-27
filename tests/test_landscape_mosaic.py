@@ -40,12 +40,13 @@ def _data_shard(rows):
 
 
 def _index_part(rows):
-    """An index part: (platform, photo_id, shard or None)."""
+    """An index part: (platform, photo_id, shard or None), each photo with status ok."""
     return pa.table(
         {
             "platform": [p for p, _, _ in rows],
             "photo_id": [i for _, i, _ in rows],
             "shard": [s for _, _, s in rows],
+            "status": ["ok" for _ in rows],
         }
     )
 
@@ -270,3 +271,28 @@ def test_parser_takes_preview_with_an_output_folder_or_publish():
     assert mosaic._parser().parse_args(["publish"]).mode == "publish"
     with pytest.raises(SystemExit):
         mosaic._parser().parse_args([])
+
+
+def test_shown_photos_are_the_index_rows_of_the_source_with_an_image(hub_root, write_table, tmp_path):
+    part = write_table(
+        tmp_path / "p.parquet",
+        {
+            "platform": ["inaturalist", "inaturalist", "flickr"],
+            "photo_id": ["1", "2", "3"],
+            "status": ["ok", "not stored", "ok"],
+        },
+    )
+    hub = FakeHub(hub_root, {"index/part-00000.parquet": part})
+    assert mosaic.shown_photos(hub, hub, "inaturalist")["photo_id"].to_list() == ["1"]
+
+
+def test_with_images_keeps_only_the_scored_photos_that_can_be_shown():
+    scored = pl.DataFrame(
+        {"platform": ["inaturalist"] * 3, "photo_id": ["1", "2", "3"], "score_landscape": [0.1, 0.2, 0.3]}
+    )
+    shown = pl.DataFrame({"platform": ["inaturalist"], "photo_id": ["2"]})
+    assert mosaic.with_images(scored, shown)["photo_id"].to_list() == ["2"]
+
+
+def test_the_inaturalist_landscape_subset_has_a_mosaic():
+    assert "inaturalist" in mosaic.PUBLISHED

@@ -3,7 +3,8 @@
 The bands of a source are cut by its six thresholds (dataset/landscape_thresholds.json). They follow
 NoeFlandre/inat-landscape-filtering: two bands below the lowest threshold show the photos the thresholds
 remove, then one band between each pair of thresholds, and one band above the highest. Each row of a mosaic is
-one band, the highest on top, with SAMPLE random photos of any licence (fixed seed).
+one band, the highest on top, with SAMPLE random photos of any licence (fixed seed). Only photos with an image
+in the dataset are drawn: for inaturalist, the stored photos of the landscape subset.
 
   preview  rows at fixed quantiles of each source's scores, to choose the thresholds by eye (not published)
   publish  one mosaic per source at its thresholds, uploaded to assets/ of the dataset
@@ -29,9 +30,10 @@ from recovery import embed, hub
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import SCORE, SCORES_DIR, VERSION, load_thresholds
-from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
+from recovery.schema import EXTRA_SOURCES, SOURCES
 
-PUBLISHED: tuple[str, ...] = tuple(s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE)
+PUBLISHED: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
+INDEX_BATCH = 256  # index parts read at the same time
 ASSET = "assets/landscape_score_{source}.jpg"
 SAMPLE = 6  # photos per row
 SEED = 0
@@ -122,6 +124,31 @@ def read_scores(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
     """Every score of a source on the Hub: platform, photo_id and the landscape score."""
     tables = hub.read_each(fs, hub.list_files(api, f"{SCORES_DIR}/{source}/"))
     return pl.concat([pl.DataFrame(t) for t in tables]) if tables else pl.DataFrame(schema=_SCORE_SCHEMA)
+
+
+def shown_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
+    """(platform, photo_id) of the photos of `source` that have an image: their index rows with status ok."""
+    kept: list[pl.DataFrame] = []
+    paths = hub.list_files(api, "index/")
+    for start in range(0, len(paths), INDEX_BATCH):
+        tables = hub.read_each(fs, paths[start : start + INDEX_BATCH], ["platform", "photo_id", "status"])
+        kept.extend(
+            pl.DataFrame(table)
+            .filter((pl.col("platform") == source) & (pl.col("status") == "ok"))
+            .select(["platform", "photo_id"])
+            for table in tables
+        )
+    return pl.concat(kept) if kept else pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String})
+
+
+def with_images(scored: pl.DataFrame, shown: pl.DataFrame) -> pl.DataFrame:
+    """The scored photos that are in `shown` (platform, photo_id), in their order."""
+    return scored.join(shown, on=["platform", "photo_id"], how="semi")
+
+
+def shown_scores(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
+    """The scores of `source` of the photos that have an image: the only ones a mosaic can draw."""
+    return with_images(read_scores(api, fs, source), shown_photos(api, fs, source))
 
 
 def shard_of(api: HubApi, fs: HubFs, keys: pl.DataFrame) -> pl.DataFrame:
@@ -240,7 +267,7 @@ def preview(api: HubApi, fs: HubFs, out: Path) -> list[Path]:  # pragma: no cove
     out.mkdir(parents=True, exist_ok=True)
     paths = []
     for source in PUBLISHED:
-        scored = read_scores(api, fs, source)
+        scored = shown_scores(api, fs, source)
         rows = quantile_rows(scored[SCORE].to_numpy())
         image = draw(_title(source, "quantiles"), sampled_rows(api, fs, scored, rows))
         path = out / f"preview_{source}.jpg"
@@ -251,18 +278,24 @@ def preview(api: HubApi, fs: HubFs, out: Path) -> list[Path]:  # pragma: no cove
 
 
 def publish(
-    api: HubApi, fs: HubFs, work: Path, thresholds: dict[str, tuple[float, ...]]
+    api: HubApi,
+    fs: HubFs,
+    work: Path,
+    thresholds: dict[str, tuple[float, ...]],
+    sources: Sequence[str] | None = None,
 ) -> list[tuple[Path, str]]:
-    """One mosaic per source at its thresholds, the highest band on top. Returns each file and repo path."""
-    missing = [s for s in PUBLISHED if s not in thresholds]
+    """One mosaic per source (all of PUBLISHED by default) at its thresholds, the highest band on top.
+    Returns each file and repo path."""
+    sources = PUBLISHED if sources is None else tuple(sources)
+    missing = [s for s in sources if s not in thresholds]
     if missing:
         raise ValueError(f"no thresholds for {', '.join(missing)} in dataset/landscape_thresholds.json")
-    return [_mosaic(api, fs, work, source, thresholds[source]) for source in PUBLISHED]
+    return [_mosaic(api, fs, work, source, thresholds[source]) for source in sources]
 
 
 def _mosaic(api: HubApi, fs: HubFs, work: Path, source: str, thresholds: Sequence[float]) -> tuple[Path, str]:
     """The mosaic of one source at its thresholds, written in `work`. Returns the file and its repo path."""
-    scored = read_scores(api, fs, source)
+    scored = shown_scores(api, fs, source)
     bands = score_bands(thresholds)
     members = band_members(scored[SCORE].to_numpy(), bands)
     rows = [(band_label(b), m) for b, m in zip(bands, members, strict=True)]
@@ -284,7 +317,8 @@ def _parser() -> argparse.ArgumentParser:
     modes = parser.add_subparsers(dest="mode", required=True)
     previews = modes.add_parser("preview", help="quantile rows, written to --out")
     previews.add_argument("--out", type=Path, default=None, help="folder of the preview files")
-    modes.add_parser("publish", help="the mosaics of the thresholds, uploaded to the dataset")
+    publishing = modes.add_parser("publish", help="the mosaics of the thresholds, uploaded to the dataset")
+    publishing.add_argument("--source", choices=PUBLISHED, default=None, help="one source only")
     return parser
 
 
@@ -294,8 +328,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     if args.mode == "preview":
         preview(api, fs, args.out or work_root() / "preview")
         return
-    files = publish(api, fs, work_root() / "mosaics", load_thresholds())
-    hub.commit(api, files, [], "Add the landscape score mosaics")
+    sources = [args.source] if args.source else None
+    files = publish(api, fs, work_root() / "mosaics", load_thresholds(), sources)
+    names = ", ".join(repo.removeprefix("assets/landscape_score_").removesuffix(".jpg") for _, repo in files)
+    hub.commit(api, files, [], f"Add the landscape score mosaics of {names}")
 
 
 if __name__ == "__main__":
