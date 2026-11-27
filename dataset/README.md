@@ -54,7 +54,7 @@ an image embedding and a written description.
 
 The photos come from the public links of the photo table behind
 [GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused). Statistics updated
-2026-11-26.
+2026-11-27.
 
 | | |
 |---|---:|
@@ -196,7 +196,7 @@ Six thresholds per platform are the 25th, 50th, 75th, 90th, 95th and 99th percen
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | mapillary | 3,401,146 | 4.87e-07 / 1.99e-06 / 8.97e-06 / 3.69e-05 / 8.75e-05 / 0.000441 | 2,550,859 | 1,700,573 | 850,287 | 340,115 | 170,058 | 34,012 |
 | flickr | 2,537,997 | 1.98e-07 / 3.56e-06 / 6.49e-05 / 0.000489 / 0.00124 / 0.00454 | 1,903,498 | 1,268,999 | 634,500 | 253,800 | 126,900 | 25,380 |
-| inaturalist | 72,842,691 | 1.92e-07 / 1.31e-06 / 7.28e-06 / 3.22e-05 / 8.19e-05 / 0.000603 | 54,632,018 | 36,421,346 | 18,210,673 | 7,284,270 | 3,642,135 | 728,427 |
+| inaturalist | 72,830,671 | 1.92e-07 / 1.31e-06 / 7.28e-06 / 3.22e-05 / 8.19e-05 / 0.000603 | 54,623,003 | 36,415,336 | 18,207,668 | 7,283,068 | 3,641,534 | 728,307 |
 | wikimedia | 765,178 | 4.31e-07 / 2.21e-06 / 1.58e-05 / 0.000117 / 0.000351 / 0.00167 | 573,883 | 382,589 | 191,295 | 76,518 | 38,259 | 7,652 |
 | iwildcam | 657 | 5.31e-07 / 2.66e-06 / 1.21e-05 / 4.95e-05 / 0.000106 / 0.000374 | 493 | 329 | 165 | 66 | 33 | 7 |
 | snapshotusa | 8,271 | 1.91e-06 / 8.01e-06 / 4.59e-05 / 0.00013 / 0.000213 / 0.000752 | 6,203 | 4,136 | 2,068 | 828 | 414 | 83 |
@@ -221,6 +221,10 @@ the lowest threshold removes.
 
 ![Landscape score, snapshotusa](assets/landscape_score_snapshotusa.jpg)
 
+![Landscape score, inaturalist](assets/landscape_score_inaturalist.jpg)
+
+For iNaturalist only the stored photos can be drawn, since the others have no image.
+
 
 ## iNaturalist landscape subset
 
@@ -229,7 +233,9 @@ the lowest threshold removes.
 that is its landscape selection: `2,187,296` photos, of which `2,187,097` are stored and
 `199` were refused by the host (HTTP 404). Every iNaturalist photo,
 stored or not, has an embedding and the landscape score of the section above, computed the same way as for the
-other platforms. The three maps use only the stored photos of this selection.
+other platforms. The source lists some photos twice, once per observation: `embeddings` and `scores` keep the first
+row of each photo, so every photo has one row in each, and the thresholds and counts above count each photo once.
+The three maps use only the stored photos of this selection.
 
 ![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
 
