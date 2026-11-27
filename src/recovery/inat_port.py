@@ -69,9 +69,17 @@ def part_name(number: int) -> str:
     return f"part-{number:05d}.parquet"
 
 
-def new_photo_ids(source: pa.Table, known: set[str]) -> list[str]:
-    """The photo ids of the source that are not in the dataset yet, in the source's order."""
-    return [str(photo_id) for photo_id in source.column("photo_id").to_pylist() if str(photo_id) not in known]
+def first_copies(photo_ids: Sequence[str], known: set[str]) -> list[bool]:
+    """For each row, whether it is kept: the first row of a photo that is not in `known`.
+
+    The source lists a photo once per observation, so a photo can have several rows; only the first is kept.
+    """
+    seen = set(known)
+    kept = []
+    for photo_id in photo_ids:
+        kept.append(photo_id not in seen)
+        seen.add(photo_id)
+    return kept
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
@@ -111,11 +119,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
             continue
         with fs.open(f"datasets/{source}/{path}", "rb") as handle:
             table = pq.read_table(handle, columns=["photo_id", "embedding"])
-        ids = new_photo_ids(table, known)
+        photo_ids = [str(i) for i in table.column("photo_id").to_pylist()]
+        keep = first_copies(photo_ids, known)
+        ids = [i for i, kept in zip(photo_ids, keep, strict=True) if kept]
         if not ids:
             continue
-        keep = pa.array([str(i) not in known for i in table.column("photo_id").to_pylist()])
-        rows = table.filter(keep).column("embedding").combine_chunks().flatten().to_numpy()
+        known.update(ids)
+        rows = table.filter(pa.array(keep)).column("embedding").combine_chunks().flatten().to_numpy()
         for split_index, part in enumerate(
             split(embedding_table(ids, rows.reshape(len(ids), DIM)), args.rows)
         ):

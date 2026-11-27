@@ -47,9 +47,8 @@ def test_part_names_continue_the_numbering_of_the_existing_parts():
     assert inat_port.part_name(157) == "part-00157.parquet"
 
 
-def test_photos_already_in_the_dataset_are_left_out_of_the_new_rows():
-    table = pa.table({"photo_id": pa.array([1, 2, 3], pa.int64())})
-    assert inat_port.new_photo_ids(table, {"2"}) == ["1", "3"]
+def test_each_new_photo_is_kept_once_and_photos_already_in_the_dataset_are_left_out():
+    assert inat_port.first_copies(["1", "2", "1", "3"], {"2"}) == [True, False, False, True]
 
 
 def test_staged_parts_are_numbered_by_their_source_file_and_split_part():
