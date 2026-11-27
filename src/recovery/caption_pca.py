@@ -6,10 +6,11 @@ One PCA per platform gives three axes; each place is coloured by its scores on t
 blue), each axis stretched between its 2nd and 98th percentile. The captions at both ends of each
 axis are kept for naming it.
 
-Writes assets/caption_pca_<source>.png (the map) and assets/caption_pca_<source>.json (the
-variance per axis and the captions at each end) on the Hub.
+Writes the map and its report (the variance per axis and the captions at each end) on the Hub, as
+assets/caption_pca_<source>.png and .json for the Gemma captions, and assets/caption_pca_lfm_<source>.png and
+.json for the LFM captions.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption-pca --source mapillary
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption-pca --source mapillary [--model LFM3-VL-2B]
 """
 
 from __future__ import annotations
@@ -33,6 +34,13 @@ MIN_CAPTIONS = 20
 LOW, HIGH = 2, 98
 EXTREMES = 5
 AXES = 3
+MODEL_NAMES = {layout.GEMMA: "Gemma 4 E4B", layout.LFM: "LFM3-VL-2B"}
+ASSET_STEMS = {layout.GEMMA: "caption_pca_{source}", layout.LFM: "caption_pca_lfm_{source}"}
+
+
+def asset_stem(source: str, model: str) -> str:
+    """The file name, without extension, of the map of one platform's captions from one model."""
+    return ASSET_STEMS[model].format(source=source)
 
 
 def places(
@@ -48,7 +56,9 @@ def variance_shares(means: np.ndarray, mean: np.ndarray, axes: np.ndarray) -> np
     return np.var((means - mean) @ axes, axis=0) / np.sum(np.var(means, axis=0))
 
 
-def caption_map(cells: np.ndarray, colours: np.ndarray, path: Path, label: str) -> Path:
+def caption_map(
+    cells: np.ndarray, colours: np.ndarray, path: Path, label: str, model: str = layout.GEMMA
+) -> Path:
     """The places coloured by their RGB, on the Equal Earth map."""
     fig, ax = maps._figure()
     maps._land(ax)
@@ -56,11 +66,10 @@ def caption_map(cells: np.ndarray, colours: np.ndarray, path: Path, label: str) 
     maps._extent(ax)
     maps._caption(
         fig,
-        f"Mean caption embedding of each H3 cell (resolution {maps.CELL_RESOLUTION}) of {label}, "
-        "projected on the 3 first "
-        "principal components of its cells, as red, green and "
-        "blue. "
-        "Places with similar colours have similar captions; a colour has no fixed meaning.",
+        f"Mean embedding of the {MODEL_NAMES[model]} captions of each H3 cell (resolution "
+        f"{maps.CELL_RESOLUTION}) of {label}, projected on the 3 first principal components of its cells, "
+        "as red, green and blue. Places with similar colours have similar captions; a colour has no fixed "
+        "meaning.",
     )
     return maps._save(fig, path)
 
@@ -102,9 +111,8 @@ def run(
     scores = (place_means - mean) @ axes
     shares = variance_shares(place_means, mean, axes)
     rgb = maps.rgb_from_scores(scores, LOW, HIGH)
-    png = caption_map(
-        keys, np.column_stack([rgb, np.ones(len(rgb))]), work / f"caption_pca_{source}.png", source
-    )
+    stem = asset_stem(source, model)
+    png = caption_map(keys, np.column_stack([rgb, np.ones(len(rgb))]), work / f"{stem}.png", source, model)
     tracker = Extremes()
     names = hub.list_files(api, f"caption_embeddings/{model}/{source}/")
     for start in range(0, len(names), hub.READ_BATCH):
@@ -120,10 +128,13 @@ def run(
             ids = embedded["photo_id"].to_pylist()
             vectors = maps.float_rows(embedded["embedding"], list(range(len(ids))), DIM)
             tracker.update(ids, [text[i] for i in ids], (vectors - mean) @ axes)
-    report = work / f"caption_pca_{source}.json"
+    report = work / f"{stem}.json"
     report.write_text(json.dumps(tracker.report(shares), indent=2) + "\n", encoding="utf-8")
     hub.commit(
-        api, [(png, f"assets/{png.name}"), (report, f"assets/{report.name}")], [], f"Caption PCA of {source}"
+        api,
+        [(png, f"assets/{png.name}"), (report, f"assets/{report.name}")],
+        [],
+        f"Caption PCA of {source}, {MODEL_NAMES[model]} captions",
     )
     return png
 
@@ -131,14 +142,17 @@ def run(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery caption-pca", description=__doc__)
     parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES))
+    parser.add_argument(
+        "--model", default=layout.GEMMA, choices=layout.CAPTION_MODELS, help="the captions to map"
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    source = _parser().parse_args(argv).source
+    args = _parser().parse_args(argv)
     api, fs = hub.connect()
-    png = run(api, fs, source, work_root())
-    print(f"{source}: {png}", flush=True)
+    png = run(api, fs, args.source, work_root(), args.model)
+    print(f"{args.source}: {png}", flush=True)
 
 
 if __name__ == "__main__":

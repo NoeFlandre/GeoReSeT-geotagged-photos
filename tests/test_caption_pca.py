@@ -1,7 +1,7 @@
 import h3.api.basic_int as h3_int
 import numpy as np
 
-from recovery import caption_pca, maps
+from recovery import caption_pca, layout, maps
 
 
 def _children(parent: int, n: int) -> list[int]:
@@ -50,8 +50,13 @@ def test_extremes_keep_the_captions_at_each_end_of_each_axis():
 def test_caption_map_is_written_as_a_png(tmp_path):
     cells = np.array([int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))], dtype=np.uint64)
     colours = np.array([[0.2, 0.4, 0.6, 1.0]])
-    path = caption_pca.caption_map(cells, colours, tmp_path / "map.png", "flickr")
+    path = caption_pca.caption_map(cells, colours, tmp_path / "map.png", "flickr", layout.LFM)
     assert path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_each_caption_model_has_its_own_map_name():
+    assert caption_pca.asset_stem("flickr", layout.GEMMA) == "caption_pca_flickr"
+    assert caption_pca.asset_stem("flickr", layout.LFM) == "caption_pca_lfm_flickr"
 
 
 def test_float_rows_reads_the_rows_of_a_float16_fixed_size_list():

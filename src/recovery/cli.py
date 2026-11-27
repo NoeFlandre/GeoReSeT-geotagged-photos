@@ -91,12 +91,6 @@ COMMANDS: dict[str, Command] = {
         takes_options=False,
         attr="gap_main",
     ),
-    "inat-dedupe": Command(
-        "recovery.inat_index",
-        "keep each iNaturalist photo once in the new index parts",
-        takes_options=False,
-        attr="dedupe_main",
-    ),
     "float16": Command(
         "recovery.precision",
         "the embedding files of one source, as float16 and unit length",
