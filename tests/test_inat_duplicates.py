@@ -1,4 +1,5 @@
 import polars as pl
+import pytest
 
 from recovery import inat_duplicates
 
@@ -8,7 +9,12 @@ def test_summarise_counts_the_photos_listed_twice_and_those_with_different_score
         {"photo_id": ["1", "1", "2", "3", "3"], "score_landscape": [0.5, 0.5, 0.2, 0.1, 0.9]}
     )
     embedded = pl.DataFrame({"photo_id": ["1", "1", "2", "3", "3", "4"]})
-    indexed = pl.DataFrame({"photo_id": ["1", "2", "3", "4", "5"]})
+    indexed = pl.DataFrame(
+        {
+            "photo_id": ["1", "2", "3", "4", "5"],
+            "status": ["ok", "not stored", "not stored", "not stored", "ok"],
+        }
+    )
     report = inat_duplicates.summarise(scores, embedded, indexed)
     assert report["score_rows"] == 5 and report["score_photos"] == 3
     assert report["score_photos_listed_twice"] == 2
@@ -18,6 +24,18 @@ def test_summarise_counts_the_photos_listed_twice_and_those_with_different_score
     assert report["embedded_not_scored"] == 1
     assert report["indexed_not_scored"] == 2
     assert report["scored_not_embedded"] == 0 and report["scored_not_indexed"] == 0
+
+
+def test_summarise_measures_how_far_the_copies_differ_and_counts_the_stored_ones_listed_twice():
+    scores = pl.DataFrame(
+        {"photo_id": ["1", "1", "2", "2", "3", "3"], "score_landscape": [0.5, 0.5000004, 0.2, 0.2, 0.1, 0.9]}
+    )
+    embedded = pl.DataFrame({"photo_id": ["1", "1", "2", "2", "3", "3"]})
+    indexed = pl.DataFrame({"photo_id": ["1", "2", "3"], "status": ["ok", "not stored", "not stored"]})
+    report = inat_duplicates.summarise(scores, embedded, indexed)
+    assert report["score_gap_max"] == pytest.approx(0.8)
+    assert report["score_photos_gap_over_1e-6"] == 1
+    assert report["listed_twice_stored"] == 1
 
 
 def test_parts_with_duplicates_counts_the_parts_holding_a_photo_twice():
