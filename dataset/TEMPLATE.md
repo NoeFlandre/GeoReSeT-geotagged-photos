@@ -199,65 +199,96 @@ that is its landscape selection: `{landscape_photos}` photos, of which `{landsca
 stored or not, has an embedding and the landscape score of the section above, computed the same way as for the
 other platforms. The source lists some photos twice, once per observation: `embeddings` and `scores` keep the first
 row of each photo, so every photo has one row in each, and the thresholds and counts above count each photo once.
-The three maps use only the stored photos of this selection.
+The four maps use only the stored photos of this selection. Each one is explained under "Maps by platform" below.
 
 ![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
 
-![What the photos of each H3 cell show, as a colour (PCA of their embeddings)](assets/inaturalist_pca.png)
-![What the captions of each H3 cell say, the landscape subset](assets/caption_pca_inaturalist.png)
+![Photos, PCA of their SigLIP2 embeddings, iNaturalist landscape subset](assets/inaturalist_pca.png)
+
+![Gemma captions, PCA, iNaturalist landscape subset](assets/caption_pca_inaturalist.png)
+
+![LFM captions, PCA, iNaturalist landscape subset](assets/caption_pca_lfm_inaturalist.png)
 
 ## Maps by platform
 
-The same three maps for each platform, from its stored photos: photos per H3 cell, then what they show, then what their captions say.
+Each platform has four maps, all from its stored photos (iNaturalist: the landscape subset):
+
+- **Photos per H3 cell**: how many stored photos fall in each cell (H3, resolution 5).
+- **Photos, PCA**: the mean SigLIP2 embedding of all the photos of each cell, reduced to three principal components and drawn as red, green and blue. Cells with similar colours hold similar photos. A colour has no fixed meaning.
+- **Gemma captions, PCA**: the same, for the mean text embedding of each cell's captions written by Gemma 4 E4B. Only cells with at least 20 captions are drawn.
+- **LFM captions, PCA**: the same, for the captions written by LFM3-VL-2B.
+
+The caption under each picture names what it shows.
 
 ### Flickr
 
 ![Photos per H3 cell, flickr](assets/flickr_counts.png)
 
-![What the photos of each H3 cell show, flickr](assets/flickr_pca.png)
-![What the captions of each H3 cell say, flickr](assets/caption_pca_flickr.png)
+![Photos, PCA, flickr](assets/flickr_pca.png)
+
+![Gemma captions, PCA, flickr](assets/caption_pca_flickr.png)
+
+![LFM captions, PCA, flickr](assets/caption_pca_lfm_flickr.png)
 
 ### Mapillary
 
 ![Photos per H3 cell, mapillary](assets/mapillary_counts.png)
 
-![What the photos of each H3 cell show, mapillary](assets/mapillary_pca.png)
-![What the captions of each H3 cell say, mapillary](assets/caption_pca_mapillary.png)
+![Photos, PCA, mapillary](assets/mapillary_pca.png)
+
+![Gemma captions, PCA, mapillary](assets/caption_pca_mapillary.png)
+
+![LFM captions, PCA, mapillary](assets/caption_pca_lfm_mapillary.png)
 
 ### Wikimedia
 
 ![Photos per H3 cell, wikimedia](assets/wikimedia_counts.png)
 
-![What the photos of each H3 cell show, wikimedia](assets/wikimedia_pca.png)
-![What the captions of each H3 cell say, wikimedia](assets/caption_pca_wikimedia.png)
+![Photos, PCA, wikimedia](assets/wikimedia_pca.png)
+
+![Gemma captions, PCA, wikimedia](assets/caption_pca_wikimedia.png)
+
+![LFM captions, PCA, wikimedia](assets/caption_pca_lfm_wikimedia.png)
 
 ### wildobs
 
 ![Photos per H3 cell, wildobs](assets/wildobs_counts.png)
 
-![What the photos of each H3 cell show, wildobs](assets/wildobs_pca.png)
-![What the captions of each H3 cell say, wildobs](assets/caption_pca_wildobs.png)
+![Photos, PCA, wildobs](assets/wildobs_pca.png)
+
+![Gemma captions, PCA, wildobs](assets/caption_pca_wildobs.png)
+
+![LFM captions, PCA, wildobs](assets/caption_pca_lfm_wildobs.png)
 
 ### wildlife_insights
 
 ![Photos per H3 cell, wildlife_insights](assets/wildlife_insights_counts.png)
 
-![What the photos of each H3 cell show, wildlife_insights](assets/wildlife_insights_pca.png)
-![What the captions of each H3 cell say, wildlife_insights](assets/caption_pca_wildlife_insights.png)
+![Photos, PCA, wildlife_insights](assets/wildlife_insights_pca.png)
+
+![Gemma captions, PCA, wildlife_insights](assets/caption_pca_wildlife_insights.png)
+
+![LFM captions, PCA, wildlife_insights](assets/caption_pca_lfm_wildlife_insights.png)
 
 ### iWildCam
 
 ![Photos per H3 cell, iwildcam](assets/iwildcam_counts.png)
 
-![What the photos of each H3 cell show, iwildcam](assets/iwildcam_pca.png)
-![What the captions of each H3 cell say, iwildcam](assets/caption_pca_iwildcam.png)
+![Photos, PCA, iwildcam](assets/iwildcam_pca.png)
+
+![Gemma captions, PCA, iwildcam](assets/caption_pca_iwildcam.png)
+
+![LFM captions, PCA, iwildcam](assets/caption_pca_lfm_iwildcam.png)
 
 ### snapshotusa
 
 ![Photos per H3 cell, snapshotusa](assets/snapshotusa_counts.png)
 
-![What the photos of each H3 cell show, snapshotusa](assets/snapshotusa_pca.png)
-![What the captions of each H3 cell say, snapshotusa](assets/caption_pca_snapshotusa.png)
+![Photos, PCA, snapshotusa](assets/snapshotusa_pca.png)
+
+![Gemma captions, PCA, snapshotusa](assets/caption_pca_snapshotusa.png)
+
+![LFM captions, PCA, snapshotusa](assets/caption_pca_lfm_snapshotusa.png)
 
 ## 360° panoramas
 
