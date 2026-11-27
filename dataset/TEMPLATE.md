@@ -154,7 +154,15 @@ The captions are written by machines and nobody checked them: they can be wrong.
 `embeddings` holds the [SigLIP2](https://huggingface.co/google/siglip2-base-patch16-224) embedding of each stored
 photo, scaled to length 1, so the dot product of two embeddings is their cosine similarity.
 
-`scores` compares each embedding with the text "a photo of a landscape" (`score_landscape`, between 0 and 1).
+`scores` gives each photo its landscape score (`score_landscape`, between 0 and 1). Each embedding is compared with
+one positive prompt, "a photo of a landscape", and with 23 negative prompts (animals, plants and people seen close
+up, text, signs, maps, views from a car, blurred or dark photos, indoor scenes, and similar). Each comparison, a
+cosine similarity, becomes a probability with the scale and the bias of the model: sigmoid(scale × cosine + bias).
+The negative probabilities are standardised with the mean and spread measured on a sample of 54,082 photos from the
+eight platforms. The score is the positive probability times one minus the largest negative probability, so a photo
+scores high when the positive prompt fires and no negative prompt does. Most scores are very small, so the
+thresholds below are in scientific notation. The prompts and their calibration are the version `landscape-v3`.
+
 Six thresholds per platform are the 25th, 50th, 75th, 90th, 95th and 99th percentiles of its scores:
 
 {landscape_score_table}
