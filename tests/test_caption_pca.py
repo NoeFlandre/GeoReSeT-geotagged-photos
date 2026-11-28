@@ -8,16 +8,18 @@ def _children(parent: int, n: int) -> list[int]:
     return [int(c) for c in list(h3_int.cell_to_children(parent, maps.CELL_RESOLUTION))[:n]]
 
 
-def test_places_are_the_cells_with_at_least_the_minimum_captions():
-    place = int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))
-    small = int(h3_int.latlng_to_cell(-30.0, 150.0, maps.CELL_RESOLUTION))
-    cells = np.array([place, small], dtype=np.uint64)
-    means = np.array([[0.5, 0.5], [3.0, 3.0]])
-    counts = np.array([30.0, maps.MIN_PER_CELL - 1.0])
-    keys, place_means, totals = caption_pca.places(cells, counts, means)
-    assert keys.tolist() == [place]
-    assert place_means.tolist() == [[0.5, 0.5]]
-    assert totals.tolist() == [30.0]
+def test_thin_cells_weigh_less_in_the_axes_and_are_drawn_fainter():
+    counts = np.array([1.0, 10.0, 20.0, 500.0])
+    assert maps.cell_weights(counts).tolist() == [1.0, 10.0, 20.0, 20.0]
+    assert np.allclose(maps.cell_alpha(counts), [0.2, 0.5, 1.0, 1.0])
+
+
+def test_weighted_variance_shares_still_sum_to_one_over_all_axes():
+    means = np.array([[0.0, 0.0], [2.0, 0.0], [0.0, 1.0], [2.0, 1.0]])
+    weights = np.array([1.0, 4.0, 2.0, 8.0])
+    mean, axes = maps.principal_axes(means, 2, weights)
+    shares = caption_pca.variance_shares(means, mean, axes, weights)
+    assert np.isclose(shares.sum(), 1.0)
 
 
 def test_variance_shares_are_each_axis_part_of_the_total_spread():

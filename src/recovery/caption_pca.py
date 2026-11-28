@@ -1,10 +1,10 @@
 """PCA maps of the caption embeddings, one per platform, as in the GeoReSeT corpus.
 
-Each caption's embedding is averaged per H3 cell (resolution 5), and cells with fewer than
-maps.MIN_PER_CELL captions are left out: the same cells as the photo maps.
-One PCA per platform gives three axes; each place is coloured by its scores on them (red, green,
-blue), each axis stretched between its 2nd and 98th percentile. The captions at both ends of each
-axis are kept for naming it.
+Each caption's embedding is averaged per H3 cell (resolution 5). One PCA per platform gives three axes,
+weighted by each cell's captions (up to 20), so thin cells count less; each cell is coloured by its
+scores on the axes (red, green, blue), each axis stretched between its 2nd and 98th percentile, and
+cells with fewer than 20 captions are drawn fainter. The photo maps use the same rule.
+The captions at both ends of each axis are kept for naming it.
 
 Writes the map and its report (the variance per axis and the captions at each end) on the Hub, as
 assets/caption_pca_<source>.png and .json for the Gemma captions, and assets/caption_pca_lfm_<source>.png and
@@ -42,17 +42,12 @@ def asset_stem(source: str, model: str) -> str:
     return ASSET_STEMS[model].format(source=source)
 
 
-def places(
-    cells: np.ndarray, counts: np.ndarray, means: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(place cells, place means, captions per place): the places with at least maps.MIN_PER_CELL captions."""
-    keep = counts >= maps.MIN_PER_CELL
-    return cells[keep], means[keep], counts[keep]
-
-
-def variance_shares(means: np.ndarray, mean: np.ndarray, axes: np.ndarray) -> np.ndarray:
-    """The share of the spread of the place means that each axis captures."""
-    return np.var((means - mean) @ axes, axis=0) / np.sum(np.var(means, axis=0))
+def variance_shares(
+    means: np.ndarray, mean: np.ndarray, axes: np.ndarray, weights: np.ndarray | None = None
+) -> np.ndarray:
+    """The share of the weighted spread of the cell means that each axis captures."""
+    w = maps.normalised(weights, len(means))
+    return (w[:, None] * ((means - mean) @ axes) ** 2).sum(axis=0) / (w @ ((means - mean) ** 2).sum(axis=1))
 
 
 def caption_map(
@@ -65,10 +60,11 @@ def caption_map(
     maps._extent(ax)
     maps._caption(
         fig,
-        f"Mean embedding of the {MODEL_NAMES[model]} captions of each H3 cell with at least "
-        f"{maps.MIN_PER_CELL} captions (resolution {maps.CELL_RESOLUTION}) of {label}, projected on the 3 "
-        "first principal components of those cells, as red, green and blue. Places with similar colours have "
-        "similar captions; a colour has no fixed meaning.",
+        f"Mean embedding of the {MODEL_NAMES[model]} captions of each H3 cell (resolution "
+        f"{maps.CELL_RESOLUTION}) of {label}, projected on the 3 first principal components of the cells, "
+        f"weighted by their captions (up to {maps.FULL_COUNT}), as red, green and blue. Cells with "
+        f"fewer than {maps.FULL_COUNT} captions are drawn fainter. Places with similar colours have similar "
+        "captions; a colour has no fixed meaning.",
     )
     return maps._save(fig, path)
 
@@ -105,13 +101,15 @@ def run(
     photos = maps.platform_photos(api, fs, source)
     cells, means = maps.cell_means(api, fs, photos, f"caption_embeddings/{model}/{source}/", DIM)
     counts = photos.group_by("h3_cell").len().sort("h3_cell")["len"].to_numpy().astype(float)
-    keys, place_means, _ = places(cells, counts, means)
-    mean, axes = maps.principal_axes(place_means, AXES)
-    scores = (place_means - mean) @ axes
-    shares = variance_shares(place_means, mean, axes)
+    weights = maps.cell_weights(counts)
+    mean, axes = maps.principal_axes(means, AXES, weights)
+    scores = (means - mean) @ axes
+    shares = variance_shares(means, mean, axes, weights)
     rgb = maps.rgb_from_scores(scores, LOW, HIGH)
     stem = asset_stem(source, model)
-    png = caption_map(keys, np.column_stack([rgb, np.ones(len(rgb))]), work / f"{stem}.png", source, model)
+    png = caption_map(
+        cells, np.column_stack([rgb, maps.cell_alpha(counts)]), work / f"{stem}.png", source, model
+    )
     tracker = Extremes()
     names = hub.list_files(api, f"caption_embeddings/{model}/{source}/")
     for start in range(0, len(names), hub.READ_BATCH):

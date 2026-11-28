@@ -2,8 +2,9 @@
 
 Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
   counts  photos per H3 cell (resolution 5)
-  pca     the mean SigLIP2 embedding of each H3 cell with at least MIN_PER_CELL photos (resolution 5),
-          projected on the 3 first principal components of those cells, as red, green, blue
+  pca     the mean SigLIP2 embedding of each H3 cell (resolution 5), projected on the 3 first principal
+          components of all cells, weighted by their photos (up to FULL_COUNT), as red, green, blue; cells
+          with fewer photos are drawn fainter
 
 The landscape subset comes from recovery.landscape and recovery.landscape_embeddings; a platform's photos
 come from its data shards (lat, lon) and its embeddings.
@@ -38,7 +39,8 @@ from recovery.landscape_embeddings import OUT_PREFIX, float_rows
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
-MIN_PER_CELL = 5  # photos (or captions) a cell needs to be drawn on a PCA map: the same for both kinds
+FULL_COUNT = 20  # photos (or captions) a cell needs to be drawn at full colour; fewer are faded
+FADE_FLOOR = 0.2  # the opacity of a cell with one photo: every cell stays visible
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset of the source"
 LATITUDES = (-60, 85)
@@ -80,11 +82,32 @@ def cell_rings(cells: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
     return rings, np.array(owners, dtype=np.int64)
 
 
-def principal_axes(matrix: np.ndarray, components: int = 3) -> tuple[np.ndarray, np.ndarray]:
-    """(mean, axes): the mean row and the first principal axes (as columns) of the rows of `matrix`."""
-    mean = matrix.mean(axis=0)
+def normalised(weights: np.ndarray | None, n: int) -> np.ndarray:
+    """The weights of n rows scaled to sum to 1 (equal weights when there are none)."""
+    if weights is None:
+        return np.full(n, 1.0 / n)
+    weights = np.asarray(weights, dtype=float)
+    return weights / weights.sum()
+
+
+def cell_weights(counts: np.ndarray) -> np.ndarray:
+    """The weight of each cell in the principal axes: its photos up to FULL_COUNT."""
+    return np.minimum(np.asarray(counts, dtype=float), FULL_COUNT)
+
+
+def cell_alpha(counts: np.ndarray) -> np.ndarray:
+    """The opacity of each cell: full from FULL_COUNT photos, FADE_FLOOR for a cell with fewer than one."""
+    return np.clip(np.asarray(counts, dtype=float) / FULL_COUNT, FADE_FLOOR, 1.0)
+
+
+def principal_axes(
+    matrix: np.ndarray, components: int = 3, weights: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """(mean, axes): the weighted mean and the first principal axes (as columns) of the rows of `matrix`."""
+    w = normalised(weights, len(matrix))
+    mean = w @ matrix
     centred = matrix - mean
-    values, vectors = np.linalg.eigh(centred.T @ centred / max(len(matrix) - 1, 1))
+    values, vectors = np.linalg.eigh((centred * w[:, None]).T @ centred)
     return mean, vectors[:, np.argsort(values)[::-1][:components]]
 
 
@@ -167,13 +190,19 @@ def counts_caption(label: str) -> str:
     )
 
 
-def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Path:
-    """Each H3 cell's mean embedding projected on the 3 first principal components of all cells."""
-    mean, axes = principal_axes(means)
+def pca_map(
+    cells: np.ndarray, means: np.ndarray, path: Path, label: str, counts: np.ndarray | None = None
+) -> Path:
+    """Each H3 cell's mean embedding projected on the 3 first principal components of all cells.
+
+    `counts` (photos per cell) weight the axes and fade thin cells; without them all cells count alike.
+    """
+    counts = np.full(len(cells), float(FULL_COUNT)) if counts is None else counts
+    mean, axes = principal_axes(means, weights=cell_weights(counts))
     rgb = rgb_from_scores((means - mean) @ axes)
     fig, ax = _figure()
     _land(ax)
-    _draw(ax, cells, np.column_stack([rgb, np.ones(len(rgb))]))
+    _draw(ax, cells, np.column_stack([rgb, cell_alpha(counts)]))
     _extent(ax)
     _caption(fig, photo_pca_caption(label))
     return _save(fig, path)
@@ -182,10 +211,10 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Pat
 def photo_pca_caption(label: str) -> str:
     """The caption under a photo PCA map."""
     return (
-        f"Mean SigLIP2 embedding of the photos of each H3 cell with at least {MIN_PER_CELL} photos "
-        f"(resolution {CELL_RESOLUTION}) of {label}, projected on the 3 first principal components of those "
-        "cells, as red, green and blue. Places with similar colours have similar photos; a colour has no "
-        "fixed meaning."
+        f"Mean SigLIP2 embedding of the photos of each H3 cell (resolution {CELL_RESOLUTION}) of {label}, "
+        "projected on the 3 first principal components of the cells, weighted by their photos (up to "
+        f"{FULL_COUNT}), as red, green and blue. Cells with fewer than {FULL_COUNT} photos are drawn "
+        "fainter. Places with similar colours have similar photos; a colour has no fixed meaning."
     )
 
 
@@ -228,11 +257,6 @@ def with_h3_cells(photos: pl.DataFrame) -> pl.DataFrame:
     return photos.with_columns(h3_cell=pl.Series(cells, dtype=pl.UInt64)).select("photo_id", "h3_cell")
 
 
-def dense_cells(photos: pl.DataFrame) -> pl.DataFrame:
-    """The photos of the cells with at least MIN_PER_CELL photos: the cells the PCA maps draw."""
-    return photos.filter(pl.len().over("h3_cell") >= MIN_PER_CELL)
-
-
 def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
     """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5), its rank in that cell."""
     tables = hub.read_each(fs, hub.list_shards(api, source), ["photo_id", "lat", "lon"])
@@ -256,8 +280,8 @@ def subset_maps(
         ASSETS / f"{name}_counts.png",
         label,
     )
-    cells, means = cell_means(api, fs, dense_cells(photos), prefix)
-    pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label)
+    cells, means = cell_means(api, fs, photos, prefix)
+    pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label, per_cell["len"].to_numpy().astype(float))
     return [(counts, f"assets/{counts.name}"), (pca, f"assets/{pca.name}")]
 
 

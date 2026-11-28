@@ -130,16 +130,10 @@ def test_land_and_extent_draw_the_land_over_the_world():
     assert left < 0 < right
 
 
-def test_dense_cells_keeps_only_the_photos_of_cells_with_the_minimum(hub_root):
-    photos = pl.DataFrame(
-        {
-            "photo_id": [str(i) for i in range(maps.MIN_PER_CELL + 1)],
-            "h3_cell": [PARIS] * maps.MIN_PER_CELL + [TOKYO],
-        }
-    ).with_columns(pl.col("h3_cell").cast(pl.UInt64))
-    kept = maps.dense_cells(photos)
-    assert kept["h3_cell"].unique().to_list() == [PARIS]
-    assert kept.height == maps.MIN_PER_CELL
+def test_principal_axes_weight_the_mean_by_the_weights():
+    matrix = np.array([[0.0, 0.0], [2.0, 0.0]])
+    mean, _ = maps.principal_axes(matrix, 1, np.array([1.0, 3.0]))
+    assert np.allclose(mean, [1.5, 0.0])
 
 
 def test_cell_means_averages_the_embeddings_of_each_cell(tmp_path, hub_root):
@@ -184,7 +178,6 @@ def test_platform_photos_of_a_source_without_shards_is_empty(hub_root):
 
 def test_subset_maps_writes_the_counts_and_the_pca_map_of_one_subset(hub_root, tmp_path, monkeypatch):
     monkeypatch.setattr(maps, "ASSETS", tmp_path / "assets")
-    monkeypatch.setattr(maps, "MIN_PER_CELL", 1)
     files = {
         "embeddings/flickr/shard-00001.parquet": _embedding_file(
             tmp_path / "e.parquet", "flickr", ["1", "2", "3"], [1.0, 3.0, 5.0]
@@ -203,7 +196,6 @@ def test_subset_uploads_maps_the_landscape_subset_then_each_platform(
     hub_root, tmp_path, monkeypatch, write_table
 ):
     monkeypatch.setattr(maps, "ASSETS", tmp_path / "assets")
-    monkeypatch.setattr(maps, "MIN_PER_CELL", 1)
     shard = write_table(
         hub_root / "data/flickr/shard-00001.parquet", {"photo_id": ["1"], "lat": [48.85], "lon": [2.35]}
     )
@@ -247,7 +239,6 @@ def test_platform_photos_gives_the_cell_an_unsigned_integer_type(hub_root, write
 
 def test_subset_maps_names_its_subset_in_both_captions(hub_root, tmp_path, monkeypatch):
     monkeypatch.setattr(maps, "ASSETS", tmp_path / "assets")
-    monkeypatch.setattr(maps, "MIN_PER_CELL", 1)
     captions: list[str] = []
     monkeypatch.setattr(maps, "_caption", lambda fig, text: captions.append(text))
     files = {
