@@ -2,8 +2,8 @@
 
 Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
   counts  photos per H3 cell (resolution 5)
-  pca     the mean SigLIP2 embedding of each H3 cell (resolution 5, all its photos), projected on the 3
-          first principal components of all cells, as red, green, blue
+  pca     the mean SigLIP2 embedding of each H3 cell with at least MIN_PER_CELL photos (resolution 5),
+          projected on the 3 first principal components of those cells, as red, green, blue
 
 The landscape subset comes from recovery.landscape and recovery.landscape_embeddings; a platform's photos
 come from its data shards (lat, lon) and its embeddings.
@@ -38,6 +38,7 @@ from recovery.landscape_embeddings import OUT_PREFIX, float_rows
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
 CELL_RESOLUTION = 5
+MIN_PER_CELL = 5  # photos (or captions) a cell needs to be drawn on a PCA map: the same for both kinds
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset of the source"
 LATITUDES = (-60, 85)
@@ -181,9 +182,10 @@ def pca_map(cells: np.ndarray, means: np.ndarray, path: Path, label: str) -> Pat
 def photo_pca_caption(label: str) -> str:
     """The caption under a photo PCA map."""
     return (
-        f"Mean SigLIP2 embedding of all photos of each H3 cell (resolution {CELL_RESOLUTION}) of {label}, "
-        "projected on the 3 first principal components of all cells, as red, green and blue. Places with "
-        "similar colours have similar photos; a colour has no fixed meaning."
+        f"Mean SigLIP2 embedding of the photos of each H3 cell with at least {MIN_PER_CELL} photos "
+        f"(resolution {CELL_RESOLUTION}) of {label}, projected on the 3 first principal components of those "
+        "cells, as red, green and blue. Places with similar colours have similar photos; a colour has no "
+        "fixed meaning."
     )
 
 
@@ -226,6 +228,11 @@ def with_h3_cells(photos: pl.DataFrame) -> pl.DataFrame:
     return photos.with_columns(h3_cell=pl.Series(cells, dtype=pl.UInt64)).select("photo_id", "h3_cell")
 
 
+def dense_cells(photos: pl.DataFrame) -> pl.DataFrame:
+    """The photos of the cells with at least MIN_PER_CELL photos: the cells the PCA maps draw."""
+    return photos.filter(pl.len().over("h3_cell") >= MIN_PER_CELL)
+
+
 def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
     """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5), its rank in that cell."""
     tables = hub.read_each(fs, hub.list_shards(api, source), ["photo_id", "lat", "lon"])
@@ -249,7 +256,7 @@ def subset_maps(
         ASSETS / f"{name}_counts.png",
         label,
     )
-    cells, means = cell_means(api, fs, photos, prefix)
+    cells, means = cell_means(api, fs, dense_cells(photos), prefix)
     pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label)
     return [(counts, f"assets/{counts.name}"), (pca, f"assets/{pca.name}")]
 

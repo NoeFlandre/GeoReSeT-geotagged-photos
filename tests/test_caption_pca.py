@@ -8,12 +8,12 @@ def _children(parent: int, n: int) -> list[int]:
     return [int(c) for c in list(h3_int.cell_to_children(parent, maps.CELL_RESOLUTION))[:n]]
 
 
-def test_places_are_the_cells_with_at_least_20_captions():
+def test_places_are_the_cells_with_at_least_the_minimum_captions():
     place = int(h3_int.latlng_to_cell(48.0, 2.0, maps.CELL_RESOLUTION))
     small = int(h3_int.latlng_to_cell(-30.0, 150.0, maps.CELL_RESOLUTION))
     cells = np.array([place, small], dtype=np.uint64)
     means = np.array([[0.5, 0.5], [3.0, 3.0]])
-    counts = np.array([30.0, 5.0])
+    counts = np.array([30.0, maps.MIN_PER_CELL - 1.0])
     keys, place_means, totals = caption_pca.places(cells, counts, means)
     assert keys.tolist() == [place]
     assert place_means.tolist() == [[0.5, 0.5]]

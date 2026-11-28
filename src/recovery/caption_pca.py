@@ -1,7 +1,7 @@
 """PCA maps of the caption embeddings, one per platform, as in the GeoReSeT corpus.
 
-Each caption's embedding is averaged per H3 cell (resolution 5), and cells with fewer than MIN_CAPTIONS
-captions are left out.
+Each caption's embedding is averaged per H3 cell (resolution 5), and cells with fewer than
+maps.MIN_PER_CELL captions are left out: the same cells as the photo maps.
 One PCA per platform gives three axes; each place is coloured by its scores on them (red, green,
 blue), each axis stretched between its 2nd and 98th percentile. The captions at both ends of each
 axis are kept for naming it.
@@ -30,7 +30,6 @@ from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.schema import EXTRA_SOURCES, SOURCES
 
-MIN_CAPTIONS = 20
 LOW, HIGH = 2, 98
 EXTREMES = 5
 AXES = 3
@@ -46,8 +45,8 @@ def asset_stem(source: str, model: str) -> str:
 def places(
     cells: np.ndarray, counts: np.ndarray, means: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(place cells, place means, captions per place): the places with at least MIN_CAPTIONS captions."""
-    keep = counts >= MIN_CAPTIONS
+    """(place cells, place means, captions per place): the places with at least maps.MIN_PER_CELL captions."""
+    keep = counts >= maps.MIN_PER_CELL
     return cells[keep], means[keep], counts[keep]
 
 
@@ -66,10 +65,10 @@ def caption_map(
     maps._extent(ax)
     maps._caption(
         fig,
-        f"Mean embedding of the {MODEL_NAMES[model]} captions of each H3 cell (resolution "
-        f"{maps.CELL_RESOLUTION}) of {label}, projected on the 3 first principal components of its cells, "
-        "as red, green and blue. Places with similar colours have similar captions; a colour has no fixed "
-        "meaning.",
+        f"Mean embedding of the {MODEL_NAMES[model]} captions of each H3 cell with at least "
+        f"{maps.MIN_PER_CELL} captions (resolution {maps.CELL_RESOLUTION}) of {label}, projected on the 3 "
+        "first principal components of those cells, as red, green and blue. Places with similar colours have "
+        "similar captions; a colour has no fixed meaning.",
     )
     return maps._save(fig, path)
 
