@@ -4,6 +4,7 @@ import polars as pl
 from fakes import FakeHub
 
 from recovery import card, landscape_score
+from recovery.hub import parse_each
 
 SCORES = pl.DataFrame(
     {
@@ -106,20 +107,22 @@ def test_write_card_without_scores_or_thresholds_leaves_the_table_empty(tmp_path
     assert card.write_card(folder, dataset).read_text(encoding="utf-8") == "0"
 
 
-def test_pull_inputs_copies_the_flags_where_write_card_reads_them(tmp_path, hub_root):
-    part = tmp_path / "part.parquet"
-    SCORES.write_parquet(part)
-    flags = tmp_path / "flags.parquet"
+def test_the_hub_readers_give_the_same_tables_as_the_local_ones(tmp_path, hub_root):
+    scores, flags = tmp_path / "shard-00000.parquet", tmp_path / "flags.parquet"
+    SCORES.write_parquet(scores)
     SCORES.write_parquet(flags)
-    hub = FakeHub(
-        hub_root,
-        {
-            "index/part-00000.parquet": part,
-            "scores/flickr/shard-00000.parquet": part,
-            "flags/shape360.parquet": flags,
-        },
-    )
-    work = tmp_path / "work"
-    card.pull_inputs(hub, hub, work)
-    assert (work / "shape360" / "flags.parquet").is_file()
-    assert not (work / "index").exists()
+    hub = FakeHub(hub_root, {"scores/flickr/shard-00000.parquet": scores, "flags/shape360.parquet": flags})
+
+    def each(paths, parse):
+        return parse_each(hub, paths, parse)
+
+    hub_scores = card.read_scores(each, ["scores/flickr/shard-00000.parquet"])
+    assert hub_scores.equals(card.read_scores(card._local_each, [str(scores)]))
+    assert hub_scores.columns == ["platform", landscape_score.SCORE]
+    hub_shape = card.read_shape(each, ["flags/shape360.parquet"])
+    assert hub_shape.equals(card.read_shape(card._local_each, [str(flags)]))
+
+
+def test_read_scores_and_shape_without_paths_are_empty():
+    assert card.read_scores(card._local_each, []).height == 0
+    assert card.read_shape(card._local_each, []).height == 0

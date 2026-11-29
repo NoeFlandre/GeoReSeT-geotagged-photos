@@ -113,7 +113,7 @@ COMMANDS: dict[str, Command] = {
         "recovery.landscape_mosaic", "mosaics of the landscape score bands, for the card", takes_options=True
     ),
     "maps": Command("recovery.maps", "the maps of each subset (or of one with --source)", takes_options=True),
-    "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=False),
+    "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=True),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
     "inat-dedupe": Command(
         "recovery.inat_dedupe",

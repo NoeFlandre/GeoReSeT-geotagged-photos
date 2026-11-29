@@ -1,21 +1,25 @@
 """Dataset card: prose from TEMPLATE.md, statistics computed from the photo index.
 
-Run:  RECOVERY_ROOT=... HF_TOKEN=... python -m recovery card   (writes and uploads dataset/README.md)
+Run:  HF_TOKEN=... python -m recovery card [--no-upload]   (writes dataset/README.md, then uploads it)
+
+The inputs are read straight from the Hub, many files at once and only the columns the card uses, with no
+copy of the dataset kept on disk. The same readers work on local files (write_card), which the tests use.
 """
 
 from __future__ import annotations
 
-import shutil
+import argparse
+import io
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem, snapshot_download
+from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token, work_root
-from recovery.hub import HubApi, HubFs
+from recovery.config import hf_token
 from recovery.landscape_score import SCORE, load_thresholds
 from recovery.schema import LANDSCAPE
 from recovery.shape import in_band
@@ -38,6 +42,11 @@ NO_LENGTHS = pl.DataFrame(
 )
 # A sentence ends with . ! or ? before a capital letter, a quote, or the end of the text ("e.g. snow" is one).
 SENTENCE_END = r"""[.!?]+(?:\s+["'A-Z]|\s*$)"""
+INDEX_COLUMNS = ["platform", "status", "bytes", "license", "embedded", "shard"]
+SCORE_COLUMNS = ["platform", SCORE]
+CARD_WORKERS = 32  # each Hub read mostly waits for the network, so many run at once
+# parse(bytes) of each file, in the order of the paths: the Hub's (hub.parse_each) or the local files'.
+Each = Callable[[list[str], Callable[[bytes], Any]], list[Any]]
 
 
 def _markdown(headers: list[str], rows: list[list[str]]) -> str:
@@ -280,83 +289,117 @@ def render(
     )
 
 
-def _read_or(path: Path, empty: pl.DataFrame) -> pl.DataFrame:
-    """The Parquet file at `path`, or `empty` when the file is not there yet."""
-    return pl.read_parquet(path) if path.exists() else empty
+def _local_each(paths: list[str], parse: Callable[[bytes], Any]) -> list[Any]:
+    """`parse` of each local file, in the order of `paths`."""
+    return [parse(Path(path).read_bytes()) for path in paths]
 
 
-def _read_scores(folder: Path) -> pl.DataFrame:
-    """The landscape scores of every source under `folder` (scores/<source>/*.parquet), or none."""
-    files = sorted(folder.glob("*/*.parquet"))
-    if not files:
+def read_index(each: Each, paths: list[str]) -> pl.DataFrame:
+    """The index parts, with the columns of INDEX_COLUMNS."""
+    frames = each(paths, lambda data: pl.read_parquet(io.BytesIO(data), columns=INDEX_COLUMNS))
+    return pl.concat(frames, rechunk=False)
+
+
+def read_shape(each: Each, paths: list[str]) -> pl.DataFrame:
+    """The shape flags of the paths, or none when there is no path."""
+    if not paths:
+        return NO_SHAPE
+    return pl.concat(each(paths, lambda data: pl.read_parquet(io.BytesIO(data))), rechunk=False)
+
+
+def read_scores(each: Each, paths: list[str]) -> pl.DataFrame:
+    """The landscape scores of the paths (scores/<source>/*.parquet), with SCORE_COLUMNS, or none."""
+    if not paths:
         return NO_SCORES
-    return pl.read_parquet(files, columns=["platform", "photo_id", SCORE])
+    frames = each(paths, lambda data: pl.read_parquet(io.BytesIO(data), columns=SCORE_COLUMNS))
+    return pl.concat(frames, rechunk=False)
 
 
-def _read_lengths(folder: Path) -> pl.DataFrame:
-    """The lengths of every caption under `folder` (captions/<model>/<source>/*.parquet), or none."""
-    files = sorted(folder.glob("*/*.parquet"))
-    if not files:
+def read_lengths(each: Each, paths: list[str]) -> pl.DataFrame:
+    """The lengths of the captions of the paths (captions/<model>/<source>/*.parquet), measured file by file,
+    or none when there is no path."""
+    if not paths:
         return NO_LENGTHS
-    return caption_lengths(pl.scan_parquet(files).select(CAPTION_COLUMNS)).collect(engine="streaming")
+
+    def measure(data: bytes) -> pl.DataFrame:
+        captions = pl.read_parquet(io.BytesIO(data), columns=CAPTION_COLUMNS)
+        return caption_lengths(captions.lazy()).collect()
+
+    return pl.concat(each(paths, measure), rechunk=False)
+
+
+def _write(
+    card_dir: Path,
+    index: pl.DataFrame,
+    shape: pl.DataFrame,
+    scores: pl.DataFrame,
+    captioned: set[str] | frozenset[str],
+    lengths: pl.DataFrame,
+    lfm_lengths: pl.DataFrame,
+) -> Path:
+    """Write dataset/README.md in `card_dir`: the template filled from the inputs read above."""
+    thresholds_file = card_dir / "landscape_thresholds.json"
+    thresholds = load_thresholds(thresholds_file) if thresholds_file.exists() else {}
+    template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
+    text = render(index, template, date.today(), shape, scores, thresholds, captioned, lengths, lfm_lengths)
+    target = card_dir / "README.md"
+    target.write_text(text, encoding="utf-8")
+    return target
+
+
+def _paths(folder: Path, pattern: str) -> list[str]:
+    """The local files of `folder` that match `pattern`, sorted, as strings."""
+    return [str(path) for path in sorted(folder.glob(pattern))]
+
+
+def _at_depth(paths: list[str], slashes: int) -> list[str]:
+    """The paths with `slashes` slashes: captions/<model>/<source>/<shard>.parquet has 3."""
+    return [path for path in paths if path.count("/") == slashes]
 
 
 def write_card(
     index_folder: Path, card_dir: Path, captioned: set[str] | frozenset[str] = frozenset()
 ) -> Path:
-    """Write dataset/README.md from the index parts in `index_folder`, the shape flags and scores beside it,
-    and the captioned shards (`<source>/<shard>`)."""
-    parts = sorted(index_folder.glob("part-*.parquet"))
-    columns = ["platform", "photo_id", "status", "bytes", "license", "embedded", "shard"]
-    index = pl.read_parquet(parts, columns=columns)
-    shape = _read_or(index_folder.parent / "shape360" / "flags.parquet", NO_SHAPE)
-    scores = _read_scores(index_folder.parent / "scores")
-    thresholds_file = card_dir / "landscape_thresholds.json"
-    thresholds = load_thresholds(thresholds_file) if thresholds_file.exists() else {}
-    template = (card_dir / "TEMPLATE.md").read_text(encoding="utf-8")
-    target = card_dir / "README.md"
-    lengths = _read_lengths(index_folder.parent / "captions" / layout.GEMMA)
-    lfm_lengths = _read_lengths(index_folder.parent / "captions" / layout.LFM)
-    text = render(index, template, date.today(), shape, scores, thresholds, captioned, lengths, lfm_lengths)
-    target.write_text(text, encoding="utf-8")
-    return target
-
-
-def pull_inputs(api: HubApi, fs: HubFs, work: Path) -> None:  # pragma: no cover
-    """Copy the flags of the Hub into `work`, where write_card reads them (few files, one at a time)."""
-    copies = {path: work / Path(path).stem / "flags.parquet" for path in hub.list_files(api, "flags/")}
-    for repo_path, local in copies.items():
-        local.parent.mkdir(parents=True, exist_ok=True)
-        with fs.open(f"datasets/{hub.REPO}/{repo_path}", "rb") as source, local.open("wb") as target:
-            shutil.copyfileobj(source, target)
-
-
-def pull_parquet(work: Path, token: str | None) -> None:  # pragma: no cover
-    """Copy the index, the scores and the captions of the Hub into `work`, many files at a time."""
-    snapshot_download(
-        hub.REPO,
-        repo_type="dataset",
-        allow_patterns=[
-            "index/*.parquet",
-            "scores/*/*.parquet",
-            f"captions/{layout.GEMMA}/*/*.parquet",
-            f"captions/{layout.LFM}/*/*.parquet",
-        ],
-        local_dir=work,
-        token=token,
-        max_workers=16,
+    """Write dataset/README.md from local files laid out as on the Hub: the index parts in `index_folder`, and
+    the shape flags, scores and captions beside it (in the parent folder). `captioned` lists the captioned
+    shards (`<source>/<shard>`)."""
+    work = index_folder.parent
+    return _write(
+        card_dir,
+        read_index(_local_each, _paths(index_folder, "part-*.parquet")),
+        read_shape(_local_each, _paths(work / "shape360", "flags.parquet")),
+        read_scores(_local_each, _paths(work / "scores", "*/*.parquet")),
+        captioned,
+        read_lengths(_local_each, _paths(work / "captions" / layout.GEMMA, "*/*.parquet")),
+        read_lengths(_local_each, _paths(work / "captions" / layout.LFM, "*/*.parquet")),
     )
 
 
-def main() -> None:  # pragma: no cover
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    parser = argparse.ArgumentParser(prog="python -m recovery card", description=__doc__)
+    parser.add_argument("--no-upload", action="store_true", help="write dataset/README.md only")
+    args = parser.parse_args(argv)
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)
-    pull_inputs(api, fs, work_root())
-    pull_parquet(work_root(), token)
-    prefix = f"captions/{layout.GEMMA}/"
-    captioned = {path.removeprefix(prefix) for path in hub.list_files(api, prefix)}
-    card = write_card(work_root() / "index", CARD_DIR, captioned)
-    hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
+
+    def each(paths: list[str], parse: Callable[[bytes], Any]) -> list[Any]:
+        return hub.parse_each(fs, paths, parse, CARD_WORKERS)
+
+    gemma = f"captions/{layout.GEMMA}/"
+    gemma_files = hub.list_files(api, gemma)
+    lfm_files = hub.list_files(api, f"captions/{layout.LFM}/")
+    shape_files = [path for path in hub.list_files(api, "flags/") if Path(path).stem == "shape360"]
+    card = _write(
+        CARD_DIR,
+        read_index(each, hub.list_files(api, "index/")),
+        read_shape(each, shape_files),
+        read_scores(each, _at_depth(hub.list_files(api, "scores/"), 2)),
+        {path.removeprefix(gemma) for path in gemma_files},
+        read_lengths(each, _at_depth(gemma_files, 3)),
+        read_lengths(each, _at_depth(lfm_files, 3)),
+    )
+    if not args.no_upload:
+        hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
 
 
 if __name__ == "__main__":

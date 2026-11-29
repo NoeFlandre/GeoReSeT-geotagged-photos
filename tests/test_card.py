@@ -113,24 +113,35 @@ def test_write_card_reads_every_index_part(tmp_path):
     assert "5 2 5 40.0%" in target.read_text(encoding="utf-8")
 
 
-def test_main_writes_and_uploads_the_card(tmp_path, monkeypatch, hub_root):
-    work = tmp_path / "work"
-    (work / "index").mkdir(parents=True)
-    INDEX.write_parquet(work / "index" / "part-00000.parquet")
+def test_main_reads_the_hub_and_uploads_the_card(tmp_path, monkeypatch, hub_root):
+    part = tmp_path / "part-00000.parquet"
+    INDEX.write_parquet(part)
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text(TEMPLATE, encoding="utf-8")
-    monkeypatch.setenv("RECOVERY_ROOT", str(work))
+    hub = FakeHub(hub_root, {"index/part-00000.parquet": part})
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setattr(card, "CARD_DIR", dataset)
-    hub = FakeHub(hub_root)
     monkeypatch.setattr(card, "HfApi", lambda token: hub)
-    downloads = []
-    monkeypatch.setattr(card, "snapshot_download", lambda *args, **kwargs: downloads.append(kwargs))
-    card.main()
-    assert downloads[0]["local_dir"] == work
+    monkeypatch.setattr(card, "HfFileSystem", lambda token: hub)
+    card.main([])
     assert "5 2 5 40.0%" in (dataset / "README.md").read_text(encoding="utf-8")
     assert hub.uploads == [("README.md", "Update the dataset card")]
+
+
+def test_main_without_upload_writes_the_card_only(tmp_path, monkeypatch, hub_root):
+    part = tmp_path / "part-00000.parquet"
+    INDEX.write_parquet(part)
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    (dataset / "TEMPLATE.md").write_text(TEMPLATE, encoding="utf-8")
+    hub = FakeHub(hub_root, {"index/part-00000.parquet": part})
+    monkeypatch.setattr(card, "CARD_DIR", dataset)
+    monkeypatch.setattr(card, "HfApi", lambda token: hub)
+    monkeypatch.setattr(card, "HfFileSystem", lambda token: hub)
+    card.main(["--no-upload"])
+    assert (dataset / "README.md").is_file()
+    assert hub.uploads == []
 
 
 SHAPE = pl.DataFrame(

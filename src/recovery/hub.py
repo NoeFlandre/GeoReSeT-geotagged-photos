@@ -240,6 +240,21 @@ def read_bytes_each(fs: HubFs, paths: list[str], workers: int = READ_WORKERS) ->
         return list(pool.map(lambda path: _retry_reads(lambda: read_bytes(fs, path)), paths))
 
 
+def parse_each[T](
+    fs: HubFs, paths: list[str], parse: Callable[[bytes], T], workers: int = READ_WORKERS
+) -> list[T]:
+    """Download and parse many whole files at once, in the order of `paths`, rate-limit retries included.
+
+    Only what `parse` returns is kept: each file's bytes are freed once parsed, so many files fit in memory.
+    """
+
+    def one(path: str) -> T:
+        return parse(read_bytes(fs, path))
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(lambda path: _retry_reads(lambda: one(path)), paths))
+
+
 def file_size(fs: HubFs, path: str) -> int:
     """Size in bytes of a file on the Hub."""
     return int(fs.info(f"datasets/{REPO}/{path}")["size"])
