@@ -14,8 +14,16 @@ from typing import Any, Protocol
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, HfFileSystem
+from huggingface_hub import (
+    CommitOperationAdd,
+    CommitOperationDelete,
+    HfApi,
+    HfFileSystem,
+    constants,
+    hf_hub_url,
+)
 from huggingface_hub.errors import EntryNotFoundError
+from huggingface_hub.utils import build_hf_headers, hf_raise_for_status, http_backoff
 
 from recovery.config import hf_token
 from recovery.download import FINAL_STATUSES
@@ -257,16 +265,35 @@ def read_bytes_each(fs: HubFs, paths: list[str], workers: int = READ_WORKERS) ->
         return list(pool.map(lambda path: _retry_reads(lambda: read_bytes(fs, path)), paths))
 
 
+def fetch_bytes(path: str, token: str | None = None) -> bytes:
+    """A whole file of the Hub in one GET request: the file system makes a HEAD request before each read too,
+    so this makes half the requests, which matters when the Hub rate-limits (429)."""
+    response = http_backoff(
+        "GET",
+        hf_hub_url(REPO, path, repo_type="dataset"),
+        headers=build_hf_headers(token=token),
+        timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT,
+    )
+    hf_raise_for_status(response)
+    return response.content
+
+
 def parse_each[T](
-    fs: HubFs, paths: list[str], parse: Callable[[bytes], T], workers: int = READ_WORKERS
+    fs: HubFs,
+    paths: list[str],
+    parse: Callable[[bytes], T],
+    workers: int = READ_WORKERS,
+    read: Callable[[str], bytes] | None = None,
 ) -> list[T]:
     """Download and parse many whole files at once, in the order of `paths`, rate-limit retries included.
 
-    Only what `parse` returns is kept: each file's bytes are freed once parsed, so many files fit in memory.
+    `read` gets the bytes of one path (by default through `fs`). Only what `parse` returns is kept: each
+    file's bytes are freed once parsed, so many files fit in memory.
     """
+    fetch = read if read is not None else (lambda path: read_bytes(fs, path))
 
     def one(path: str) -> T:
-        return parse(read_bytes(fs, path))
+        return parse(fetch(path))
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(lambda path: _retry_reads(lambda: one(path)), paths))

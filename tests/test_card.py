@@ -127,6 +127,7 @@ def test_main_reads_the_hub_and_uploads_the_card(tmp_path, monkeypatch, hub_root
     monkeypatch.setattr(card, "CARD_DIR", dataset)
     monkeypatch.setattr(card, "HfApi", lambda token: hub)
     monkeypatch.setattr(card, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr(hub_module, "fetch_bytes", lambda path, token=None: hub_module.read_bytes(hub, path))
     card.main([])
     assert "5 2 5 40.0%" in (dataset / "README.md").read_text(encoding="utf-8")
     assert hub.uploads == [("README.md", "Update the dataset card")]
@@ -317,4 +318,37 @@ def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub
     hub_module.commit(hub, [(local, shard)], [], "Change the shard")
     changed: list[tuple[Path, str]] = []
     assert lengths(changed).height == 1
+    assert [path for _, path in changed] == [cache]
+
+
+def test_cached_scores_read_only_the_score_shards_whose_blob_changed(tmp_path, hub_root):
+    shard = "scores/flickr/shard-00000.parquet"
+    cache = "card_cache/scores/flickr.parquet"
+    local = tmp_path / "shard.parquet"
+    frame = pl.DataFrame({"platform": ["flickr", "flickr"], "photo_id": ["1", "2"], card.SCORE: [0.1, 0.2]})
+    frame.write_parquet(local)
+    hub = FakeHub(hub_root, {shard: local})
+    work = tmp_path / "work"
+
+    def each(paths, parse):
+        return parse_each(hub, paths, parse)
+
+    def scores(commits):
+        shards = hub_module.list_blobs(hub, "scores/")
+        return card.cached_scores(hub, hub, shards, each, work, commits)
+
+    commits: list[tuple[Path, str]] = []
+    first = scores(commits)
+    assert first.equals(frame.select("platform", card.SCORE))
+    assert [path for _, path in commits] == [cache]
+    hub_module.commit(hub, commits, [], "Cache the scores")
+
+    unchanged: list[tuple[Path, str]] = []
+    assert scores(unchanged).equals(first)
+    assert unchanged == []
+
+    frame.head(1).write_parquet(local)
+    hub_module.commit(hub, [(local, shard)], [], "Change the score shard")
+    changed: list[tuple[Path, str]] = []
+    assert scores(changed).height == 1
     assert [path for _, path in changed] == [cache]

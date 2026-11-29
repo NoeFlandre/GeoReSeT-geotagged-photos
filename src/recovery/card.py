@@ -330,18 +330,84 @@ def _measure_bytes(data: bytes) -> pl.DataFrame:
     return caption_lengths(captions.lazy()).collect()
 
 
-CACHE_FOLDER = "card_cache/caption_lengths"
-NO_CACHE = pl.DataFrame(schema={**NO_LENGTHS.schema, "shard": pl.String, "blob": pl.String})
+CACHE_FOLDER = (
+    "card_cache"  # caption lengths: card_cache/caption_lengths/<model>/, scores: card_cache/scores/
+)
+SCORE_ROWS = pl.DataFrame(schema={"platform": pl.String, SCORE: pl.Float64})
+
+
+def _score_bytes(data: bytes) -> pl.DataFrame:
+    """The platform and the landscape score of the photos in the bytes of one score file."""
+    return pl.read_parquet(io.BytesIO(data), columns=SCORE_COLUMNS)
 
 
 def _source(shard: str) -> str:
-    """The source of a caption shard path (captions/<model>/<source>/<shard>.parquet)."""
+    """The source of a shard: captions/<model>/<source>/<shard>.parquet, scores/<source>/<shard>.parquet."""
     return shard.split("/")[-2]
 
 
-def cache_path(model: str, source: str) -> str:
-    """The Hub file that caches the caption lengths of one caption model and source, one row per caption."""
-    return f"{CACHE_FOLDER}/{model}/{source}.parquet"
+def _keyed(rows: pl.DataFrame) -> pl.DataFrame:
+    """No rows, with the columns of `rows` and the two keys of a cached row: its shard path and blob id."""
+    return pl.DataFrame(schema={**rows.schema, "shard": pl.String, "blob": pl.String})
+
+
+def _measure_shards(
+    each: Each, parse: Callable[[bytes], Any], paths: list[str], blobs: dict[str, str], keyed: pl.DataFrame
+) -> pl.DataFrame:
+    """The rows of `parse` for each shard in `paths`, with the shard path and its blob id."""
+    if not paths:
+        return keyed
+    frames = each(paths, parse)
+    return pl.concat(
+        [
+            frame.with_columns(shard=pl.lit(path), blob=pl.lit(blobs[path]))
+            for path, frame in zip(paths, frames, strict=True)
+        ],
+        rechunk=False,
+    )
+
+
+def cached_shards(
+    api: HubApi,
+    fs: HubFs,
+    root: str,
+    shards: dict[str, str],
+    each: Each,
+    parse: Callable[[bytes], Any],
+    rows: pl.DataFrame,
+    work: Path,
+    commits: list[tuple[Path, str]],
+) -> pl.DataFrame:
+    """The rows of `parse` for the shards (path -> blob id), with a cache on the Hub: one file per source, at
+    `root`/<source>.parquet, with a row per cached row and its shard and blob id.
+
+    A shard is parsed only when the cache holds no rows for its blob id: a blob id changes with the content of
+    its file, so a cached row is never stale. Each cache that changes is written under `work` and appended to
+    `commits` as (local file, Hub path). Returns the rows of every shard, without the keys.
+    """
+    keyed = _keyed(rows)
+    cached_files = set(hub.list_files(api, f"{root}/"))
+    frames = []
+    for source in sorted({_source(path) for path in shards}):
+        mine = {path: blob for path, blob in shards.items() if _source(path) == source}
+        target = f"{root}/{source}.parquet"
+        cached = pl.read_parquet(io.BytesIO(hub.read_bytes(fs, target))) if target in cached_files else keyed
+        current = pl.DataFrame(
+            {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
+        )
+        kept = cached.join(current, on=["shard", "blob"], how="semi")
+        kept_shards = set(kept["shard"].to_list())
+        measured_paths = [path for path in sorted(mine) if path not in kept_shards]
+        measured = _measure_shards(each, parse, measured_paths, mine, keyed)
+        parts = [frame for frame in (kept, measured) if frame.height]
+        table = pl.concat(parts, rechunk=False) if parts else keyed
+        if measured_paths or kept.height != cached.height:
+            local = work / target
+            local.parent.mkdir(parents=True, exist_ok=True)
+            table.write_parquet(local, compression="zstd")
+            commits.append((local, target))
+        frames.append(table.drop("shard", "blob"))
+    return pl.concat(frames, rechunk=False) if frames else rows
 
 
 def cached_lengths(
@@ -353,49 +419,22 @@ def cached_lengths(
     work: Path,
     commits: list[tuple[Path, str]],
 ) -> pl.DataFrame:
-    """The caption lengths of the shards of one model (path -> blob id).
-
-    A shard is measured only when the cache on the Hub holds no rows for its blob id: a blob id changes with
-    the content of its file, so a cached row is never stale. Each cache that changes is written under `work`
-    and appended to `commits` as (local file, Hub path). Returns the lengths of every shard, without the keys.
-    """
-    cached_files = set(hub.list_files(api, f"{CACHE_FOLDER}/{model}/"))
-    frames = []
-    for source in sorted({_source(path) for path in shards}):
-        mine = {path: blob for path, blob in shards.items() if _source(path) == source}
-        target = cache_path(model, source)
-        cached = (
-            pl.read_parquet(io.BytesIO(hub.read_bytes(fs, target))) if target in cached_files else NO_CACHE
-        )
-        current = pl.DataFrame(
-            {"shard": list(mine), "blob": list(mine.values())}, schema=NO_CACHE.select("shard", "blob").schema
-        )
-        kept = cached.join(current, on=["shard", "blob"], how="semi")
-        kept_shards = set(kept["shard"].to_list())
-        measured_paths = [path for path in sorted(mine) if path not in kept_shards]
-        measured = _measure_shards(each, measured_paths, mine)
-        parts = [frame for frame in (kept, measured) if frame.height]
-        table = pl.concat(parts, rechunk=False) if parts else NO_CACHE
-        if measured_paths or kept.height != cached.height:
-            local = work / target
-            local.parent.mkdir(parents=True, exist_ok=True)
-            table.write_parquet(local, compression="zstd")
-            commits.append((local, target))
-        frames.append(table.drop("shard", "blob"))
-    return pl.concat(frames, rechunk=False) if frames else NO_LENGTHS
+    """The caption lengths of the shards of one caption model (path -> blob id), cached; see cached_shards."""
+    root = f"{CACHE_FOLDER}/caption_lengths/{model}"
+    return cached_shards(api, fs, root, shards, each, _measure_bytes, NO_LENGTHS, work, commits)
 
 
-def _measure_shards(each: Each, paths: list[str], blobs: dict[str, str]) -> pl.DataFrame:
-    """The lengths of the captions of each shard in `paths`, with the shard path and its blob id."""
-    if not paths:
-        return NO_CACHE
-    frames = each(paths, _measure_bytes)
-    return pl.concat(
-        [
-            frame.with_columns(shard=pl.lit(path), blob=pl.lit(blobs[path]))
-            for path, frame in zip(paths, frames, strict=True)
-        ],
-        rechunk=False,
+def cached_scores(
+    api: HubApi,
+    fs: HubFs,
+    shards: dict[str, str],
+    each: Each,
+    work: Path,
+    commits: list[tuple[Path, str]],
+) -> pl.DataFrame:
+    """The landscape scores of the score shards (path -> blob id), cached; see cached_shards."""
+    return cached_shards(
+        api, fs, f"{CACHE_FOLDER}/scores", shards, each, _score_bytes, SCORE_ROWS, work, commits
     )
 
 
@@ -459,7 +498,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     api, fs = HfApi(token=token), HfFileSystem(token=token)
 
     def each(paths: list[str], parse: Callable[[bytes], Any]) -> list[Any]:
-        return hub.parse_each(fs, paths, parse, CARD_WORKERS)
+        return hub.parse_each(fs, paths, parse, CARD_WORKERS, read=lambda path: hub.fetch_bytes(path, token))
 
     gemma = f"captions/{layout.GEMMA}/"
     gemma_blobs = hub.list_blobs(api, gemma)
@@ -468,12 +507,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     work = work_root() / "card"
     gemma_lengths = cached_lengths(api, fs, layout.GEMMA, _at_depth_blobs(gemma_blobs, 3), each, work, caches)
     lfm_lengths = cached_lengths(api, fs, layout.LFM, _at_depth_blobs(lfm_blobs, 3), each, work, caches)
+    scores = cached_scores(api, fs, _at_depth_blobs(hub.list_blobs(api, "scores/"), 2), each, work, caches)
     shape_files = [path for path in hub.list_files(api, "flags/") if Path(path).stem == "shape360"]
     card = _write(
         CARD_DIR,
         read_index(each, hub.list_files(api, "index/")),
         read_shape(each, shape_files),
-        read_scores(each, _at_depth(hub.list_files(api, "scores/"), 2)),
+        scores,
         {path.removeprefix(gemma) for path in gemma_blobs},
         gemma_lengths,
         lfm_lengths,
