@@ -1,9 +1,12 @@
 from datetime import date
+from pathlib import Path
 
 import polars as pl
 from fakes import FakeHub
 
 from recovery import card
+from recovery import hub as hub_module
+from recovery.hub import parse_each
 
 INDEX = pl.DataFrame(
     {
@@ -283,3 +286,35 @@ def test_the_card_fills_the_lfm_caption_statistics_from_its_own_captions():
     )
     text = card.render(index, "{lfm_caption_count} LFM captions", date(2026, 1, 1), lfm_lengths=lfm)
     assert text.startswith("3 LFM captions")
+
+
+def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub_root):
+    shard = "captions/gemma-4-E4B-it/flickr/shard-00000.parquet"
+    cache = "card_cache/caption_lengths/gemma-4-E4B-it/flickr.parquet"
+    local = tmp_path / "shard.parquet"
+    CAPTIONS.write_parquet(local)
+    hub = FakeHub(hub_root, {shard: local})
+    work = tmp_path / "work"
+
+    def each(paths, parse):
+        return parse_each(hub, paths, parse)
+
+    def lengths(commits):
+        shards = hub_module.list_blobs(hub, "captions/gemma-4-E4B-it/")
+        return card.cached_lengths(hub, hub, "gemma-4-E4B-it", shards, each, work, commits)
+
+    commits: list[tuple[Path, str]] = []
+    first = lengths(commits)
+    assert first.equals(card.caption_lengths(CAPTIONS.lazy()).collect())
+    assert [path for _, path in commits] == [cache]
+    hub_module.commit(hub, commits, [], "Cache the caption lengths")
+
+    unchanged: list[tuple[Path, str]] = []
+    assert lengths(unchanged).equals(first)
+    assert unchanged == []
+
+    CAPTIONS.head(1).write_parquet(local)
+    hub_module.commit(hub, [(local, shard)], [], "Change the shard")
+    changed: list[tuple[Path, str]] = []
+    assert lengths(changed).height == 1
+    assert [path for _, path in changed] == [cache]

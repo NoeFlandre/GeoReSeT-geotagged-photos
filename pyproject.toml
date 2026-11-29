@@ -31,6 +31,10 @@ maps = [
     "h3>=4.1.0",
     "matplotlib>=3.9.0",
 ]
+card = [
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+]
 dev = [
     {include-group = "maps"},
     "hypothesis>=6.170.15",

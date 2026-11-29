@@ -165,6 +165,23 @@ def list_files(api: HubApi, prefix: str) -> list[str]:
     return sorted(p for p in _folder_paths(api, folder) if p.startswith(prefix) and p.endswith(".parquet"))
 
 
+def list_blobs(api: HubApi, prefix: str) -> dict[str, str]:
+    """Parquet files of the dataset repo whose path starts with `prefix`, with their blob ids.
+
+    A blob id changes whenever the content of its file does, so a cache can tell whether a file is still the
+    one it was built from."""
+    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
+    try:
+        entries = api.list_repo_tree(REPO, path_in_repo=folder, recursive=True, repo_type="dataset")
+        return {
+            e.path: e.blob_id
+            for e in entries
+            if getattr(e, "blob_id", None) and e.path.startswith(prefix) and e.path.endswith(".parquet")
+        }
+    except EntryNotFoundError:
+        return {}
+
+
 def list_shards(api: HubApi, source: str | None = None) -> list[str]:
     """Repo paths of the shards of one source, or of every source when source is None."""
     return list_files(api, "data/" if source is None else f"data/{source}/")

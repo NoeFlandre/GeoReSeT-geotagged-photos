@@ -13,10 +13,12 @@ One commit, same part names. With --expected N, nothing is committed unless exac
 from __future__ import annotations
 
 import argparse
+import io
 from collections.abc import Sequence
 from pathlib import Path
 
 import polars as pl
+import pyarrow.parquet as pq
 
 from recovery import hub
 from recovery.config import work_root
@@ -24,6 +26,7 @@ from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX, best_attempts, read_attempts
 
 NO_LINK = "no_public_link_mapillary_key"
+WORKERS = 32  # many small Hub reads at once: each one mostly waits for the network
 FROM_SHARD = ["status", "bytes", "shard"]
 
 
@@ -57,7 +60,7 @@ def mark_embedded(part: pl.DataFrame, keys: pl.DataFrame) -> tuple[pl.DataFrame,
 
 def _embedded_keys(api: HubApi, fs: HubFs) -> pl.DataFrame:
     """(platform, photo_id) of every photo with an embedding on the Hub, whatever its source."""
-    tables = hub.read_each(fs, hub.list_files(api, "embeddings/"), ["platform", "photo_id"])
+    tables = hub.read_each(fs, hub.list_files(api, "embeddings/"), ["platform", "photo_id"], WORKERS)
     if not tables:
         return pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String})
     return pl.concat([pl.DataFrame(table) for table in tables])
@@ -68,26 +71,35 @@ def _update_parts(
 ) -> tuple[list[tuple[Path, str]], dict[str, int]]:
     """The index parts that change, written under `work`, and the counts of rows stored, embedded and ok."""
     work.mkdir(parents=True, exist_ok=True)
-    adds: list[tuple[Path, str]] = []
-    counts = dict.fromkeys(["stored", "embedded", "ok_before", "ok_after"], 0)
-    for path in hub.list_files(api, INDEX_PREFIX):
-        part = pl.DataFrame(hub.read_table(fs, path))
+    paths = hub.list_files(api, INDEX_PREFIX)
+
+    def update(data: bytes) -> tuple[pl.DataFrame | None, dict[str, int]]:
+        part = pl.DataFrame(pq.read_table(io.BytesIO(data)))
         stored_part, changed = mark_stored(part, stored)
         updated, embedded = mark_embedded(stored_part, keys)
-        counts["stored"] += changed
-        counts["embedded"] += embedded
-        counts["ok_before"] += mapillary_ok(part)
-        counts["ok_after"] += mapillary_ok(updated)
-        if changed or embedded:
+        counts = {
+            "stored": changed,
+            "embedded": embedded,
+            "ok_before": mapillary_ok(part),
+            "ok_after": mapillary_ok(updated),
+        }
+        return (updated if changed or embedded else None), counts
+
+    adds: list[tuple[Path, str]] = []
+    totals = dict.fromkeys(["stored", "embedded", "ok_before", "ok_after"], 0)
+    for path, (updated, counts) in zip(paths, hub.parse_each(fs, paths, update, WORKERS), strict=True):
+        for name, value in counts.items():
+            totals[name] += value
+        if updated is not None:
             local = work / Path(path).name
             updated.write_parquet(local, compression="zstd")
             adds.append((local, path))
-    return adds, counts
+    return adds, totals
 
 
 def run(api: HubApi, fs: HubFs, work: Path, *, expected: int | None = None) -> int:
     """Commit the index parts with rows to change; returns the rows newly stored."""
-    attempts = read_attempts(fs, hub.list_shards(api, "mapillary"))
+    attempts = read_attempts(fs, hub.list_shards(api, "mapillary"), WORKERS)
     stored = (
         best_attempts(attempts).filter(pl.col("status") == "ok").select("platform", "photo_id", *FROM_SHARD)
     )

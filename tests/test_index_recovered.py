@@ -115,3 +115,40 @@ def test_run_with_no_embedding_marks_nothing(tmp_path, write_table):
     write_table(root / "index/part-00000.parquet", _index([("flickr", "1", "ok")]).to_arrow())
     hub = FakeHub(root)
     assert index_recovered.run(hub, hub, tmp_path / "work") == 0
+
+
+def test_update_parts_rewrites_only_the_parts_whose_flags_change(tmp_path, hub_root):
+    def part(platform, photo_id, status, embedded):
+        return pl.DataFrame(
+            {
+                "platform": [platform],
+                "photo_id": [photo_id],
+                "status": [status],
+                "bytes": [0],
+                "shard": [None],
+                "embedded": [embedded],
+            }
+        )
+
+    changed = tmp_path / "changed.parquet"
+    part("mapillary", "1", NO_LINK, False).write_parquet(changed)
+    unchanged = tmp_path / "unchanged.parquet"
+    part("flickr", "2", "not_attempted", False).write_parquet(unchanged)
+    fake = FakeHub(
+        hub_root,
+        {"index/part-00000.parquet": changed, "index/part-00001.parquet": unchanged},
+    )
+    stored = pl.DataFrame(
+        schema={
+            "platform": pl.String,
+            "photo_id": pl.String,
+            "status": pl.String,
+            "bytes": pl.Int64,
+            "shard": pl.String,
+        }
+    )
+    keys = pl.DataFrame({"platform": ["mapillary"], "photo_id": ["1"]})
+    adds, totals = index_recovered._update_parts(fake, fake, stored, keys, tmp_path / "work")
+    assert [repo for _, repo in adds] == ["index/part-00000.parquet"]
+    assert totals["embedded"] == 1 and totals["stored"] == 0
+    assert pl.read_parquet(adds[0][0])["embedded"].to_list() == [True]

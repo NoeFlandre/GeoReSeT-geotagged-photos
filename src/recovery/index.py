@@ -55,11 +55,11 @@ def best_attempts(attempts: pl.DataFrame) -> pl.DataFrame:
     return ranked.unique(["platform", "photo_id"], keep="first", maintain_order=True).drop("is_ok")
 
 
-def read_attempts(fs: HubFs, paths: list[str]) -> pl.DataFrame:
+def read_attempts(fs: HubFs, paths: list[str], workers: int = hub.READ_WORKERS) -> pl.DataFrame:
     """Attempts of every shard, with the shard that holds each one (`shard` = source/file name)."""
     frames = [
         pl.DataFrame(table).with_columns(shard=pl.lit(path.removeprefix("data/")))
-        for table, path in zip(hub.read_each(fs, paths, ATTEMPT_COLUMNS), paths, strict=True)
+        for table, path in zip(hub.read_each(fs, paths, ATTEMPT_COLUMNS, workers), paths, strict=True)
     ]
     if not frames:
         return pl.DataFrame(

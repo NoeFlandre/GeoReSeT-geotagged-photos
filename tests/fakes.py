@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -45,7 +46,7 @@ class FakeHub:
         """The files under `path_in_repo` (or all of them), as the Hub's tree entries with a path."""
         under = f"{path_in_repo}/" if path_in_repo else ""
         return [
-            SimpleNamespace(path=p)
+            SimpleNamespace(path=p, blob_id=hashlib.sha256((self.root / p).read_bytes()).hexdigest())
             for p in self.list_repo_files(repo_id, repo_type=repo_type)
             if p.startswith(under)
         ]

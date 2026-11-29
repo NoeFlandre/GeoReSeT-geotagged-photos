@@ -19,7 +19,8 @@ import polars as pl
 from huggingface_hub import HfApi, HfFileSystem
 
 from recovery import hub, layout
-from recovery.config import hf_token
+from recovery.config import hf_token, work_root
+from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import SCORE, load_thresholds
 from recovery.schema import LANDSCAPE
 from recovery.shape import in_band
@@ -320,12 +321,82 @@ def read_lengths(each: Each, paths: list[str]) -> pl.DataFrame:
     or none when there is no path."""
     if not paths:
         return NO_LENGTHS
+    return pl.concat(each(paths, _measure_bytes), rechunk=False)
 
-    def measure(data: bytes) -> pl.DataFrame:
-        captions = pl.read_parquet(io.BytesIO(data), columns=CAPTION_COLUMNS)
-        return caption_lengths(captions.lazy()).collect()
 
-    return pl.concat(each(paths, measure), rechunk=False)
+def _measure_bytes(data: bytes) -> pl.DataFrame:
+    """The lengths of the captions in the bytes of one caption file."""
+    captions = pl.read_parquet(io.BytesIO(data), columns=CAPTION_COLUMNS)
+    return caption_lengths(captions.lazy()).collect()
+
+
+CACHE_FOLDER = "card_cache/caption_lengths"
+NO_CACHE = pl.DataFrame(schema={**NO_LENGTHS.schema, "shard": pl.String, "blob": pl.String})
+
+
+def _source(shard: str) -> str:
+    """The source of a caption shard path (captions/<model>/<source>/<shard>.parquet)."""
+    return shard.split("/")[-2]
+
+
+def cache_path(model: str, source: str) -> str:
+    """The Hub file that caches the caption lengths of one caption model and source, one row per caption."""
+    return f"{CACHE_FOLDER}/{model}/{source}.parquet"
+
+
+def cached_lengths(
+    api: HubApi,
+    fs: HubFs,
+    model: str,
+    shards: dict[str, str],
+    each: Each,
+    work: Path,
+    commits: list[tuple[Path, str]],
+) -> pl.DataFrame:
+    """The caption lengths of the shards of one model (path -> blob id).
+
+    A shard is measured only when the cache on the Hub holds no rows for its blob id: a blob id changes with
+    the content of its file, so a cached row is never stale. Each cache that changes is written under `work`
+    and appended to `commits` as (local file, Hub path). Returns the lengths of every shard, without the keys.
+    """
+    cached_files = set(hub.list_files(api, f"{CACHE_FOLDER}/{model}/"))
+    frames = []
+    for source in sorted({_source(path) for path in shards}):
+        mine = {path: blob for path, blob in shards.items() if _source(path) == source}
+        target = cache_path(model, source)
+        cached = (
+            pl.read_parquet(io.BytesIO(hub.read_bytes(fs, target))) if target in cached_files else NO_CACHE
+        )
+        current = pl.DataFrame(
+            {"shard": list(mine), "blob": list(mine.values())}, schema=NO_CACHE.select("shard", "blob").schema
+        )
+        kept = cached.join(current, on=["shard", "blob"], how="semi")
+        kept_shards = set(kept["shard"].to_list())
+        measured_paths = [path for path in sorted(mine) if path not in kept_shards]
+        measured = _measure_shards(each, measured_paths, mine)
+        parts = [frame for frame in (kept, measured) if frame.height]
+        table = pl.concat(parts, rechunk=False) if parts else NO_CACHE
+        if measured_paths or kept.height != cached.height:
+            local = work / target
+            local.parent.mkdir(parents=True, exist_ok=True)
+            table.write_parquet(local, compression="zstd")
+            commits.append((local, target))
+        frames.append(table.drop("shard", "blob"))
+    return pl.concat(frames, rechunk=False) if frames else NO_LENGTHS
+
+
+def _measure_shards(each: Each, paths: list[str], blobs: dict[str, str]) -> pl.DataFrame:
+    """The lengths of the captions of each shard in `paths`, with the shard path and its blob id."""
+    if not paths:
+        return NO_CACHE
+    frames = each(paths, _measure_bytes)
+    return pl.concat(
+        [
+            frame.with_columns(shard=pl.lit(path), blob=pl.lit(blobs[path]))
+            for path, frame in zip(paths, frames, strict=True)
+        ],
+        rechunk=False,
+    )
 
 
 def _write(
@@ -375,6 +446,11 @@ def write_card(
     )
 
 
+def _at_depth_blobs(blobs: dict[str, str], slashes: int) -> dict[str, str]:
+    """The entries of `blobs` whose path has `slashes` slashes."""
+    return {path: blob for path, blob in blobs.items() if path.count("/") == slashes}
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     parser = argparse.ArgumentParser(prog="python -m recovery card", description=__doc__)
     parser.add_argument("--no-upload", action="store_true", help="write dataset/README.md only")
@@ -386,19 +462,27 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         return hub.parse_each(fs, paths, parse, CARD_WORKERS)
 
     gemma = f"captions/{layout.GEMMA}/"
-    gemma_files = hub.list_files(api, gemma)
-    lfm_files = hub.list_files(api, f"captions/{layout.LFM}/")
+    gemma_blobs = hub.list_blobs(api, gemma)
+    lfm_blobs = hub.list_blobs(api, f"captions/{layout.LFM}/")
+    caches: list[tuple[Path, str]] = []
+    work = work_root() / "card"
+    gemma_lengths = cached_lengths(api, fs, layout.GEMMA, _at_depth_blobs(gemma_blobs, 3), each, work, caches)
+    lfm_lengths = cached_lengths(api, fs, layout.LFM, _at_depth_blobs(lfm_blobs, 3), each, work, caches)
     shape_files = [path for path in hub.list_files(api, "flags/") if Path(path).stem == "shape360"]
     card = _write(
         CARD_DIR,
         read_index(each, hub.list_files(api, "index/")),
         read_shape(each, shape_files),
         read_scores(each, _at_depth(hub.list_files(api, "scores/"), 2)),
-        {path.removeprefix(gemma) for path in gemma_files},
-        read_lengths(each, _at_depth(gemma_files, 3)),
-        read_lengths(each, _at_depth(lfm_files, 3)),
+        {path.removeprefix(gemma) for path in gemma_blobs},
+        gemma_lengths,
+        lfm_lengths,
     )
     if not args.no_upload:
+        buffer = hub.CommitBuffer(api, "Cache the caption lengths of the card")
+        for local, repo_path in caches:
+            buffer.add(local, repo_path)
+        buffer.flush()
         hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
 
 

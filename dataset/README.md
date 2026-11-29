@@ -61,7 +61,7 @@ The photos come from the public links of the photo table behind
 | photos stored | **8,905,584** of 79,558,973 links (11.2%) |
 | photos with a caption | **8,905,584** |
 | words of captions | **1,527,929,387** |
-| photos with an embedding | **4,824,407** |
+| photos with an embedding | **8,905,584** |
 
 ## Quick start
 
