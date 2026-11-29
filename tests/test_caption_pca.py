@@ -10,8 +10,8 @@ def _children(parent: int, n: int) -> list[int]:
 
 def test_thin_cells_weigh_less_in_the_axes_and_are_drawn_fainter():
     counts = np.array([1.0, 10.0, 20.0, 500.0])
-    assert maps.cell_weights(counts).tolist() == [1.0, 10.0, 20.0, 20.0]
-    assert np.allclose(maps.cell_alpha(counts), [0.2, 0.5, 1.0, 1.0])
+    assert maps.cell_weights(counts).tolist() == [1.0, 10.0, 20.0, float(maps.FULL_COUNT)]
+    assert np.allclose(maps.cell_alpha(counts), [0.2, 0.2, 0.2, 1.0])  # 1, 10 and 20 photos are all under 100
 
 
 def test_weighted_variance_shares_still_sum_to_one_over_all_axes():

@@ -257,9 +257,9 @@ The four maps use only the stored photos of this selection. Each one is explaine
 
 Each platform has four maps, all from its stored photos (iNaturalist: the landscape subset):
 
-- **Photos per H3 cell**: how many stored photos fall in each cell (H3, resolution 5).
-- **Photos, PCA**: the mean SigLIP2 embedding of the photos of each cell, reduced to three principal components and drawn as red, green and blue. Cells with similar colours hold similar photos. A colour has no fixed meaning. Cells with fewer than 20 photos are drawn fainter and count less in the components.
-- **Gemma captions, PCA**: the same, for the mean text embedding of each cell's captions written by Gemma 4 E4B. As for the photos, cells with fewer than 20 captions are drawn fainter and count less.
+- **Photos per H3 cell**: how many stored photos fall in each cell (H3, resolution 4).
+- **Photos, PCA**: the mean SigLIP2 embedding of the photos of each cell, reduced to three principal components and drawn as red, green and blue. Cells with similar colours hold similar photos. A colour has no fixed meaning. Cells with fewer than 100 photos are drawn fainter and count less in the components.
+- **Gemma captions, PCA**: the same, for the mean text embedding of each cell's captions written by Gemma 4 E4B. As for the photos, cells with fewer than 100 captions are drawn fainter and count less.
 - **LFM captions, PCA**: the same, for the captions written by LFM3-VL-2B.
 
 The caption under each picture names what it shows.

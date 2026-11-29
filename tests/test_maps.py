@@ -12,9 +12,9 @@ from recovery.embed import DIM, SCHEMA
 from recovery.landscape_embeddings import OUT_PREFIX
 from recovery.schema import LANDSCAPE
 
-PARIS = h3_int.latlng_to_cell(48.85, 2.35, 5)
-LYON = h3_int.latlng_to_cell(45.76, 4.83, 5)
-TOKYO = h3_int.latlng_to_cell(35.68, 139.69, 5)
+PARIS = h3_int.latlng_to_cell(48.85, 2.35, maps.CELL_RESOLUTION)
+LYON = h3_int.latlng_to_cell(45.76, 4.83, maps.CELL_RESOLUTION)
+TOKYO = h3_int.latlng_to_cell(35.68, 139.69, maps.CELL_RESOLUTION)
 PNG = b"\x89PNG\r\n\x1a\n"
 LABEL = "the test photos"
 
@@ -52,11 +52,11 @@ def test_cell_rings_draws_a_cell_across_the_antimeridian_on_both_sides(monkeypat
     assert len(rings) == 2
 
 
-def test_photos_are_placed_in_resolution_5_cells_from_their_coordinates():
+def test_photos_are_placed_in_cells_of_the_map_resolution_from_their_coordinates():
     photos = pl.DataFrame({"photo_id": ["1"], "lat": [48.85], "lon": [2.35]})
     placed = maps.with_h3_cells(photos)
     cell = placed["h3_cell"].to_list()[0]
-    assert cell == PARIS and h3_int.get_resolution(cell) == 5
+    assert cell == PARIS and h3_int.get_resolution(cell) == maps.CELL_RESOLUTION
     assert placed["photo_id"].to_list() == ["1"]
 
 
@@ -303,6 +303,6 @@ def test_counts_caption_says_per_h3_cell_once_for_the_landscape_subset():
     assert maps.counts_caption(maps.LANDSCAPE_LABEL).count("per H3 cell") == 1
 
 
-def test_photo_pca_caption_describes_the_resolution_5_average_of_all_photos():
+def test_photo_pca_caption_describes_the_resolution_4_average_of_all_photos():
     text = maps.photo_pca_caption("the flickr photos")
-    assert "resolution 5" in text and "resolution 4" not in text and "first 50" not in text
+    assert "resolution 4" in text and "resolution 5" not in text and "first 50" not in text

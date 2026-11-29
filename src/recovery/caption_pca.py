@@ -1,9 +1,9 @@
 """PCA maps of the caption embeddings, one per platform, as in the GeoReSeT corpus.
 
-Each caption's embedding is averaged per H3 cell (resolution 5). One PCA per platform gives three axes,
-weighted by each cell's captions (up to 20), so thin cells count less; each cell is coloured by its
+Each caption's embedding is averaged per H3 cell (resolution 4). One PCA per platform gives three axes,
+weighted by each cell's captions (up to 100), so thin cells count less; each cell is coloured by its
 scores on the axes (red, green, blue), each axis stretched between its 2nd and 98th percentile, and
-cells with fewer than 20 captions are drawn fainter. The photo maps use the same rule.
+cells with fewer than 100 captions are drawn fainter. The photo maps use the same rule.
 The captions at both ends of each axis are kept for naming it.
 
 Writes the map and its report (the variance per axis and the captions at each end) on the Hub, as

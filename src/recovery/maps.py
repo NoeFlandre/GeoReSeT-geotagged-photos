@@ -1,8 +1,8 @@
 """Maps of each subset (the landscape subset and each platform), drawn as the maps of the inat card are drawn.
 
 Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
-  counts  photos per H3 cell (resolution 5)
-  pca     the mean SigLIP2 embedding of each H3 cell (resolution 5), projected on the 3 first principal
+  counts  photos per H3 cell (resolution 4)
+  pca     the mean SigLIP2 embedding of each H3 cell (resolution 4), projected on the 3 first principal
           components of all cells, weighted by their photos (up to FULL_COUNT), as red, green, blue; cells
           with fewer photos are drawn fainter
 
@@ -38,8 +38,8 @@ from recovery.landscape import SOURCE_REPO, SUBSET_COLUMNS, SUBSET_FILE, unique_
 from recovery.landscape_embeddings import OUT_PREFIX, float_rows
 from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
 
-CELL_RESOLUTION = 5
-FULL_COUNT = 20  # photos (or captions) a cell needs to be drawn at full colour; fewer are faded
+CELL_RESOLUTION = 4
+FULL_COUNT = 100  # photos (or captions) a cell needs to be drawn at full colour; fewer are faded
 FADE_FLOOR = 0.2  # the opacity of a cell with one photo: every cell stays visible
 PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset of the source"
@@ -168,7 +168,7 @@ def _save(fig: Figure, path: Path) -> Path:
 
 
 def counts_map(cells: np.ndarray, counts: np.ndarray, path: Path, label: str) -> Path:
-    """Photos per H3 cell (resolution 5), on a log scale."""
+    """Photos per H3 cell (resolution 4), on a log scale."""
     low = max(float(counts.min()), 1e-9)
     norm = LogNorm(vmin=low, vmax=max(float(counts.max()), 2 * low))
     cmap = LinearSegmentedColormap.from_list("ramp", RAMP)
@@ -258,7 +258,7 @@ def with_h3_cells(photos: pl.DataFrame) -> pl.DataFrame:
 
 
 def platform_photos(api: HubApi, fs: HubFs, source: str) -> pl.DataFrame:
-    """One row per stored photo of a platform: photo_id, its H3 cell (resolution 5), its rank in that cell."""
+    """One row per stored photo of a platform: photo_id, its H3 cell (resolution 4), its rank in that cell."""
     tables = hub.read_each(fs, hub.list_shards(api, source), ["photo_id", "lat", "lon"])
     frames = [_EMPTY_PHOTOS, *(pl.DataFrame(table) for table in tables)]
     return with_h3_cells(pl.concat(frames)).select(
