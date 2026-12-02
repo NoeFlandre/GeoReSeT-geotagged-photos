@@ -111,7 +111,9 @@ def test_the_hub_readers_give_the_same_tables_as_the_local_ones(tmp_path, hub_ro
     scores, flags = tmp_path / "shard-00000.parquet", tmp_path / "flags.parquet"
     SCORES.write_parquet(scores)
     SCORES.write_parquet(flags)
-    hub = FakeHub(hub_root, {"scores/flickr/shard-00000.parquet": scores, "flags/shape360.parquet": flags})
+    hub = FakeHub(
+        hub_root, {"scores/flickr/shard-00000.parquet": scores, "meta/shape360_flags.parquet": flags}
+    )
 
     def each(paths, parse):
         return parse_each(hub, paths, parse)
@@ -119,7 +121,7 @@ def test_the_hub_readers_give_the_same_tables_as_the_local_ones(tmp_path, hub_ro
     hub_scores = card.read_scores(each, ["scores/flickr/shard-00000.parquet"])
     assert hub_scores.equals(card.read_scores(card._local_each, [str(scores)]))
     assert hub_scores.columns == ["platform", landscape_score.SCORE]
-    hub_shape = card.read_shape(each, ["flags/shape360.parquet"])
+    hub_shape = card.read_shape(each, ["meta/shape360_flags.parquet"])
     assert hub_shape.equals(card.read_shape(card._local_each, [str(flags)]))
 
 

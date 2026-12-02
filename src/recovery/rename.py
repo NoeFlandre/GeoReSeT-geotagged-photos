@@ -18,6 +18,7 @@ import pyarrow.compute as pc
 
 from recovery import hub, layout, shards
 from recovery.hub import HubApi, HubFs
+from recovery.schema import SHAPE_FLAGS_PATH
 
 OLD = "inat_landscape"
 NEW = "inaturalist"
@@ -176,7 +177,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     if args.phase == "index":
         from recovery.index import INDEX_PREFIX
 
-        paths = [*hub.list_files(api, INDEX_PREFIX), "flags/shape360.parquet"]
+        paths = [*hub.list_files(api, INDEX_PREFIX), SHAPE_FLAGS_PATH]
         print(convert_in_place(api, fs, paths, work, ends_at=ends_at), flush=True)
         return
     for old, new in MOVES.items():

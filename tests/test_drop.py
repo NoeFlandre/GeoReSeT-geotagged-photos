@@ -79,10 +79,10 @@ def test_drop_removes_the_platform_from_the_360_flags(tmp_path, hub_root, write_
         tmp_path / "f.parquet",
         {"platform": ["flickr", "kartaview", "kartaview"], "photo_id": ["1", "2", "3"]},
     )
-    fake = FakeHub(hub_root, {"flags/shape360.parquet": flags})
+    fake = FakeHub(hub_root, {"meta/shape360_flags.parquet": flags})
     assert drop.drop_flag_rows(fake, fake, "kartaview", tmp_path) == 2
-    assert pq.read_table(hub_root / "flags/shape360.parquet").column("photo_id").to_pylist() == ["1"]
-    assert fake.uploads == [("flags/shape360.parquet", "drop kartaview from the 360 flags: 2 rows")]
+    assert pq.read_table(hub_root / "meta/shape360_flags.parquet").column("photo_id").to_pylist() == ["1"]
+    assert fake.uploads == [("meta/shape360_flags.parquet", "drop kartaview from the 360 flags: 2 rows")]
 
 
 def test_drop_files_include_the_caption_embedding_folder(hub_root, write_table):

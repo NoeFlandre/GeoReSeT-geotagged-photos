@@ -330,9 +330,7 @@ def _measure_bytes(data: bytes) -> pl.DataFrame:
     return caption_lengths(captions.lazy()).collect()
 
 
-CACHE_FOLDER = (
-    "card_cache"  # caption lengths: card_cache/caption_lengths/<model>/, scores: card_cache/scores/
-)
+CACHE_FOLDER = "meta/card_cache"  # caption lengths and scores, one folder each
 SCORE_ROWS = pl.DataFrame(schema={"platform": pl.String, SCORE: pl.Float64})
 
 

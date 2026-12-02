@@ -28,7 +28,7 @@ from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.schema import part_name
 
-FLAGS_PATH = "flags/shape360.parquet"
+FLAGS_PATH = "meta/shape360_flags.parquet"
 MIN_WIDTH = 400
 RATIO_TOLERANCE = 0.02
 SCORE_LOW = 1.5

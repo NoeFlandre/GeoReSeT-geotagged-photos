@@ -150,7 +150,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         repo_id=hub.REPO,
         repo_type="dataset",
         folder_path=out,
-        path_in_repo="audits/camera_traps",
+        path_in_repo="meta/audits/camera_traps",
         commit_message="Camera-trap audit: location overlap and duplicate photos",
     )
     print(markdown(data), flush=True)

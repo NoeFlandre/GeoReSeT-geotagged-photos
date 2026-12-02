@@ -72,6 +72,9 @@ def shard_name(number: int) -> str:
     return f"shard-{number:05d}.parquet"
 
 
+SHAPE_FLAGS_PATH = "meta/shape360_flags.parquet"
+
+
 def part_name(number: int) -> str:
     """File name of an index or embedding part, e.g. 3 -> part-00003.parquet."""
     return f"part-{number:05d}.parquet"

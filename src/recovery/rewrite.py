@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 
 from recovery import hub, layout
 from recovery.hub import HubApi, HubFs
+from recovery.schema import SHAPE_FLAGS_PATH
 
 COMMIT_FILES = 1000
 FOLDERS: tuple[str, ...] = (
@@ -119,7 +120,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     dropped = {(p, i) for p, i, _ in drops}
     # The index is rewritten last, by its own run: until then every part selects the same photos.
     if args.only_index:
-        mine, paths = [], [*hub.list_files(api, INDEX_PREFIX), "flags/shape360.parquet"]
+        mine, paths = [], [*hub.list_files(api, INDEX_PREFIX), SHAPE_FLAGS_PATH]
     else:
         mine = [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], args.part)]
         paths = [path for shard in mine for path in shard_paths(shard)]

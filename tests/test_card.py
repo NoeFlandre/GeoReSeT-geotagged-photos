@@ -291,7 +291,7 @@ def test_the_card_fills_the_lfm_caption_statistics_from_its_own_captions():
 
 def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub_root):
     shard = "captions/gemma-4-E4B-it/flickr/shard-00000.parquet"
-    cache = "card_cache/caption_lengths/gemma-4-E4B-it/flickr.parquet"
+    cache = "meta/card_cache/caption_lengths/gemma-4-E4B-it/flickr.parquet"
     local = tmp_path / "shard.parquet"
     CAPTIONS.write_parquet(local)
     hub = FakeHub(hub_root, {shard: local})
@@ -323,7 +323,7 @@ def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub
 
 def test_cached_scores_read_only_the_score_shards_whose_blob_changed(tmp_path, hub_root):
     shard = "scores/flickr/shard-00000.parquet"
-    cache = "card_cache/scores/flickr.parquet"
+    cache = "meta/card_cache/scores/flickr.parquet"
     local = tmp_path / "shard.parquet"
     frame = pl.DataFrame({"platform": ["flickr", "flickr"], "photo_id": ["1", "2"], card.SCORE: [0.1, 0.2]})
     frame.write_parquet(local)
