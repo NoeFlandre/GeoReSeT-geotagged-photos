@@ -61,26 +61,41 @@ PLATFORMS: dict[str, Platform] = {
     ),
 }
 
-_CC_PARTS = ("by", "nc", "sa", "nd")
-_CURRENT_CC = "4.0"
+_FIXED: dict[str, License] = {
+    "cc0": License("cc0", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    "public domain mark": License(
+        "pdm", "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/"
+    ),
+    "cdla permissive": License("cdla", "CDLA Permissive 1.0", "https://cdla.dev/permissive-1-0/"),
+    "no known copyright restrictions": License(
+        "nkcr", "No known copyright restrictions", "https://www.flickr.com/commons/usage/"
+    ),
+}
+_CC_PARTS = {"by", "nc", "sa", "nd"}
+_CURRENT_CC = "4.0"  # the deed a Creative Commons license without a version links to
 
 
 def license_of(raw: str | None) -> License | None:
-    """The open license that `raw` names, or None ("All Rights Reserved", empty, or unknown)."""
+    """The open license that `raw` names, or None ("All Rights Reserved", empty, or unknown).
+
+    Creative Commons names come in many spellings: "CC-BY-NC", "CC BY SA 3.0 nl" (a national port), "CC BY SA
+    4.0 3.0 2.5 2.0 1.0" (any of these versions, so the first one).
+    """
     words = re.split(r"[\s_-]+", (raw or "").strip().lower())
-    version = words.pop() if words and re.fullmatch(r"\d\.\d", words[-1]) else None
-    if words == ["cc0"]:
-        return License("cc0", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/")
-    if words == ["public", "domain", "mark"]:
-        return License("pdm", "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/")
-    if words == ["cdla", "permissive"]:
-        return License("cdla", "CDLA Permissive 1.0", "https://cdla.dev/permissive-1-0/")
-    parts = words[1:]
-    if words[:1] != ["cc"] or not parts or parts[0] != "by" or not set(parts) <= set(_CC_PARTS):
+    versions = [w for w in words if re.fullmatch(r"\d\.\d", w)]
+    names = [w for w in words if w not in versions]
+    ported = versions and names and len(names[-1]) == 2 and names[-1] not in _CC_PARTS
+    port = names.pop() if ported else None
+    if " ".join(names) in _FIXED:
+        return _FIXED[" ".join(names)]
+    parts = names[1:]
+    if names[:1] != ["cc"] or parts[:1] != ["by"] or not set(parts) <= _CC_PARTS:
         return None
     code = "-".join(parts)
-    name = f"CC {code.upper()}" + (f" {version}" if version else "")
-    return License(code, name, f"https://creativecommons.org/licenses/{code}/{version or _CURRENT_CC}/")
+    version = versions[0] if versions else None
+    name = " ".join(filter(None, ["CC", code.upper(), version, port and port.upper()]))
+    deed = f"{version or _CURRENT_CC}/" + (f"{port}/" if port else "")
+    return License(code, name, f"https://creativecommons.org/licenses/{code}/{deed}")
 
 
 def source_page(platform: str, photo_id: str) -> str:

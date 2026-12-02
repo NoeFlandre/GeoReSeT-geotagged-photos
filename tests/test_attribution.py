@@ -23,13 +23,37 @@ from recovery.attribution import License
         ("CC0", "cc0", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
         ("Public Domain Mark", "pdm", "Public Domain", "https://creativecommons.org/publicdomain/mark/1.0/"),
         ("CDLA-Permissive-1.0", "cdla", "CDLA Permissive 1.0", "https://cdla.dev/permissive-1-0/"),
+        ("CC0 1.0", "cc0", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+        (
+            "Public Domain Mark 1.0",
+            "pdm",
+            "Public Domain",
+            "https://creativecommons.org/publicdomain/mark/1.0/",
+        ),
+        ("CC BY SA 3.0 nl", "by-sa", "CC BY-SA 3.0 NL", "https://creativecommons.org/licenses/by-sa/3.0/nl/"),
+        ("CC BY 3.0 us", "by", "CC BY 3.0 US", "https://creativecommons.org/licenses/by/3.0/us/"),
+        (
+            "CC BY SA 4.0 3.0 2.5 2.0 1.0",
+            "by-sa",
+            "CC BY-SA 4.0",
+            "https://creativecommons.org/licenses/by-sa/4.0/",
+        ),
+        ("CC BY SA 2.5 2.0 1.0", "by-sa", "CC BY-SA 2.5", "https://creativecommons.org/licenses/by-sa/2.5/"),
+        (
+            "No known copyright restrictions",
+            "nkcr",
+            "No known copyright restrictions",
+            "https://www.flickr.com/commons/usage/",
+        ),
     ],
 )
 def test_open_licenses_are_named_and_linked(raw, code, name, url):
     assert attribution.license_of(raw) == License(code, name, url)
 
 
-@pytest.mark.parametrize("raw", ["All Rights Reserved", "", None, "unknown", "GFDL", "CC"])
+@pytest.mark.parametrize(
+    "raw", ["All Rights Reserved", "", None, "unknown", "GFDL", "GPL", "FAL", "Attribution", "CC", "CC SA"]
+)
 def test_other_licenses_are_not_open(raw):
     assert attribution.license_of(raw) is None
 
