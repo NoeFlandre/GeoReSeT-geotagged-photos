@@ -187,7 +187,7 @@ PYTHONPATH=src uv run python -m georeset_photos verify
 ## Quality
 
 ```bash
-make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 7
+make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 6
 make mutate    # mutation testing with mutmut
 ```
 

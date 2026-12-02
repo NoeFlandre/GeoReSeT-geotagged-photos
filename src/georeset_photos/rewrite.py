@@ -46,6 +46,33 @@ def keep_rows(table: pa.Table, dropped: set[tuple[str, str]]) -> pa.Table:
     return table.filter(pa.array(keep, pa.bool_()))
 
 
+def _apply(
+    path: str,
+    table: pa.Table,
+    dropped: set[tuple[str, str]],
+    work: Path,
+    adds: list[tuple[Path, str]],
+    deletes: list[str],
+    counts: dict[str, int],
+) -> None:
+    """Queue one file: rewritten without its dropped rows, deleted when none is left, or left alone."""
+    kept = keep_rows(table, dropped)
+    removed = table.num_rows - kept.num_rows
+    if removed == 0:
+        counts["unchanged"] += 1
+        return
+    counts["rows_dropped"] += removed
+    if kept.num_rows == 0:
+        deletes.append(path)
+        counts["deleted"] += 1
+        return
+    local = work / path
+    local.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(kept, local)
+    adds.append((local, path))
+    counts["rewritten"] += 1
+
+
 def rewrite(
     api: HubApi,
     fs: HubFs,
@@ -77,21 +104,7 @@ def rewrite(
         except FileNotFoundError:
             counts["missing"] += 1
             continue
-        kept = keep_rows(table, dropped)
-        removed = table.num_rows - kept.num_rows
-        if removed == 0:
-            counts["unchanged"] += 1
-            continue
-        counts["rows_dropped"] += removed
-        if kept.num_rows == 0:
-            deletes.append(path)
-            counts["deleted"] += 1
-        else:
-            local = work / path
-            local.parent.mkdir(parents=True, exist_ok=True)
-            pq.write_table(kept, local)
-            adds.append((local, path))
-            counts["rewritten"] += 1
+        _apply(path, table, dropped, work, adds, deletes, counts)
         if len(adds) + len(deletes) >= COMMIT_FILES:
             flush()
     flush()
@@ -103,13 +116,18 @@ def _targets(api, args, drops) -> tuple[list[str], list[str]]:  # pragma: no cov
 
     The index is rewritten last, by its own run: until then every part selects the same photos.
     """
-    from georeset_photos import shards
     from georeset_photos.index import INDEX_PREFIX
 
     if args.only_index:
         return [], [*hub.list_files(api, INDEX_PREFIX), *hub.list_files(api, f"{SHAPE_FLAGS_DIR}/")]
-    mine = [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], args.part)]
+    mine = _part_shards(drops, args.part)
     return mine, [path for shard in mine for path in shard_paths(shard)]
+
+
+def _part_shards(drops, part: str) -> list[str]:
+    from georeset_photos import shards
+
+    return [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], part)]
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover

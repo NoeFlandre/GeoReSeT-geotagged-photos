@@ -78,15 +78,14 @@ def _retried[T](
 
     Other errors are raised at once. `sleep` defaults to time.sleep, looked up at each wait.
     """
-    attempt = 1
-    while True:
+    for _ in range(attempts - 1):
         try:
             return call()
         except Exception as error:
-            if not _rate_limited(error) or attempt >= attempts:
+            if not _rate_limited(error):
                 raise
-            attempt += 1
             (sleep or time.sleep)(wait_s)
+    return call()
 
 
 def connect() -> tuple[HfApi, HfFileSystem]:

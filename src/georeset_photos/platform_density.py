@@ -73,9 +73,13 @@ def read_cells(api, fs) -> list[tuple[str, int]]:  # pragma: no cover
         cells.extend(
             (row["platform"], h3_int.latlng_to_cell(row["lat"], row["lon"], RESOLUTION))
             for row in rows
-            if row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
+            if _located(row)
         )
     return cells
+
+
+def _located(row: dict) -> bool:
+    return row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
 
 
 FIGURES_NOTE = """# Platform density: figures

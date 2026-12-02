@@ -346,18 +346,26 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _write_thresholds_cli(api: HubApi, fs: HubFs) -> None:  # pragma: no cover
+    scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
+    print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
+
+
+def _calibrate_cli(api: HubApi, fs: HubFs, prompts) -> None:  # pragma: no cover
+    calibration, sample, photos, counts = calibrate(api, fs, prompts)
+    write_calibration(CALIBRATION_PATH, calibration, shards=sample, photos=photos)
+    print(json.dumps({"photos": photos, "strongest_negative": counts.tolist()}), flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     if args.thresholds:
-        scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
-        print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
+        _write_thresholds_cli(api, fs)
         return
     prompts = load_prompts()
     if args.calibrate:
-        calibration, sample, photos, counts = calibrate(api, fs, prompts)
-        write_calibration(CALIBRATION_PATH, calibration, shards=sample, photos=photos)
-        print(json.dumps({"photos": photos, "strongest_negative": counts.tolist()}), flush=True)
+        _calibrate_cli(api, fs, prompts)
         return
     calibration = load_calibration()
     sources = [args.source] if args.source else list(SCORED_SOURCES)
