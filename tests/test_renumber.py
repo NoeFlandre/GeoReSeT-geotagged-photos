@@ -1,6 +1,6 @@
 import pyarrow as pa
 
-from recovery import renumber
+from georeset_photos import renumber
 
 
 def test_each_platform_numbers_its_shards_from_zero_in_their_old_order():

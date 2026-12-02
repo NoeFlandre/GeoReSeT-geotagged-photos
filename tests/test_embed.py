@@ -7,7 +7,7 @@ import pytest
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import embed, shards
+from georeset_photos import embed, shards
 
 
 def _jpeg(color=(10, 20, 30)) -> bytes:
@@ -137,8 +137,8 @@ def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsy
     fake = FakeHub(hub_root)
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path))
-    monkeypatch.setattr("recovery.hub.HfApi", lambda token: fake)
-    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: fake)
+    monkeypatch.setattr("georeset_photos.hub.HfApi", lambda token: fake)
+    monkeypatch.setattr("georeset_photos.hub.HfFileSystem", lambda token: fake)
     monkeypatch.setattr(embed, "SiglipEncoder", FakeEncoder)
     embed.main(["--source", "flickr"])
     assert "flickr: 1 shards embedded" in capsys.readouterr().out

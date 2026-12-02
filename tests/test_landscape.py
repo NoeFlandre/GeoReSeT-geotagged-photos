@@ -1,7 +1,7 @@
 import polars as pl
 
-from recovery import landscape
-from recovery.manifest import MANIFEST_COLUMNS
+from georeset_photos import landscape
+from georeset_photos.manifest import MANIFEST_COLUMNS
 
 SUBSET = pl.DataFrame(
     {

@@ -1,6 +1,6 @@
 from fakes import FakeHub
 
-from recovery import gaps
+from georeset_photos import gaps
 
 
 def test_missing_captions_are_the_stored_photos_without_a_caption(tmp_path, hub_root, write_table):

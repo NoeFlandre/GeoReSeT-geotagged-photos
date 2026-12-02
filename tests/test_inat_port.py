@@ -1,8 +1,8 @@
 import numpy as np
 import pyarrow as pa
 
-from recovery import inat_port
-from recovery.embed import DIM
+from georeset_photos import inat_port
+from georeset_photos.embed import DIM
 
 
 def test_the_embedding_table_is_float16_and_scaled_to_unit_length():

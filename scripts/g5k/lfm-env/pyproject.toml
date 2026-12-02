@@ -1,7 +1,7 @@
 [project]
 name = "georeset-lfm-env"
 version = "0.1.0"
-description = "Environment of the LFM3-VL-2B caption GPU jobs (vLLM). The code is in src/recovery."
+description = "Environment of the LFM3-VL-2B caption GPU jobs (vLLM). The code is in src/georeset_photos."
 requires-python = ">=3.12,<3.14"
 # vLLM 0.34.0 serves lfm3_vl; its transformers pin is 5.16.1 to 5.23.0, and the model card asks for 5.21.
 dependencies = [

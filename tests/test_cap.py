@@ -1,6 +1,6 @@
 import random
 
-from recovery import cap
+from georeset_photos import cap
 
 
 def _rows(platform, cell, count):

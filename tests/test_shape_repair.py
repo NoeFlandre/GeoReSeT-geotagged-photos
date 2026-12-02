@@ -1,6 +1,6 @@
 import polars as pl
 
-from recovery import shape
+from georeset_photos import shape
 
 
 def test_a_shard_with_flagged_photos_but_no_subset_file_is_listed_for_repair():

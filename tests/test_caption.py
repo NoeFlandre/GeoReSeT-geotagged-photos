@@ -7,9 +7,9 @@ import pytest
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import caption, embed, shards
-from recovery.caption import Completion, Settings
-from recovery.g5k.worksite import WorkSite
+from georeset_photos import caption, embed, shards
+from georeset_photos.caption import Completion, Settings
+from georeset_photos.g5k.worksite import WorkSite
 
 SETTINGS = Settings(prompt_version="caption-v1", prompt="P", code_commit="abc", max_new_tokens=2, cap=8)
 IMAGE_STRUCT = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])

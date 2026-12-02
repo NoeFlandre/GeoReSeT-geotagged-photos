@@ -4,9 +4,9 @@ from pathlib import Path
 import polars as pl
 from fakes import FakeHub
 
-from recovery import card
-from recovery import hub as hub_module
-from recovery.hub import parse_each
+from georeset_photos import card
+from georeset_photos import hub as hub_module
+from georeset_photos.hub import parse_each
 
 INDEX = pl.DataFrame(
     {

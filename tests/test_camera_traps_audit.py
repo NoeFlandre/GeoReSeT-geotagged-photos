@@ -1,6 +1,6 @@
 import hashlib
 
-from recovery import camera_traps_audit as audit
+from georeset_photos import camera_traps_audit as audit
 
 
 def test_a_photo_keeps_its_bytes_digest_and_coordinates_rounded_to_six_decimals():

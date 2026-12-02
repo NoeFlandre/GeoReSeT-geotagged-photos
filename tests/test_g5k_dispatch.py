@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 from fakes import FakeHub
 
-from recovery.g5k import dispatch, models, policy
-from recovery.g5k.dispatch import Dispatcher, GridError
-from recovery.g5k.oar import Job
-from recovery.g5k.policy import PARIS, Limits, Pool
-from recovery.g5k.worksite import WorkSite
+from georeset_photos.g5k import dispatch, models, policy
+from georeset_photos.g5k.dispatch import Dispatcher, GridError
+from georeset_photos.g5k.oar import Job
+from georeset_photos.g5k.policy import PARIS, Limits, Pool
+from georeset_photos.g5k.worksite import WorkSite
 
 NOW = datetime(2026, 11, 17, 22, 0, tzinfo=PARIS)
 GRES = Pool("nancy", "gres", "L40S", 45, "abaca")

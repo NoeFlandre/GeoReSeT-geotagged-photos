@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from recovery import download
+from georeset_photos import download
 
 
 def _item(url: str = "https://example.org/a.jpg") -> dict:

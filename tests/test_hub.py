@@ -7,8 +7,8 @@ import pytest
 from fakes import FakeHub
 from huggingface_hub.errors import EntryNotFoundError
 
-from recovery import hub
-from recovery.hub import REPO, HubApi
+from georeset_photos import hub
+from georeset_photos.hub import REPO, HubApi
 
 
 def _seed(hub_root, names):

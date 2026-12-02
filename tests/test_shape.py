@@ -6,8 +6,8 @@ import pyarrow.parquet as pq
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import shape
-from recovery.schema import SCHEMA
+from georeset_photos import shape
+from georeset_photos.schema import SCHEMA
 
 
 def _png(pixels: np.ndarray) -> bytes:

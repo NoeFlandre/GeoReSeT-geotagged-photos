@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from recovery import __file__ as package_init
+from georeset_photos import __file__ as package_init
 
 MODULES = sorted(Path(package_init).parent.glob("*.py"))
 
