@@ -3,7 +3,7 @@ import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 
-from recovery import inat_dedupe
+from georeset_photos import inat_dedupe
 
 
 def test_drops_are_the_later_rows_of_a_repeated_photo():

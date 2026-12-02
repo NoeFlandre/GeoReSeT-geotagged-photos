@@ -3,8 +3,8 @@ from datetime import date
 import polars as pl
 from fakes import FakeHub
 
-from recovery import card, landscape_score
-from recovery.hub import parse_each
+from georeset_photos import card, landscape_score
+from georeset_photos.hub import parse_each
 
 SCORES = pl.DataFrame(
     {

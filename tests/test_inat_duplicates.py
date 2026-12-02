@@ -1,7 +1,7 @@
 import polars as pl
 import pytest
 
-from recovery import inat_duplicates
+from georeset_photos import inat_duplicates
 
 
 def test_summarise_counts_the_photos_listed_twice_and_those_with_different_scores():

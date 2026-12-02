@@ -6,8 +6,8 @@ import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 
-from recovery import embed, landscape_score
-from recovery.landscape_score import (
+from georeset_photos import embed, landscape_score
+from georeset_photos.landscape_score import (
     NEGATIVES,
     POSITIVE,
     PROMPTS,
@@ -238,7 +238,7 @@ def test_run_prints_how_often_each_negative_is_the_strongest(tmp_path, hub_root,
 
 
 def test_run_scores_the_staged_inaturalist_parts_that_have_no_platform_column(tmp_path, hub_root):
-    from recovery import inat_port
+    from georeset_photos import inat_port
 
     staged = tmp_path / "part.parquet"
     pq.write_table(inat_port.embedding_table(["9"], E1[None, :]), staged)

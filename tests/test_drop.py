@@ -2,7 +2,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fakes import FakeHub
 
-from recovery import drop
+from georeset_photos import drop
 
 
 def _index(write_table, path, rows):

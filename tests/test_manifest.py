@@ -1,7 +1,7 @@
 import polars as pl
 import pytest
 
-from recovery import manifest
+from georeset_photos import manifest
 
 JS = (
     'var CLUSTER_DATA = [{"id": 7, "samples": ['

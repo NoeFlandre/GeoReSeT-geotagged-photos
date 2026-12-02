@@ -64,7 +64,7 @@ testpaths = ["tests"]
 norecursedirs = [".*", "__pycache__"]
 
 [tool.mutmut]
-source_paths = ["src/recovery/"]
+source_paths = ["src/georeset_photos/"]
 pytest_add_cli_args_test_selection = ["tests/"]
 also_copy = ["tools/"]
 process_isolation = "forkserver"
@@ -72,7 +72,7 @@ forkserver_warmup = "none"
 
 [tool.coverage.run]
 branch = true
-source = ["recovery", "tools"]
+source = ["georeset_photos", "tools"]
 
 [tool.coverage.report]
 exclude_also = ["if __name__ == .__main__.:"]

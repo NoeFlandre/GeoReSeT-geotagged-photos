@@ -2,7 +2,7 @@ import polars as pl
 import pytest
 from fakes import FakeHub
 
-from recovery import cli, fetch, verify
+from georeset_photos import cli, fetch, verify
 
 
 def _download(item, tmp_dir):
@@ -23,8 +23,8 @@ def dataset(tmp_path, monkeypatch, hub_root):
         }
     ).write_parquet(tmp_path / "manifest.parquet")
     hub = FakeHub(hub_root)
-    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
-    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("georeset_photos.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("georeset_photos.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setattr(fetch, "download_one", _download)
     return hub
 

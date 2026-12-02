@@ -8,4 +8,4 @@ if oarstat -u -J | python3 -c 'import json, sys; sys.exit(not any(j["name"] == "
     echo "a dispatcher is already running or waiting:" && oarstat -u | grep gdisp
     exit 0
 fi
-eval "$(PYTHONPATH=georeset/src python3 -m recovery.g5k.oar)"
+eval "$(PYTHONPATH=georeset/src python3 -m georeset_photos.g5k.oar)"

@@ -1,4 +1,4 @@
-from recovery import migrate_parts
+from georeset_photos import migrate_parts
 
 
 def test_the_flags_and_the_card_caches_become_folders_of_parts():

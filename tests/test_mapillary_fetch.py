@@ -9,8 +9,8 @@ import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 
-from recovery import mapillary_fetch as fetch
-from recovery.schema import SCHEMA
+from georeset_photos import mapillary_fetch as fetch
+from georeset_photos.schema import SCHEMA
 
 
 def _source(rows):

@@ -1,7 +1,7 @@
 import pyarrow.parquet as pq
 from fakes import FakeHub
 
-from recovery import dedupe
+from georeset_photos import dedupe
 
 
 def test_keep_shard_is_the_lowest_numbered_copy():

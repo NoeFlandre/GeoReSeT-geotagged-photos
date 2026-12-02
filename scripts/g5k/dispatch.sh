@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The dispatcher job: python -m recovery dispatch, in an Abaca CPU job of 12 hours. It first queues its
+# The dispatcher job: python -m georeset_photos dispatch, in an Abaca CPU job of 12 hours. It first queues its
 # successor (oarsub -a), which starts when this job ends for any reason, so the dispatcher outlives its own
 # walltime and crashes without anyone watching. Start the first one from the Nancy frontend:
 #   bash georeset/scripts/g5k/start.sh
@@ -16,7 +16,7 @@ mkdir -p "$WORK/logs" "$BASE/bin"
 trap 'rm -rf "$BASE"' EXIT
 frontend() { ssh -o BatchMode=yes -o ConnectTimeout=30 "$SITE.grid5000.fr" "$@"; }
 
-NEXT_COMMAND="$(PYTHONPATH="$HOME/georeset/src" python3 -m recovery.g5k.oar "$JOB")"
+NEXT_COMMAND="$(PYTHONPATH="$HOME/georeset/src" python3 -m georeset_photos.g5k.oar "$JOB")"
 NEXT="$(frontend "$NEXT_COMMAND" | sed -n 's/^OAR_JOB_ID=//p')"
 echo "dispatcher $JOB on $(hostname), successor ${NEXT:-none}: $(date)"
 
@@ -28,7 +28,7 @@ export CODE_COMMIT="$(cat "$HOME/georeset/COMMIT" 2>/dev/null || echo unknown)"
 "$BASE/bin/uv" sync --project "$HOME/georeset" --frozen --no-default-groups -q
 
 START=$(date +%s)
-"$BASE/venv/bin/python" -m recovery dispatch --site "$SITE" --job-id "$JOB" --budget-minutes 690 \
+"$BASE/venv/bin/python" -m georeset_photos dispatch --site "$SITE" --job-id "$JOB" --budget-minutes 690 \
     --model lfm-embed --abaca-only --stage "$BASE/stage"
 STATUS=$?
 echo "dispatcher $JOB stopped with status $STATUS: $(date)"

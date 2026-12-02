@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from recovery import schema
+from georeset_photos import schema
 
 
 def test_schema_columns_follow_the_column_table():

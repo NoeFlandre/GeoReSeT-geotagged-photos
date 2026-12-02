@@ -2,8 +2,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from recovery.g5k import policy
-from recovery.g5k.policy import PARIS, Pool
+from georeset_photos.g5k import policy
+from georeset_photos.g5k.policy import PARIS, Pool
 
 ABACA = Pool("nancy", "gres", "L40S", 48, "abaca")
 NIGHT = Pool("lille", "chuc", "A100-SXM4-40GB", 40, "default")

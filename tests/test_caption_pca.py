@@ -1,7 +1,7 @@
 import h3.api.basic_int as h3_int
 import numpy as np
 
-from recovery import caption_pca, layout, maps
+from georeset_photos import caption_pca, layout, maps
 
 
 def _children(parent: int, n: int) -> list[int]:

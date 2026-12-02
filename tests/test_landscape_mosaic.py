@@ -9,8 +9,8 @@ import pytest
 from fakes import FakeHub
 from PIL import Image
 
-from recovery import landscape_mosaic as mosaic
-from recovery.schema import SCHEMA
+from georeset_photos import landscape_mosaic as mosaic
+from georeset_photos.schema import SCHEMA
 
 
 def _jpeg(color=(10, 20, 30), size=(8, 6)) -> bytes:
