@@ -314,3 +314,11 @@ def test_calibration_sample_takes_the_same_shards_for_the_same_seed():
 def test_calibration_sample_takes_every_shard_of_a_small_source():
     paths = ["embeddings/flickr/shard-00000.parquet", "embeddings/flickr/shard-00001.parquet"]
     assert sorted(landscape_score.calibration_sample(paths, per_source=5, seed=1)) == sorted(paths)
+
+
+def test_calibrate_fits_on_a_sample_of_the_embedding_shards(hub_root, write_table, tmp_path):
+    path = write_table(tmp_path / "e.parquet", {"photo_id": ["1"], "embedding": [E1.tolist()]})
+    api = FakeHub(hub_root, {"embeddings/flickr/shard-00000.parquet": path})
+    _, sample, photos, counts = landscape_score.calibrate(api, api, _prompts())
+    assert sample == ["embeddings/flickr/shard-00000.parquet"] and photos == 1
+    assert counts.shape == (len(landscape_score.NEGATIVES),) and counts.sum() == 1

@@ -408,7 +408,7 @@ def generate_completions(
     ]
 
 
-def load_engine(model_dir: Path, sizes: Tuning):
+def load_engine(model_dir: Path, sizes: Tuning):  # pragma: no cover
     """A vLLM engine for the model files in `model_dir`, sized to the GPU."""
     from vllm import LLM  # ty: ignore[import-not-found]
 

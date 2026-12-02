@@ -52,3 +52,20 @@ def test_the_report_lists_each_source_and_each_pair_of_sources():
     text = audit.markdown(audit.report(photos))
     assert "| iwildcam | 1 | 1 |" in text
     assert "| iwildcam | wildobs | 1 | 1 | 1.00 | 1 |" in text
+
+
+def test_a_duplicate_within_one_source_is_not_a_cross_source_pair():
+    same_source = [
+        audit.photo("iwildcam", "1", b"a", 45.0, 1.0),
+        audit.photo("iwildcam", "2", b"a", 45.0, 1.0),
+    ]
+    assert audit.duplicates(same_source) == {}
+
+
+def test_markdown_leaves_out_a_pair_with_no_overlap_row():
+    data = {
+        "sources": {"a": {"photos": 1, "cells": 1}, "b": {"photos": 1, "cells": 1}},
+        "overlap": {},
+        "duplicates": {},
+    }
+    assert "| a | b |" not in audit.markdown(data)

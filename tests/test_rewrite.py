@@ -77,3 +77,22 @@ def test_rewrite_drops_the_rows_of_a_shard_and_deletes_a_shard_left_empty(tmp_pa
     assert not (hub_root / "data/mapillary/shard-00002.parquet").exists()
     assert pq.read_table(hub_root / "data/mapillary/shard-00003.parquet")["photo_id"].to_pylist() == ["5"]
     assert report == {"rewritten": 1, "deleted": 1, "unchanged": 1, "missing": 1, "rows_dropped": 2}
+
+
+def test_rewrite_commits_each_file_when_the_commit_limit_is_one(tmp_path, hub_root, monkeypatch):
+    monkeypatch.setattr(rewrite, "COMMIT_FILES", 1)
+    first = tmp_path / "a.parquet"
+    pq.write_table(_table([("mapillary", "1"), ("mapillary", "2")]), first)
+    second = tmp_path / "b.parquet"
+    pq.write_table(_table([("mapillary", "3"), ("mapillary", "4")]), second)
+    hub = FakeHub(
+        hub_root, {"data/mapillary/shard-00001.parquet": first, "data/mapillary/shard-00002.parquet": second}
+    )
+    rewrite.rewrite(
+        hub,
+        hub,
+        ["data/mapillary/shard-00001.parquet", "data/mapillary/shard-00002.parquet"],
+        {("mapillary", "2"), ("mapillary", "4")},
+        tmp_path / "work",
+    )
+    assert len(hub.uploads) == 2

@@ -141,3 +141,9 @@ def test_status_split_counts_the_statuses_of_the_stored_photos_and_of_the_others
         "stored": {"ok": 1, "failed": 1},
         "not_stored_in_data": {"not stored": 1},
     }
+
+
+def test_parts_that_fill_exactly_end_without_an_empty_part(tmp_path):
+    rows = list(inat_index.new_rows([_batch([1, 2, 3, 4])], known=set()))
+    written = list(inat_index.write_parts(rows, SCHEMA, tmp_path, first=1000, rows_per_part=2))
+    assert [repo for _, repo in written] == ["index/part-01000.parquet", "index/part-01001.parquet"]

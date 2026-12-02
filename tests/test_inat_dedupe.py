@@ -1,5 +1,6 @@
 import polars as pl
 import pyarrow.parquet as pq
+import pytest
 from fakes import FakeHub
 
 from recovery import inat_dedupe
@@ -70,3 +71,32 @@ def test_a_dry_run_counts_the_repeats_and_writes_nothing(hub_root, write_table, 
     report = inat_dedupe.run(fake, fake, tmp_path, dry_run=True)
     assert report == {"rows_dropped": 1, "parts_rewritten": 1, "parts_deleted": 0}
     assert fake.uploads == [] and fake.deletes == []
+
+
+def test_a_part_whose_scores_do_not_line_up_with_its_embeddings_is_refused(hub_root, write_table, tmp_path):
+    files = {
+        "embeddings/inaturalist/part-00000.parquet": write_table(
+            tmp_path / "e0.parquet", {"photo_id": ["1", "1"], "embedding": [[1.0], [1.0]]}
+        ),
+        "scores/inaturalist/part-00000.parquet": write_table(
+            tmp_path / "s0.parquet", {"photo_id": ["1", "2"], "score_landscape": [0.1, 0.2]}
+        ),
+    }
+    with pytest.raises(ValueError):
+        inat_dedupe.run(FakeHub(hub_root, files), FakeHub(hub_root, files), tmp_path / "work")
+
+
+def test_parts_are_rewritten_in_commits_of_parts_per_commit(hub_root, write_table, tmp_path, monkeypatch):
+    monkeypatch.setattr(inat_dedupe, "PARTS_PER_COMMIT", 1)
+    ids = [["1", "1", "2"], ["3", "3", "4"]]
+    files = {}
+    for n in range(2):
+        files[f"embeddings/inaturalist/part-0000{n}.parquet"] = write_table(
+            tmp_path / f"e{n}.parquet", {"photo_id": ids[n], "embedding": [[1.0], [1.0], [2.0]]}
+        )
+        files[f"scores/inaturalist/part-0000{n}.parquet"] = write_table(
+            tmp_path / f"s{n}.parquet", {"photo_id": ids[n], "score_landscape": [0.1, 0.1, 0.2]}
+        )
+    report = inat_dedupe.run(FakeHub(hub_root, files), FakeHub(hub_root, files), tmp_path / "work")
+    # each part repeats one photo: the second row goes, and no part is left empty
+    assert report == {"rows_dropped": 2, "parts_rewritten": 2, "parts_deleted": 0}

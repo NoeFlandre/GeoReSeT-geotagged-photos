@@ -40,3 +40,8 @@ def test_summarise_measures_how_far_the_copies_differ_and_counts_the_stored_ones
 
 def test_parts_with_duplicates_counts_the_parts_holding_a_photo_twice():
     assert inat_duplicates.parts_with_duplicates([(3, 3), (4, 3), (2, 2)]) == 1
+
+
+def test_batches_cut_the_paths_into_groups_of_the_batch_size():
+    paths = [str(n) for n in range(inat_duplicates.BATCH + 2)]
+    assert [len(batch) for batch in inat_duplicates._batches(paths)] == [inat_duplicates.BATCH, 2]
