@@ -19,15 +19,15 @@ configs:
   data_files: "data/flickr/*.parquet"
 - config_name: inaturalist
   data_files: "data/inaturalist/*.parquet"
-- config_name: captions-gemma-4-E4B-it
+- config_name: captions_gemma-4-E4B-it
   data_files: "captions/gemma-4-E4B-it/*/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
-- config_name: captions-LFM3-VL-2B
+- config_name: captions_LFM3-VL-2B
   data_files: "captions/LFM3-VL-2B/*/*.parquet"
-- config_name: caption_embeddings-gemma-4-E4B-it
+- config_name: caption_embeddings_gemma-4-E4B-it
   data_files: "caption_embeddings/gemma-4-E4B-it/*/*.parquet"
-- config_name: caption_embeddings-LFM3-VL-2B
+- config_name: caption_embeddings_LFM3-VL-2B
   data_files: "caption_embeddings/LFM3-VL-2B/*/*.parquet"
 - config_name: scores
   data_files: "scores/*/*.parquet"
@@ -70,7 +70,7 @@ from datasets import load_dataset
 photos = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "inaturalist", split="train")
 photos[0]["image"], photos[0]["lat"], photos[0]["lon"]
 
-captions = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "captions-gemma-4-E4B-it", split="train")
+captions = load_dataset("NoeFlandre/GeoReSeT-geotagged-photos", "captions_gemma-4-E4B-it", split="train")
 captions[0]["caption"]
 ```
 
@@ -82,11 +82,11 @@ Every table joins on `platform` and `photo_id`.
 |---|---|---|
 | `flickr`, `mapillary` | photo | the image, its coordinates, date, license and source link |
 | `inaturalist` | photo | a landscape subset of iNaturalist (see below), same columns |
-| `captions-gemma-4-E4B-it` | photo | a one-paragraph description written by Gemma 4 E4B |
-| `captions-LFM3-VL-2B` | photo | a second one-paragraph description, written by LFM3-VL-2B |
+| `captions_gemma-4-E4B-it` | photo | a one-paragraph description written by Gemma 4 E4B |
+| `captions_LFM3-VL-2B` | photo | a second one-paragraph description, written by LFM3-VL-2B |
 | `embeddings` | photo | a SigLIP2 image embedding, 768 numbers |
-| `caption_embeddings-gemma-4-E4B-it` | caption | a text embedding of a Gemma caption, 1,024 numbers |
-| `caption_embeddings-LFM3-VL-2B` | caption | a text embedding of an LFM caption, 1,024 numbers |
+| `caption_embeddings_gemma-4-E4B-it` | caption | a text embedding of a Gemma caption, 1,024 numbers |
+| `caption_embeddings_LFM3-VL-2B` | caption | a text embedding of an LFM caption, 1,024 numbers |
 | `scores` | photo | how much the photo looks like a landscape, from 0 to 1 |
 | `shape360` | photo | photos that look like 360° panoramas |
 | `index` | link | every link of the source table, stored or not, and why |
@@ -116,11 +116,11 @@ licenses are copied from the source table and not corrected.
 
 ## Captions
 
-Each stored photo has two captions, one per model: `captions-gemma-4-E4B-it` (Gemma) and `captions-LFM3-VL-2B` (LFM). Each is one
+Each stored photo has two captions, one per model: `captions_gemma-4-E4B-it` (Gemma) and `captions_LFM3-VL-2B` (LFM). Each is one
 paragraph of plain English saying what it shows: the kind of image (photo, drawing, map...), the main ground
 cover in front, then the rest of the scene.
 
-### Gemma captions (`captions-gemma-4-E4B-it`)
+### Gemma captions (`captions_gemma-4-E4B-it`)
 
 {caption_words_total} words in {caption_count} captions: {caption_words_mean} words and
 {caption_sentences_mean} sentences per caption on average, from {caption_words_range} words.
@@ -136,7 +136,7 @@ repository. Sampling follows the model card (temperature 1.0, top_p 0.95, top_k 
 platform and the photo id, so a photo always gets the same seed. Each row keeps the prompt, model, revision,
 sampling settings, token counts and code commit that produced it.
 
-### LFM captions (`captions-LFM3-VL-2B`)
+### LFM captions (`captions_LFM3-VL-2B`)
 
 {lfm_caption_words_total} words in {lfm_caption_count} captions: {lfm_caption_words_mean} words and
 {lfm_caption_sentences_mean} sentences per caption on average, from {lfm_caption_words_range} words.
@@ -150,7 +150,7 @@ served by vLLM 0.34.0 in bfloat16 on [Grid'5000](https://www.grid5000.fr) GPUs, 
 
 ### Caption embeddings
 
-Each caption has a text embedding: `caption_embeddings-gemma-4-E4B-it` for the Gemma captions and `caption_embeddings-LFM3-VL-2B` for
+Each caption has a text embedding: `caption_embeddings_gemma-4-E4B-it` for the Gemma captions and `caption_embeddings_LFM3-VL-2B` for
 the LFM captions. The model is [microsoft/harrier-oss-v1-0.6b](https://huggingface.co/microsoft/harrier-oss-v1-0.6b)
 (1,024 numbers, last-token pooling, L2-normalised, stored as float16), computed on the caption behind the GeoReSeT
 corpus instruction `Instruct: Identify the land use or land cover described`, on Grid'5000 GPUs.
@@ -319,8 +319,8 @@ eye, so treat it as a first pass.
 | `bytes` | size of the image |
 | `scene_id`, `cluster_id` | scene and cluster in the GeoReSeT corpus, when known |
 | `origin` | where the row came from: `raw`, `cluster_sample` or `inaturalist` |
-| `caption`, `finish_reason`, `n_new_tokens` | `captions-gemma-4-E4B-it`, `captions-LFM3-VL-2B`: the paragraph, why it stopped, its length in tokens |
-| `embedding` | `embeddings`: 768 numbers; `caption_embeddings-gemma-4-E4B-it`, `caption_embeddings-LFM3-VL-2B`: 1,024 numbers |
+| `caption`, `finish_reason`, `n_new_tokens` | `captions_gemma-4-E4B-it`, `captions_LFM3-VL-2B`: the paragraph, why it stopped, its length in tokens |
+| `embedding` | `embeddings`: 768 numbers; `caption_embeddings_gemma-4-E4B-it`, `caption_embeddings_LFM3-VL-2B`: 1,024 numbers |
 | `score_landscape` | `scores`: the landscape score |
 | `shard` | `index`: file that holds the photo |
 
