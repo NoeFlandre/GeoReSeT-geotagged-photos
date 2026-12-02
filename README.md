@@ -7,6 +7,8 @@ caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5
 - Dataset (private, work in progress): https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos
 - Cluster viewer data (read only): https://huggingface.co/buckets/NoeFlandre/ananthu-data
 
+**Work in progress and what is left: [STATUS.md](STATUS.md).** Read it first.
+
 ## Pipeline
 
 ```
@@ -174,6 +176,9 @@ PYTHONPATH=src uv run python -m recovery verify
 | `src/recovery/caption.py`, `model.txt`, `prompts/` | the caption worker, the model revision, the prompts |
 | `src/recovery/g5k/` | Grid'5000: pools and policy, OAR, site work folders, planning, the dispatcher, progress |
 | `src/recovery/maps.py`, `card.py`, `verify.py` | maps, dataset card, checks on the Hub |
+| `src/recovery/shape.py`, `scan.py` | the 360° shape check; its flags in `meta/shape360_flags/` |
+| `src/recovery/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
+| `src/recovery/renumber.py`, `migrate_parts.py` | one-offs in progress (see STATUS.md) |
 | `scripts/g5k/` | job scripts: dispatcher, worker, site preparation, CPU steps; `caption-env/` (vLLM) |
 | `dataset/TEMPLATE.md` | prose of the dataset card |
 | `tests/` | tests, no network (an in-memory hub in `tests/fakes.py`) |
@@ -182,7 +187,7 @@ PYTHONPATH=src uv run python -m recovery verify
 ## Quality
 
 ```bash
-make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 6
+make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 7
 make mutate    # mutation testing with mutmut
 ```
 
