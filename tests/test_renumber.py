@@ -91,6 +91,7 @@ def test_changed_shards_rewrites_the_column_only_when_a_value_moves():
     moves = {"data/a/shard-00003.parquet": "data/a/shard-00000.parquet"}
     table = pa.table({"photo_id": ["1", "2"], "shard": ["a/shard-00003.parquet", "a/shard-00009.parquet"]})
     changed = renumber.changed_shards(table, moves, relative=True)
+    assert changed is not None
     assert changed["shard"].to_pylist() == ["a/shard-00000.parquet", "a/shard-00009.parquet"]
     assert changed["photo_id"].to_pylist() == ["1", "2"]
     unchanged = pa.table({"shard": ["a/shard-00009.parquet"]})

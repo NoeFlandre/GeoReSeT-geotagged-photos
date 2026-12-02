@@ -57,16 +57,10 @@ def _pending(api: HubApi, flags: pl.DataFrame) -> list[str]:
     return [shard for shard in hub.list_shards(api) if shard not in seen]
 
 
-def _checkpoint(
-    api: HubApi,
-    fs: HubFs,
-    scan: Scan,
-    flags: pl.DataFrame,
-    shards: list[str],
-    work: Path,
-    publish: CommitBuffer,
-) -> pl.DataFrame:
-    """Check `shards`, stage their subset files, add their flags, and commit the table."""
+def _stage_subsets(
+    fs: HubFs, scan: Scan, shards: list[str], work: Path, publish: CommitBuffer
+) -> list[pl.DataFrame]:
+    """Check `shards`, stage each viewer subset to publish, and return the flags rows of each shard."""
     frames = []
     for start in range(0, len(shards), hub.READ_BATCH):
         batch = shards[start : start + hub.READ_BATCH]
@@ -77,7 +71,20 @@ def _checkpoint(
                 source, name = shard.split("/")[1], Path(shard).name
                 local = write_parquet(subset, work / Path(scan.flags_dir).name / source / name)
                 publish.add(local, f"{scan.subset_prefix}{source}/{name}")
-    merged = pl.concat([flags, *frames], how="vertical")
+    return frames
+
+
+def _checkpoint(
+    api: HubApi,
+    fs: HubFs,
+    scan: Scan,
+    flags: pl.DataFrame,
+    shards: list[str],
+    work: Path,
+    publish: CommitBuffer,
+) -> pl.DataFrame:
+    """Check `shards`, stage their subset files, add their flags, and commit the table as parts."""
+    merged = pl.concat([flags, *_stage_subsets(fs, scan, shards, work, publish)], how="vertical")
     publish.flush()
     parts = hub.table_parts(merged.to_arrow(), scan.flags_dir, work / "flags")
     kept = {repo for _, repo in parts}

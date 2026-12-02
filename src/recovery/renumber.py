@@ -54,18 +54,26 @@ def _ranks(numbers: Iterable[int]) -> dict[int, int]:
     return {old: rank for rank, old in enumerate(sorted(set(numbers)))}
 
 
-def plan(paths: Iterable[str]) -> dict[str, str]:
-    """Old repo path -> new repo path, for every file whose number changes."""
-    paths = list(paths)
+def _shard_numbers(paths: list[str]) -> dict[str, list[int]]:
+    """The data shard numbers of each platform."""
     numbers: dict[str, list[int]] = defaultdict(list)
-    part_numbers: list[int] = []
     for path in paths:
         if match := DATA_SHARD.match(path):
             numbers[match["platform"]].append(int(match["number"]))
-        if (match := PART_PATH.match(path)) and match["root"] == "embeddings":
-            part_numbers.append(int(match["number"]))
-    shard_maps = {platform: _ranks(found) for platform, found in numbers.items()}
-    part_map = _ranks(part_numbers)
+    return numbers
+
+
+def _embedding_part_numbers(paths: list[str]) -> list[int]:
+    """The numbers of the iNaturalist embedding parts."""
+    found = (PART_PATH.match(path) for path in paths)
+    return [int(match["number"]) for match in found if match is not None and match["root"] == "embeddings"]
+
+
+def plan(paths: Iterable[str]) -> dict[str, str]:
+    """Old repo path -> new repo path, for every file whose number changes."""
+    paths = list(paths)
+    shard_maps = {platform: _ranks(found) for platform, found in _shard_numbers(paths).items()}
+    part_map = _ranks(_embedding_part_numbers(paths))
     moves = {}
     for path in paths:
         target = _target(path, shard_maps, part_map)
@@ -112,9 +120,11 @@ def saved_plan(make: Callable[[], dict[str, str]]) -> dict[str, str]:  # pragma:
 def sets(moves: dict[str, str]) -> tuple[list[str], list[str], set[str]]:
     """The old paths copied straight to a free new name, those that collide with an old name (through
     tmp), and the old names that a new name overwrites."""
-    colliding = [old for old, new in moves.items() if new in moves]
-    direct = [old for old, new in moves.items() if new not in moves]
-    return direct, colliding, {new for new in moves.values() if new in moves}
+    names = set(moves)
+    colliding = [old for old, new in moves.items() if new in names]
+    colliding_set = set(colliding)
+    direct = [old for old in moves if old not in colliding_set]
+    return direct, colliding, {moves[old] for old in colliding}
 
 
 def moved_relative(value: str, moves: dict[str, str]) -> str:
@@ -148,58 +158,99 @@ def changed_shards(table: pa.Table, moves: dict[str, str], relative: bool) -> pa
     return None if new == values else rewrite_column(table, new)
 
 
-def run_phase(phase: str) -> None:  # pragma: no cover
-    """Run one phase, or all of them in order, from a fresh listing. Commits are paced by SPACING_S.
+def _send(api, operations: list[Any], message: str) -> None:  # pragma: no cover
+    """Send the operations in commits of PAGE, paced by SPACING_S."""
+    from recovery import hub
 
-    Each phase skips what an earlier run already did, so a phase can be run again after a failure.
-    """
-    from huggingface_hub import CommitOperationCopy, CommitOperationDelete
+    for page in pages(operations):
+        hub.send(api, list(page), message)
+        time.sleep(SPACING_S)
 
+
+def _listing(api) -> set[str]:  # pragma: no cover
+    from recovery import hub
+
+    return set(hub.list_paths(api, ""))
+
+
+def _copy_tmp(api, moves: dict[str, str]) -> None:  # pragma: no cover
+    """A tmp copy that exists was made from a source that is still unchanged: skip it."""
+    from huggingface_hub import CommitOperationCopy
+
+    _, colliding, _ = sets(moves)
+    now = _listing(api)
+    todo = [old for old in colliding if tmp_path(old) not in now]
+    _send(api, [CommitOperationCopy(old, tmp_path(old)) for old in todo], "renumber: copy to tmp")
+
+
+def _copy_new(api, moves: dict[str, str]) -> None:  # pragma: no cover
+    """A direct copy whose destination exists was made before (the source may be overwritten since): skip it.
+    The tmp copies go last: they overwrite old names, whose content the direct copies must read first."""
+    from huggingface_hub import CommitOperationCopy
+
+    direct, colliding, _ = sets(moves)
+    now = _listing(api)
+    todo = [old for old in direct if moves[old] not in now]
+    _send(api, [CommitOperationCopy(old, moves[old]) for old in todo], "renumber: copy to new names")
+    _send(
+        api, [CommitOperationCopy(tmp_path(old), moves[old]) for old in colliding], "renumber: copy from tmp"
+    )
+
+
+def _rewrite_step(api, fs, moves: dict[str, str]) -> None:  # pragma: no cover
     from recovery import hub
     from recovery.index import INDEX_PREFIX
     from recovery.schema import SHAPE_FLAGS_DIR
+
+    targets = [
+        *hub.list_files(api, INDEX_PREFIX),
+        *hub.list_files(api, f"{SHAPE_FLAGS_DIR}/"),
+        *hub.list_paths(api, "meta/card_cache/"),
+    ]
+    rewrite(api, fs, moves, targets)
+
+
+def _delete_old(api, moves: dict[str, str]) -> None:  # pragma: no cover
+    from huggingface_hub import CommitOperationDelete
+
+    _, _, overwritten = sets(moves)
+    now = _listing(api)
+    todo = [old for old in moves if old not in overwritten and old in now]
+    _send(api, [CommitOperationDelete(old) for old in todo], "renumber: delete old names")
+
+
+def _delete_tmp(api, moves: dict[str, str]) -> None:  # pragma: no cover
+    from huggingface_hub import CommitOperationDelete
+
+    _, colliding, _ = sets(moves)
+    now = _listing(api)
+    todo = [old for old in colliding if tmp_path(old) in now]
+    _send(api, [CommitOperationDelete(tmp_path(old)) for old in todo], "renumber: delete tmp")
+
+
+STEPS = {
+    "copy-tmp": lambda api, fs, moves: _copy_tmp(api, moves),
+    "copy-new": lambda api, fs, moves: _copy_new(api, moves),
+    "rewrite": _rewrite_step,
+    "delete-old": lambda api, fs, moves: _delete_old(api, moves),
+    "delete-tmp": lambda api, fs, moves: _delete_tmp(api, moves),
+    "verify": lambda api, fs, moves: verify(api, fs, moves, _listing(api)),
+}
+
+
+def run_phase(phase: str) -> None:  # pragma: no cover
+    """Run one phase, or all of them in order. A phase skips what an earlier run already did, so it can be
+    run again after a failure. The plan is the one saved by the first run."""
+    from recovery import hub
 
     if phase not in PHASES:
         raise SystemExit(f"unknown phase {phase!r}; the phases are: {', '.join(PHASES)}")
     api, fs = hub.connect()
     moves = saved_plan(lambda: plan(hub.list_paths(api, "")))
-    direct, colliding, overwritten = sets(moves)
-    every = phase == "all"
-
-    def send(operations: list[Any], message: str) -> None:
-        for page in pages(operations):
-            hub.send(api, list(page), message)
-            time.sleep(SPACING_S)
-
-    if phase == "copy-tmp" or every:
-        # a tmp copy that exists was made from a source that is still unchanged: skip it
-        now = set(hub.list_paths(api, ""))
-        todo = [old for old in colliding if tmp_path(old) not in now]
-        send([CommitOperationCopy(old, tmp_path(old)) for old in todo], "renumber: copy to tmp")
-    if phase == "copy-new" or every:
-        # a direct copy whose destination exists was made before (the source may be overwritten): skip it
-        now = set(hub.list_paths(api, ""))
-        todo = [old for old in direct if moves[old] not in now]
-        send([CommitOperationCopy(old, moves[old]) for old in todo], "renumber: copy to the new names")
-        send([CommitOperationCopy(tmp_path(old), moves[old]) for old in colliding], "renumber: copy from tmp")
-    if phase == "rewrite" or every:
-        targets = [
-            *hub.list_files(api, INDEX_PREFIX),
-            *hub.list_files(api, f"{SHAPE_FLAGS_DIR}/"),
-            *hub.list_paths(api, "meta/card_cache/"),
-        ]
-        rewrite(api, fs, moves, targets)
-    if phase == "delete-old" or every:
-        now = set(hub.list_paths(api, ""))
-        todo = [old for old in moves if old not in overwritten and old in now]
-        send([CommitOperationDelete(old) for old in todo], "renumber: delete old names")
-    if phase == "delete-tmp" or every:
-        now = set(hub.list_paths(api, ""))
-        todo = [old for old in colliding if tmp_path(old) in now]
-        send([CommitOperationDelete(tmp_path(old)) for old in todo], "renumber: delete tmp")
-    if phase == "verify" or every:
-        verify(api, fs, moves, set(hub.list_paths(api, "")))
-    print(f"{phase}: {len(moves)} moves, {len(colliding)} through tmp", flush=True)
+    names = PHASES[:-1] if phase == "all" else (phase,)
+    for name in names:
+        STEPS[name](api, fs, moves)
+    print(f"{phase}: {len(moves)} moves", flush=True)
 
 
 def rewrite(api, fs, moves: dict[str, str], targets: list[str]) -> None:  # pragma: no cover
@@ -224,25 +275,29 @@ def rewrite(api, fs, moves: dict[str, str], targets: list[str]) -> None:  # prag
     hub.commit(api, adds, [], "renumber: the shard values of the index, the flags and the card caches")
 
 
-def verify(api, fs, moves: dict[str, str], now: set[str]) -> None:  # pragma: no cover
-    """Every new name exists, no old name is left, and every index value resolves to a file."""
+def _dangling(fs, api, now: set[str]) -> int:  # pragma: no cover
+    """The index values that name no file on the Hub."""
+    import io
 
     from recovery import hub
     from recovery.index import INDEX_PREFIX
 
-    news = set(moves.values())
-    missing = [new for new in news if new not in now]
-    left = [old for old in moves if old in now and old not in news]
     tables = hub.parse_each(
         fs, hub.list_files(api, INDEX_PREFIX), lambda data: pq.read_table(io.BytesIO(data))
     )
-    dangling = sum(f"data/{value}" not in now for table in tables for value in table["shard"].to_pylist())
-    print({"missing_new": len(missing), "old_left": len(left), "dangling_index_values": dangling}, flush=True)
+    return sum(f"data/{value}" not in now for table in tables for value in table["shard"].to_pylist())
 
 
-def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    """Run one phase, or `all`: python -m recovery renumber <phase>."""
-    args = list(argv or [])
-    if not args:
-        raise SystemExit(f"usage: python -m recovery renumber <{'|'.join(PHASES)}>")
-    run_phase(args[0])
+def verify(api, fs, moves: dict[str, str], now: set[str]) -> None:  # pragma: no cover
+    """Every new name exists, no old name is left, and every index value names a file."""
+    news = set(moves.values())
+    missing = [new for new in news if new not in now]
+    left = [old for old in moves if old in now and old not in news]
+    print(
+        {
+            "missing_new": len(missing),
+            "old_left": len(left),
+            "dangling_index_values": _dangling(fs, api, now),
+        },
+        flush=True,
+    )

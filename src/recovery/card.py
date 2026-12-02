@@ -382,12 +382,7 @@ def _refresh_source(
 ) -> tuple[pl.DataFrame, bool]:
     """The cache of one source made current for its shards (path -> blob id). Returns the table and whether it
     changed: a shard is measured again only when its blob id is not in the cache."""
-    parts = sorted(path for path in cached_files if path.startswith(f"{target_dir}/"))
-    cached = (
-        pl.concat([pl.DataFrame(table) for table in hub.read_each(fs, parts)], rechunk=False)
-        if parts
-        else keyed
-    )
+    cached = _read_cache(fs, target_dir, cached_files, keyed)
     current = pl.DataFrame(
         {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
     )
@@ -397,6 +392,14 @@ def _refresh_source(
     measured = _measure_shards(each, parse, measured_paths, mine, keyed)
     changed = bool(measured_paths) or kept.height != cached.height
     return _with_measured(kept, measured, keyed), changed
+
+
+def _read_cache(fs: HubFs, target_dir: str, cached_files: set[str], keyed: pl.DataFrame) -> pl.DataFrame:
+    """The rows of one source's cache folder: its parts read and joined, or no rows when there are none."""
+    parts = sorted(path for path in cached_files if path.startswith(f"{target_dir}/"))
+    if not parts:
+        return keyed
+    return pl.concat([pl.DataFrame(table) for table in hub.read_each(fs, parts)], rechunk=False)
 
 
 def _by_source(shards: dict[str, str]) -> dict[str, dict[str, str]]:
