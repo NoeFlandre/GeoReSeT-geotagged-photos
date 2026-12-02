@@ -33,6 +33,7 @@ TOUR = """
 
 
 def hero(photos: int, revision: str) -> str:
+    """The page header: the title, the photo count and links to the dataset revision and its assessment."""
     dataset = views.link(f"https://huggingface.co/datasets/{DATASET}/tree/{revision}", "the dataset")
     assessment = views.link(f"https://huggingface.co/datasets/{ASSESSMENT}", "its assessment")
     return (

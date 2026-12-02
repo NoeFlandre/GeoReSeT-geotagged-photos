@@ -61,12 +61,18 @@ line-length = 110
 
 [tool.ruff.lint]
 select = [
-    "E", "F", "I", "B", "UP", "SIM", "RUF",
+    "E", "F", "I", "B", "UP", "SIM", "RUF", "D",
     "S", "PERF", "PIE", "RET", "FURB", "A", "ERA", "BLE", "T10", "G", "TID", "ICN", "PLE", "PLW", "C90",
 ]
+# Every public module, class and function has a docstring; dunder methods and __init__ are described by
+# their class.
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S311"]
+"**/tests/**" = ["D", "S101", "S311"]
 
 [tool.ty.environment]
 extra-paths = ["space"]  # the Space reads what `georeset_photos explorer` writes; tests check both ends

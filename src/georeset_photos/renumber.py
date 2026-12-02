@@ -1,6 +1,7 @@
-"""Renumber the dataset's shard files to contiguous numbers, and the iNaturalist embedding and score parts
-to shard
-numbers, with server-side copies (no bytes move), in commits paced under the Hub's limit.
+"""Renumber the dataset's shard files to contiguous numbers, with server-side copies.
+
+The iNaturalist embedding and score parts get shard numbers too. No bytes move, and the commits are paced
+under the Hub's limit.
 
 Per platform, the shards of data/<platform> are numbered 0..n-1 in their old order. The same mapping applies
 to
@@ -103,8 +104,10 @@ def tmp_path(path: str) -> str:
 
 
 def saved_plan(make: Callable[[], dict[str, str]]) -> dict[str, str]:  # pragma: no cover
-    """The plan of the first run, saved in the work folder. A later phase must not plan again: by then
-    some old names are gone."""
+    """The plan of the first run, saved in the work folder.
+
+    A later phase must not plan again: by then some old names are gone.
+    """
     import json
 
     # the home folder, not the job's work folder: the plan must outlive the job
@@ -118,13 +121,18 @@ def saved_plan(make: Callable[[], dict[str, str]]) -> dict[str, str]:  # pragma:
 
 
 def sets(moves: dict[str, str]) -> tuple[list[str], list[str], set[str]]:
-    """The old paths copied straight to a free new name, those that collide with an old name (through
-    tmp), and the old names that a new name overwrites."""
+    """The three sets of a renumbering.
+
+    The old paths copied straight to a free new name, those that collide with an old name (through tmp),
+    and the old names that a new name overwrites.
+    """
     names = set(moves)
     colliding = [old for old, new in moves.items() if new in names]
-    colliding_set = set(colliding)
-    direct = [old for old in moves if old not in colliding_set]
-    return direct, colliding, {moves[old] for old in colliding}
+    return _direct(moves, set(colliding)), colliding, {moves[old] for old in colliding}
+
+
+def _direct(moves: dict[str, str], colliding: set[str]) -> list[str]:
+    return [old for old in moves if old not in colliding]
 
 
 def moved_relative(value: str, moves: dict[str, str]) -> str:
@@ -184,8 +192,11 @@ def _copy_tmp(api, moves: dict[str, str]) -> None:  # pragma: no cover
 
 
 def _copy_new(api, moves: dict[str, str]) -> None:  # pragma: no cover
-    """A direct copy whose destination exists was made before (the source may be overwritten since): skip it.
-    The tmp copies go last: they overwrite old names, whose content the direct copies must read first."""
+    """Copy the old paths straight to their new names, skipping the copies made before.
+
+    A copy whose destination exists was made before (its source may have been overwritten since). The tmp
+    copies go last: they overwrite old names, whose content the direct copies must read first.
+    """
     from huggingface_hub import CommitOperationCopy
 
     direct, colliding, _ = sets(moves)
@@ -239,8 +250,11 @@ STEPS = {
 
 
 def run_phase(phase: str) -> None:  # pragma: no cover
-    """Run one phase, or all of them in order. A phase skips what an earlier run already did, so it can be
-    run again after a failure. The plan is the one saved by the first run."""
+    """Run one phase, or all of them in order.
+
+    A phase skips what an earlier run already did, so it can be run again after a failure. The plan is the
+    one saved by the first run.
+    """
     from georeset_photos import hub
 
     if phase not in PHASES:
@@ -266,7 +280,6 @@ def rewrite(api, fs, moves: dict[str, str], targets: list[str]) -> None:  # prag
 
     One commit, so the references move together or not at all. Run it once: a rerun moves them again.
     """
-
     from georeset_photos import hub
     from georeset_photos.config import work_root
     from georeset_photos.index import INDEX_PREFIX
@@ -296,11 +309,15 @@ def _dangling(fs, api, now: set[str]) -> int:  # pragma: no cover
     return sum(f"data/{value}" not in now for table in tables for value in table["shard"].to_pylist())
 
 
+def _left(moves: dict[str, str], now: set[str], news: set[str]) -> list[str]:
+    return [old for old in moves if old in now and old not in news]
+
+
 def verify(api, fs, moves: dict[str, str], now: set[str]) -> None:  # pragma: no cover
     """Every new name exists, no old name is left, and every index value names a file."""
     news = set(moves.values())
     missing = [new for new in news if new not in now]
-    left = [old for old in moves if old in now and old not in news]
+    left = _left(moves, now, news)
     print(
         {
             "missing_new": len(missing),

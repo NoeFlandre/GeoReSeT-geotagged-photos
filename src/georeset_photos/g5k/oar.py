@@ -28,6 +28,8 @@ DISPATCH_SCRIPT = "bash georeset/scripts/g5k/dispatch.sh"
 
 @dataclass(frozen=True)
 class Job:
+    """One OAR job, as `oarstat -u -J` shows it."""
+
     id: str
     name: str
     state: str
@@ -36,7 +38,7 @@ class Job:
 
     @property
     def role(self) -> str | None:
-        """ "worker", "prepare", "dispatcher", or None for a job of another project."""
+        """The role: "worker", "prepare", "dispatcher", or None for a job of another project."""
         if self.name.startswith(f"{WORKER}-"):
             return "worker"
         return ROLES.get(self.name)
@@ -48,6 +50,7 @@ class Job:
 
     @property
     def waiting(self) -> bool:
+        """Whether the job has not started yet."""
         return self.state in WAITING_STATES
 
 
@@ -81,7 +84,7 @@ def _logs() -> list[str]:
 
 
 def worker_command(target: Pool, kind: str, walltime: timedelta, command: str) -> list[str]:
-    """oarsub arguments for one caption worker: one GPU of `target`, in queue `kind`."""
+    """Oarsub arguments for one caption worker: one GPU of `target`, in queue `kind`."""
     exotic = ["-t", "exotic"] if target.exotic else []
     return [
         "oarsub",
@@ -99,7 +102,7 @@ def worker_command(target: Pool, kind: str, walltime: timedelta, command: str) -
 
 
 def prepare_command(kind: str, walltime: timedelta, command: str) -> list[str]:
-    """oarsub arguments for the job that prepares a site: one CPU node, in queue `kind`."""
+    """Oarsub arguments for the job that prepares a site: one CPU node, in queue `kind`."""
     return [
         "oarsub",
         *_queue(kind),
@@ -115,7 +118,7 @@ def prepare_command(kind: str, walltime: timedelta, command: str) -> list[str]:
 
 
 def dispatcher_command(after: str | None = None) -> list[str]:
-    """oarsub arguments for a dispatcher: a few cores of an Abaca CPU node, once job `after` (if any) ends."""
+    """Oarsub arguments for a dispatcher: a few cores of an Abaca CPU node, once job `after` (if any) ends."""
     return [
         "oarsub",
         "-q",

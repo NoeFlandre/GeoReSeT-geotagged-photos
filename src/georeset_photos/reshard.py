@@ -78,8 +78,10 @@ def _split_companion(fs: HubFs, original: str, pieces: list[tuple[str, set[str]]
 
 
 def _stage_pieces(table, source: str, budget: int, numbers: Iterator[int], work: Path):
-    """Write the pieces of one original locally. Returns the staged pieces, the photos of each piece and the
-    repo path of each photo's new home."""
+    """Write the pieces of one original locally.
+
+    Returns the staged pieces, the photos of each piece and the repo path of each photo's new home.
+    """
     photo_ids = table["photo_id"].to_pylist()
     pieces, photos_of_piece, homes = [], [], []
     for start, length in split_offsets(table["bytes"].to_pylist(), budget):
@@ -294,6 +296,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: split the Parquet files of a source that are above the size limit."""
     source = _parser().parse_args(argv).source
     api, fs = hub.connect()
     replaced = reshard_source(api, fs, source, work_root())

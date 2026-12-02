@@ -141,6 +141,7 @@ def run(api: HubApi, fs: HubFs, work: Path, *, dry_run: bool = False) -> dict[st
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: drop the duplicate iNaturalist rows (count them only with `--dry-run`)."""
     parser = argparse.ArgumentParser(prog="python -m georeset_photos inat-dedupe", description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="count the rows to drop, change nothing")
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))

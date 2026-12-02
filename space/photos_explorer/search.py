@@ -22,7 +22,8 @@ MAX_TOKENS = 512
 class Encoder(Protocol):
     """Maps a text to its L2-normalised embedding."""
 
-    def __call__(self, text: str) -> np.ndarray: ...
+    def __call__(self, text: str) -> np.ndarray:
+        """The unit-length embedding of a text."""
 
 
 def instructed(query: str) -> str:
@@ -47,6 +48,7 @@ class Search:
         self.encoder = encoder
 
     def __call__(self, text: str, model: str, k: int) -> list[tuple[int, float]]:
+        """The `k` photos whose `model` captions best match `text`, with their scores."""
         if not text.strip():
             return []
         query = np.asarray(self.encoder(instructed(text)), dtype=np.float32)
@@ -71,6 +73,7 @@ class HarrierEncoder:  # pragma: no cover - needs the model; the Space runs it u
         self.model = AutoModel.from_pretrained(MODEL, revision=REVISION, dtype=dtype).eval().to(self.device)
 
     def __call__(self, text: str) -> np.ndarray:
+        """The unit-length embedding of a text."""
         batch = self.tokenizer([text], max_length=MAX_TOKENS, truncation=True, return_tensors="pt")
         batch = batch.to(self.device)
         with self.torch.no_grad():

@@ -495,3 +495,10 @@ def test_main_abaca_only_gives_the_dispatcher_the_production_pools_and_limits(gr
         dispatch.main([*_main_args(tmp_path, "8"), "--abaca-only"])
     assert seen[0]["pools"] == (GRES,)
     assert seen[0]["limits"] == policy.ABACA_LIMITS
+
+
+def test_work_items_of_an_embedding_profile_are_the_single_caption_files(hub_root, write_table):
+    profile = next(p for p in models.PROFILES.values() if p.items != "data")
+    write_table(hub_root / f"{profile.items}/flickr/shard-00003.parquet", {"photo_id": ["3"]})
+    write_table(hub_root / f"{profile.items}/flickr/shards-00000-00002.parquet", {"photo_id": ["0"]})
+    assert dispatch.work_items(FakeHub(hub_root), profile) == [f"{profile.items}/flickr/shard-00003.parquet"]

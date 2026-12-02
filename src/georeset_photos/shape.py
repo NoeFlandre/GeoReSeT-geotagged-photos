@@ -236,16 +236,25 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     return len(adds)
 
 
+def _repair_cli(api: HubApi, fs: HubFs) -> None:  # pragma: no cover
+    have = _have_subsets(api)
+    missing = missing_subsets(read_flags(api, fs), have)
+    print(f"shape360: {len(missing)} shards to repair", flush=True)
+    print(f"shape360: {repair(api, fs, work_root(), missing)} subset files written", flush=True)
+
+
+def _have_subsets(api: HubApi) -> set[str]:  # pragma: no cover
+    return {p.removeprefix("shape360/") for p in hub.list_files(api, "shape360/")}
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: flag the 360 photos, or `--consolidate` or `--repair` the flags."""
     api, fs = hub.connect()
     if argv and "--consolidate" in argv:
         print(f"shape360: {consolidate(api, fs, work_root())} parts written", flush=True)
         return
     if argv and "--repair" in argv:
-        have = {p.removeprefix("shape360/") for p in hub.list_files(api, "shape360/")}
-        missing = missing_subsets(read_flags(api, fs), have)
-        print(f"shape360: {len(missing)} shards to repair", flush=True)
-        print(f"shape360: {repair(api, fs, work_root(), missing)} subset files written", flush=True)
+        _repair_cli(api, fs)
         return
     sweep(api, fs, work_root())
     print("shape360 sweep done", flush=True)

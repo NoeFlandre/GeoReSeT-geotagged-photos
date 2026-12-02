@@ -91,7 +91,14 @@ Every table joins on `platform` and `photo_id`.
 | `shape360` | photo | photos that look like 360° panoramas |
 | `index` | link | every link of the source table, stored or not, and why |
 
-The other folders: `assets/` holds the maps (`photos_*`, `captions_*` and `scores_landscape_*` files), `meta/` the rest: `meta/shape360_flags.parquet` (the 360° check of the shapes), `meta/audits/` (reports on the platforms) and `meta/card_cache/` (the cache this card is built from, not data). In every folder, `inaturalist` means the landscape selection described below.
+The other folders: `assets/` holds the maps (`photos_*`, `captions_*` and `scores_landscape_*` files), `meta/` the rest: `meta/shape360_flags/` (the 360° check of the shapes), `meta/audits/` (reports on the platforms) and `meta/card_cache/` (the cache this card is built from, not data). In every folder, `inaturalist` means the landscape selection described below.
+
+Files: `data/<platform>/shard-NNNNN.parquet` holds about 40 MB of photos. The tables made from them are packed:
+`shards-AAAAA-BBBBB.parquet` holds the rows of photo shards AAAAA to BBBBB, and its `shard` column names the photo
+shard of each row as the index does (`<platform>/shard-NNNNN.parquet`). New rows may sit in single
+`shard-NNNNN.parquet` files until the next pack. The iNaturalist embeddings and scores cover photos that are not
+stored too, so they count parts of their own table instead (`part-NNNNN.parquet`, `parts-AAAAA-BBBBB.parquet`,
+column `part`), not photo shards. Join tables on `platform` and `photo_id`. No file is larger than 50 MB.
 
 ## Photos
 

@@ -95,8 +95,10 @@ SCHEMA = pa.schema(
 
 @dataclass(frozen=True)
 class Prompts:
-    """The text side of the score: one unit text embedding per prompt (positive first), and the model's scale
-    and bias."""
+    """The text side of the score.
+
+    One unit text embedding per prompt (positive first), and the model's scale and bias.
+    """
 
     vectors: np.ndarray  # shape (1 + len(NEGATIVES), embed.DIM), each row unit length
     scale: float
@@ -117,7 +119,7 @@ class Calibration:
 
 
 def logits(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
-    """scale * cosine + bias of each embedding row against each prompt: shape (rows, prompts), float64."""
+    """Scale * cosine + bias of each embedding row against each prompt: shape (rows, prompts), float64."""
     rows = np.asarray(embeddings, dtype=np.float64)
     unit_rows = embed.normalise(rows)
     return prompts.scale * (unit_rows @ prompts.vectors.T) + prompts.bias
@@ -144,7 +146,7 @@ def fit_calibration(raw: np.ndarray) -> Calibration:
 
 
 def combined(probs: np.ndarray) -> np.ndarray:
-    """positive x (1 - max negative) of each row of probabilities; column 0 is the positive prompt."""
+    """Positive x (1 - max negative) of each row of probabilities; column 0 is the positive prompt."""
     return probs[:, 0] * (1.0 - probs[:, 1:].max(axis=1))
 
 
@@ -156,8 +158,10 @@ def negative_maxima(probs: np.ndarray) -> np.ndarray:
 def score_shard(
     table: pa.Table, prompts: Prompts, calibration: Calibration | None = None
 ) -> tuple[pa.Table, np.ndarray]:
-    """Platform, photo id and landscape score of each row of an embedding shard, and the strongest negative
-    of each row (its index into NEGATIVES)."""
+    """Platform, photo id and landscape score of each row of an embedding shard.
+
+    Also the strongest negative of each row (its index into NEGATIVES).
+    """
     embeddings = table["embedding"].combine_chunks().flatten().to_numpy().reshape(-1, embed.DIM)
     probs = probabilities(embeddings, prompts, calibration)
     columns = {
@@ -281,8 +285,11 @@ def load_calibration(path: Path = CALIBRATION_PATH) -> Calibration:
 
 
 def calibration_sample(paths: list[str], *, per_source: int, seed: int) -> list[str]:
-    """The shards of one source to calibrate on: all of them when there are few, else `per_source` drawn with
-    the seed, so the same seed gives the same shards."""
+    """The shards of one source to calibrate on.
+
+    All of them when there are few, else `per_source` drawn with the seed, so the same seed gives the same
+    shards.
+    """
     ordered = sorted(paths)
     if len(ordered) <= per_source:
         return ordered
@@ -290,8 +297,11 @@ def calibration_sample(paths: list[str], *, per_source: int, seed: int) -> list[
 
 
 def calibrate(api: HubApi, fs: HubFs, prompts: Prompts) -> tuple[Calibration, list[str], int, np.ndarray]:
-    """Fit the calibration on a sample of embedding shards of every source, and count how often each negative
-    is then the strongest. Returns the calibration, the shards read, the photos read and those counts."""
+    """Fit the calibration on a sample of embedding shards of every source.
+
+    Also count how often each negative is then the strongest. Returns the calibration, the shards read,
+    the photos read and those counts.
+    """
     sample: list[str] = []
     for source in SCORED_SOURCES:
         paths = hub.list_files(api, f"{embedding_folder(source)}/")
@@ -346,18 +356,27 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _write_thresholds_cli(api: HubApi, fs: HubFs) -> None:  # pragma: no cover
+    scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
+    print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
+
+
+def _calibrate_cli(api: HubApi, fs: HubFs, prompts) -> None:  # pragma: no cover
+    calibration, sample, photos, counts = calibrate(api, fs, prompts)
+    write_calibration(CALIBRATION_PATH, calibration, shards=sample, photos=photos)
+    print(json.dumps({"photos": photos, "strongest_negative": counts.tolist()}), flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: score the photos, or write the score thresholds."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     if args.thresholds:
-        scores = {source: score_values(api, fs, source) for source in SCORED_SOURCES}
-        print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
+        _write_thresholds_cli(api, fs)
         return
     prompts = load_prompts()
     if args.calibrate:
-        calibration, sample, photos, counts = calibrate(api, fs, prompts)
-        write_calibration(CALIBRATION_PATH, calibration, shards=sample, photos=photos)
-        print(json.dumps({"photos": photos, "strongest_negative": counts.tolist()}), flush=True)
+        _calibrate_cli(api, fs, prompts)
         return
     calibration = load_calibration()
     sources = [args.source] if args.source else list(SCORED_SOURCES)

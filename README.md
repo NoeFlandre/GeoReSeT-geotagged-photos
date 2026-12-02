@@ -26,6 +26,7 @@ landscape-score   landscape score of each embedded photo (one prompt)        -> 
 landscape-mosaic  three thresholds per source, one mosaic each               -> assets/scores_landscape_<source>.jpg
 dispatch          caption workers on Grid'5000 GPUs until every shard is done -> captions/<source>/shard-NNNNN.parquet
 caption           one caption worker (run by dispatch, one GPU)
+pack              fold small per-shard files into packs, on a Hub pull request -> <folder>/<source>/shards-AAAAA-BBBBB.parquet (iNaturalist: parts-)
 maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
 card              dataset card, statistics computed from the index           -> README.md of the dataset
 explorer          the sample of the explorer Space (plan, thumbs, assemble, publish) -> the Space and its data/
@@ -206,7 +207,7 @@ PYTHONPATH=src uv run python -m georeset_photos verify
 ## Quality
 
 ```bash
-make check     # ruff, vulture (dead code), pylint (duplicate code), ty, pytest with 100% branch coverage, CRAP < 7; the same for space/
+make check     # ruff, vulture (dead code), pylint (duplicate code), ty, pytest with 100% branch coverage, CRAP < 6 (space/ keeps its own threshold, 7)
 make mutate    # mutation testing with mutmut
 ```
 

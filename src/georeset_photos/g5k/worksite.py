@@ -1,5 +1,7 @@
-"""The caption work of one Grid'5000 site, kept as files in the site's home. Standard library only, so the
-frontends run it with their own python3: `python3 worksite.py ROOT COMMAND`, JSON on stdin and stdout.
+"""The caption work of one Grid'5000 site, kept as files in the site's home.
+
+Standard library only, so the frontends run it with their own python3: `python3 worksite.py ROOT COMMAND`,
+JSON on stdin and stdout.
 
 An item is `<source>/<shard name>`, a photo shard of the dataset. Under ROOT:
 
@@ -55,6 +57,8 @@ def _count(path: Path) -> int:
 
 
 class WorkSite:
+    """The work queue of one site: queued, claimed and finished items, in folders under `root`."""
+
     def __init__(self, root: Path) -> None:
         self.root = root
 
@@ -65,9 +69,11 @@ class WorkSite:
         return self.root / "claimed" / job / check(item)
 
     def outbox_file(self, item: str) -> Path:
+        """The outbox path of an item."""
         return self.root / "outbox" / check(item)
 
     def enqueue(self, items: Iterable[str]) -> None:
+        """Add items to the queue."""
         for item in items:
             path = self._queued(item)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,6 +156,7 @@ class WorkSite:
         return requeued
 
     def remove_outbox(self, items: Iterable[str]) -> None:
+        """Remove items from the outbox."""
         for item in items:
             self.outbox_file(item).unlink(missing_ok=True)
 
@@ -165,6 +172,7 @@ class WorkSite:
         return ready.read_text().strip() if ready.exists() else None
 
     def snapshot(self) -> dict[str, Any]:
+        """The queue, the claims, the outbox and the worker statistics, as JSON-ready data."""
         return {
             "queue": _items(self.root / "queue"),
             "claimed": self._claims(),
@@ -182,6 +190,7 @@ def _remove_tree(folder: Path) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line on a site: `worksite.py <root> <command>`, with a JSON payload on stdin."""
     args = list(sys.argv[1:] if argv is None else argv)
     site, command = WorkSite(Path(args[0])), args[1]
     commands: dict[str, Callable[[], object]] = {

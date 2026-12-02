@@ -17,6 +17,8 @@ HELP_FLAGS = ("-h", "--help")
 
 @dataclass(frozen=True)
 class Command:
+    """A command: the module and function that run it, and whether it takes options."""
+
     module: str
     summary: str
     takes_options: bool
@@ -66,6 +68,11 @@ COMMANDS: dict[str, Command] = {
         "georeset_photos.migrate_parts",
         "move the flags and the card caches to folders of parts, and rename the shape360 parts (one-off)",
         takes_options=False,
+    ),
+    "pack": Command(
+        "georeset_photos.pack",
+        "fold the small per-shard files of the derived tables into packs, on a Hub pull request (CPU)",
+        takes_options=True,
     ),
     "platform-density": Command(
         "georeset_photos.platform_density",
@@ -176,6 +183,7 @@ COMMANDS: dict[str, Command] = {
 
 
 def usage() -> str:
+    """The list of commands, with a line on each."""
     rows = "\n".join(f"  {name:<22}{command.summary}" for name, command in COMMANDS.items())
     return (
         "usage: python -m georeset_photos <command> [options]\n\n"
@@ -185,6 +193,7 @@ def usage() -> str:
 
 
 def run(name: str, options: list[str]) -> None:
+    """Run command `name` with its options."""
     command = COMMANDS[name]
     step = getattr(importlib.import_module(command.module), command.attr)
     if command.takes_options:
@@ -198,6 +207,7 @@ def run(name: str, options: list[str]) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: `python -m georeset_photos <command> [options]`."""
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in HELP_FLAGS:
         print(usage())

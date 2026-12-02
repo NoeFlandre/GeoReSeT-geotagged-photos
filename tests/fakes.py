@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+from huggingface_hub import CommitOperationAdd, CommitOperationCopy, CommitOperationDelete
 
 from georeset_photos.hub import REPO
 
@@ -50,11 +50,18 @@ class FakeHub:
         path_in_repo: str | None = None,
         recursive: bool = False,
         repo_type: str | None = None,
+        revision: str | None = None,
     ) -> list[SimpleNamespace]:
-        """The files under `path_in_repo` (or all of them), as the Hub's tree entries with a path."""
+        """The files under `path_in_repo` (or all of them), as the Hub's tree entries with a path and a size.
+
+        Every revision is the one tree of this fake."""
         under = f"{path_in_repo}/" if path_in_repo else ""
         return [
-            SimpleNamespace(path=p, blob_id=hashlib.sha256((self.root / p).read_bytes()).hexdigest())
+            SimpleNamespace(
+                path=p,
+                blob_id=hashlib.sha256((self.root / p).read_bytes()).hexdigest(),
+                size=(self.root / p).stat().st_size,
+            )
             for p in self.list_repo_files(repo_id, repo_type=repo_type)
             if p.startswith(under)
         ]
@@ -64,17 +71,33 @@ class FakeHub:
         return sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob("*") if p.is_file())
 
     def create_commit(
-        self, repo_id: str, operations: list[Any], *, commit_message: str, repo_type: str | None = None
+        self,
+        repo_id: str,
+        operations: list[Any],
+        *,
+        commit_message: str,
+        repo_type: str | None = None,
+        revision: str | None = None,
     ) -> None:
-        """Apply the operations as one commit: every add and delete, or none if one fails."""
+        """Apply the operations as one commit: every add, copy and delete, or none if one fails.
+
+        Copies read their source before any operation applies, as on the Hub."""
         assert (repo_id, repo_type) == (REPO, "dataset")
+        self.revisions.append(revision)
         for op in operations:
             if isinstance(op, CommitOperationDelete) and not (self.root / op.path_in_repo).is_file():
                 raise FileNotFoundError(op.path_in_repo)
+        copied = {
+            op.path_in_repo: (self.root / op.src_path_in_repo).read_bytes()
+            for op in operations
+            if isinstance(op, CommitOperationCopy)
+        }
         for op in operations:
             if isinstance(op, CommitOperationAdd):
                 self._store(op.path_in_repo, Path(op.path_or_fileobj).read_bytes())
                 self.uploads.append((op.path_in_repo, commit_message))
+            elif isinstance(op, CommitOperationCopy):
+                self._store(op.path_in_repo, copied[op.path_in_repo])
             else:
                 (self.root / op.path_in_repo).unlink()
                 self.deletes.append(op.path_in_repo)

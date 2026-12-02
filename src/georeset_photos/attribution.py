@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class License:
+    """A license: its short code, its name and the URL of its deed."""
+
     code: str  # e.g. by-nc-sa, cc0, pdm, cdla
     name: str  # e.g. CC BY-NC-SA 2.0
     url: str  # the license deed
@@ -21,6 +23,8 @@ class License:
 
 @dataclass(frozen=True)
 class Platform:
+    """A photo platform: its name, home page, photo page pattern and anonymous credit."""
+
     name: str
     home: str
     page: str | None  # a photo's page, with {id} for its photo_id; None when photos have no page

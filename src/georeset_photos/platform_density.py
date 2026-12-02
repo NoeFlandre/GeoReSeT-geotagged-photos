@@ -14,6 +14,8 @@ from pathlib import Path
 
 import h3.api.basic_int as h3_int
 
+from georeset_photos.cap import located
+
 CAP = 1000  # photos per H3 cell, as in the iNaturalist subset
 RESOLUTION = 5
 
@@ -24,8 +26,11 @@ def _percentile(sorted_values: list[int], fraction: float) -> int:
 
 
 def summarise(cells: Iterable[tuple[str, int]], cap: int = CAP) -> dict[str, dict[str, int]]:
-    """For each platform: its photos, its H3 cells, the photos per cell (max, median, 90th percentile), the
-    cells above the cap and the photos above it."""
+    """The density of each platform's photos over H3 cells.
+
+    Its photos, its cells, the photos per cell (max, median, 90th percentile), the cells above the cap and
+    the photos above it.
+    """
     per_cell: dict[str, Counter] = defaultdict(Counter)
     for platform, cell in cells:
         per_cell[platform][cell] += 1
@@ -73,7 +78,7 @@ def read_cells(api, fs) -> list[tuple[str, int]]:  # pragma: no cover
         cells.extend(
             (row["platform"], h3_int.latlng_to_cell(row["lat"], row["lon"], RESOLUTION))
             for row in rows
-            if row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
+            if located(row)
         )
     return cells
 
@@ -137,8 +142,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
 
 def write_charts(summary: dict[str, dict[str, int]], folder: Path, cap: int = CAP) -> list[str]:
-    """Two charts as PNG files in `folder`: the photos above the cap per platform, and the largest cell of
-    each platform against the cap. Returns the file names."""
+    """Two charts as PNG files in `folder`; returns the file names.
+
+    The photos above the cap per platform, and the largest cell of each platform against the cap.
+    """
     import matplotlib as mpl
 
     mpl.use("Agg")

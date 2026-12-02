@@ -70,7 +70,8 @@ def cut_shards(
 ) -> tuple[list[list[dict[str, Any]]], list[dict[str, Any]]]:
     """Split results into shards within `budget` image bytes, as split_offsets does.
 
-    Returns the complete shards and the last piece, which is unfinished and waits for the next chunk."""
+    Returns the complete shards and the last piece, which is unfinished and waits for the next chunk.
+    """
     pieces = split_offsets([_size(result) for result in results], budget)
     if not pieces:
         return [], []
@@ -135,6 +136,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: download the photos of a source that are not stored yet."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     done, paths = hub.stored_photos(api, fs, args.source)

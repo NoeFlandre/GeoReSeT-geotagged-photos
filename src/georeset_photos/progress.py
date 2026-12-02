@@ -30,6 +30,8 @@ def _span(seconds: float) -> str:
 
 
 class Progress:
+    """Prints how far a long loop has got, with a rate and an estimated end."""
+
     def __init__(
         self,
         label: str,

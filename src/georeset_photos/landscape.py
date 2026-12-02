@@ -73,6 +73,7 @@ def write_atomic(frame: pl.DataFrame, path: Path) -> None:
 
 
 def main() -> None:  # pragma: no cover
+    """Command line: download the landscape subset and write its manifest."""
     work = work_root()
     path = hf_hub_download(
         SOURCE_REPO,

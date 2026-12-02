@@ -162,6 +162,7 @@ def purge(api: HubApi, fs: HubFs, work: Path) -> int:
 
 
 def main() -> None:  # pragma: no cover
+    """Command line: delete the purged photos from the Hub."""
     api, fs = hub.connect()
     dropped = purge(api, fs, work_root())
     print(f"purged {dropped} photos", flush=True)
