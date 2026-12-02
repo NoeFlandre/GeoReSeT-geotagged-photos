@@ -27,9 +27,9 @@ import argparse
 import hashlib
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -51,6 +51,7 @@ PROMPT_DIR = Path(__file__).parent / "prompts"
 TEMPERATURE = 1.0
 TOP_P = 0.95
 TOP_K = 64
+GEMMA_SAMPLING = {"temperature": TEMPERATURE, "top_p": TOP_P, "top_k": TOP_K}
 IMAGE_BUDGET = 280
 MAX_NEW_TOKENS = 1024
 MAX_NEW_TOKENS_CAP = 4096
@@ -94,6 +95,7 @@ LFM_REVISION = "23387beda43c60310348e83e25f78f33c3140d3a"
 MODEL_SOURCES = {"gemma": (MODEL, MODEL_REVISION), "lfm": (LFM_MODEL, LFM_REVISION)}
 PIXELS_PER_VISUAL_TOKEN = 32  # LFM3-VL: 16-pixel patches, a 2 x 2 block of them per visual token
 LFM_SAMPLING = {"temperature": 0.1, "top_k": 50, "top_p": 1.0, "repetition_penalty": 1.1}  # its model card
+SAMPLING = {"gemma": GEMMA_SAMPLING, "lfm": LFM_SAMPLING}
 
 
 def fit_to_budget(image: Image.Image, tokens: int, pixels_per_token: int) -> Image.Image:
@@ -157,6 +159,7 @@ class Settings:
     cap: int = MAX_NEW_TOKENS_CAP
     model: str = MODEL
     model_revision: str = MODEL_REVISION
+    sampling: Mapping[str, float] = field(default_factory=lambda: GEMMA_SAMPLING)
 
     def row(self, platform: str, photo_id: str, seed: int, budget: int, done: Completion) -> Row:
         return {
@@ -168,9 +171,9 @@ class Settings:
             "model": self.model,
             "model_revision": self.model_revision,
             "code_commit": self.code_commit,
-            "temperature": TEMPERATURE,
-            "top_p": TOP_P,
-            "top_k": TOP_K,
+            "temperature": self.sampling["temperature"],
+            "top_p": self.sampling["top_p"],
+            "top_k": self.sampling["top_k"],
             "image_budget": IMAGE_BUDGET,
             "seed": seed,
             "max_new_tokens": budget,
@@ -394,7 +397,7 @@ def generate_completions(
     """One completion per input, each sampled with its own seed. `llm` is a vLLM engine (see load_engine)."""
     from vllm import SamplingParams  # ty: ignore[import-not-found]
 
-    settings = sampling or {"temperature": TEMPERATURE, "top_p": TOP_P, "top_k": TOP_K}
+    settings = sampling or GEMMA_SAMPLING
     params = [SamplingParams(**settings, max_tokens=max_new_tokens, seed=seed) for seed in seeds]
     outputs = llm.generate(inputs, params, use_tqdm=False)
     return [
@@ -469,6 +472,7 @@ def settings_for(
         max_new_tokens,
         model=name,
         model_revision=revision,
+        sampling=SAMPLING[model],
     )
 
 

@@ -416,3 +416,18 @@ def test_generate_completions_uses_the_sampling_given_by_the_captioner(monkeypat
     caption.generate_completions(llm, ["in"], [3], 8, sampling=caption.LFM_SAMPLING)
     assert llm.params[0].settings["temperature"] == 0.1
     assert llm.params[0].settings["repetition_penalty"] == 1.1
+
+
+def _row_of(model: str) -> dict:
+    settings = caption.settings_for(model, "caption-v1", "abc")
+    return settings.row("flickr", "1", 7, 8, caption.Completion(text="x", n_tokens=1, finish_reason="stop"))
+
+
+def test_gemma_rows_record_the_gemma_sampling_they_ran_with():
+    row = _row_of("gemma")
+    assert (row["temperature"], row["top_p"], row["top_k"]) == (1.0, 0.95, 64)
+
+
+def test_lfm_rows_record_the_lfm_sampling_they_ran_with():
+    row = _row_of("lfm")
+    assert (row["temperature"], row["top_p"], row["top_k"]) == (0.1, 1.0, 50)
