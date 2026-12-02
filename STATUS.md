@@ -2,7 +2,7 @@
 
 Where the work stands, and what is left, for whoever picks it up next. Update this file as you work.
 
-Last updated: 2026-12-02, 15:00 Paris.
+Last updated: 2026-12-02, 15:30 Paris.
 
 ## In flight
 
@@ -22,6 +22,23 @@ Last updated: 2026-12-02, 15:00 Paris.
 - Logs: `~/georeset-work/logs/4357851.out` and `.err` on the Rennes frontend. Done when the `.out` ends with
   `{'missing_new': 0, 'old_left': 0, 'dangling_index_values': 0}`.
 - A first submission (4357850) failed before any Hub write: the phase list lacked `all`. Fixed.
+- Progress at 15:25 Paris: 93 of about 480 commits on the Hub, still in `copy-tmp` (commit titles start with
+  `renumber:`). Expected end around 18:45 Paris, within the 6:00 walltime (job started about 14:30).
+- The job runs the code synced before the parts layout (commit `2c5368b`-era renumber): its `rewrite` phase targets
+  the single file `meta/shape360_flags.parquet` and the single-file caches, which is what the Hub holds now. Correct.
+- **If the job dies before the end** (walltime or error): sync the current code, then resubmit
+  `bash georeset-card/scripts/g5k/cpu_job.sh renumber all` (same `-p` exclusions, walltime 6:00, name
+  `georeset-renumber-rennes`). The saved plan makes it resume. If it died after `rewrite` had committed, run the later
+  phases one by one (`delete-old`, `delete-tmp`, `verify`), never `rewrite` again. Note: the current code's `rewrite`
+  reads the flags from `meta/shape360_flags/`, so only rerun `rewrite` with the code of the job if it did not commit.
+
+## How to check the renumber (no Hub calls needed)
+
+```bash
+ssh nancy "ssh rennes.grid5000.fr 'oarstat -s -j 4357851; oarstat -fj 4357851 | grep exit_code; tail -3 ~/georeset-work/logs/4357851.out'"
+```
+
+A session-only cron in the previous agent's session polled this; it is gone with that session.
 
 ## Next, in order
 
