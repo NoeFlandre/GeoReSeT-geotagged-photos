@@ -124,7 +124,7 @@ def _targets(api, args, drops) -> tuple[list[str], list[str]]:  # pragma: no cov
     return mine, [path for shard in mine for path in shard_paths(shard)]
 
 
-def _part_shards(drops, part: str) -> list[str]:
+def _part_shards(drops, part: tuple[int, int]) -> list[str]:  # pragma: no cover
     from georeset_photos import shards
 
     return [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], part)]

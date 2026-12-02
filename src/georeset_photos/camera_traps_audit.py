@@ -13,14 +13,15 @@ import hashlib
 import json
 import sys
 from collections import defaultdict
-from itertools import permutations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import permutations
 from pathlib import Path
 
 import h3.api.basic_int as h3_int
 
 from georeset_photos import hub
+from georeset_photos.cap import located
 
 SOURCES = ("iwildcam", "snapshotusa", "wildlife_insights", "wildobs")
 RESOLUTION = 5  # H3 resolution 5, as the maps of the dataset
@@ -139,13 +140,11 @@ def read_photos(api, fs, source: str) -> list[Photo]:  # pragma: no cover
         found.extend(
             photo(source, row["photo_id"], row["image"]["bytes"], row["lat"], row["lon"])
             for row in rows
-            if _located(row)
+            if located(row)
         )
     return found
 
 
-def _located(row: dict) -> bool:
-    return row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover

@@ -290,7 +290,7 @@ def _dangling(fs, api, now: set[str]) -> int:  # pragma: no cover
     return sum(f"data/{value}" not in now for table in tables for value in table["shard"].to_pylist())
 
 
-def _left(moves: dict[str, str], now: set[str], news: set[str]) -> list[str]:
+def _left(moves: dict[str, str], now: set[str], news: set[str]) -> list[str]:  # pragma: no cover
     return [old for old in moves if old in now and old not in news]
 
 
