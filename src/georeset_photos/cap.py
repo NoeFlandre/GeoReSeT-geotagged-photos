@@ -52,14 +52,14 @@ def _index_rows(api, fs) -> Iterator[dict]:  # pragma: no cover
         yield from hub.read_columns(fs, path, columns).to_pylist()
 
 
-def _located(row: dict) -> bool:
+def located(row: dict) -> bool:
     """True for a stored photo with coordinates."""
     return row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
 
 
 def _located_rows(api, fs) -> list[dict]:  # pragma: no cover
     """The index rows that are stored and have coordinates."""
-    return [row for row in _index_rows(api, fs) if _located(row)]
+    return [row for row in _index_rows(api, fs) if located(row)]
 
 
 def dropped_photos(api, fs) -> list[tuple[str, str, str]]:  # pragma: no cover

@@ -14,6 +14,8 @@ from pathlib import Path
 
 import h3.api.basic_int as h3_int
 
+from georeset_photos.cap import located
+
 CAP = 1000  # photos per H3 cell, as in the iNaturalist subset
 RESOLUTION = 5
 
@@ -73,7 +75,7 @@ def read_cells(api, fs) -> list[tuple[str, int]]:  # pragma: no cover
         cells.extend(
             (row["platform"], h3_int.latlng_to_cell(row["lat"], row["lon"], RESOLUTION))
             for row in rows
-            if row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
+            if located(row)
         )
     return cells
 

@@ -55,15 +55,19 @@ def drop_flag_rows(api: HubApi, fs: HubFs, source: str, work: Path) -> int:
     return _drop_rows(api, fs, f"{SHAPE_FLAGS_DIR}/", "360 flags", source, work)
 
 
-def drop_files(api: HubApi, source: str) -> list[str]:
-    """The repo paths of the platform's files: its data, captions, embeddings, scores, shape360 and images."""
-    paths = [
+def _folder_files(api: HubApi, source: str) -> list[str]:
+    return [
         path
         for folder in FOLDERS
         for prefix in layout.source_folders(folder, source)
         for path in hub.list_files(api, prefix)
     ]
-    return paths + [path for path in hub.list_paths(api, "assets/") if source in Path(path).name]
+
+
+def drop_files(api: HubApi, source: str) -> list[str]:
+    """The repo paths of the platform's files: its data, captions, embeddings, scores, shape360 and images."""
+    assets = [path for path in hub.list_paths(api, "assets/") if source in Path(path).name]
+    return _folder_files(api, source) + assets
 
 
 def drop(api: HubApi, fs: HubFs, source: str, work: Path) -> tuple[int, int]:

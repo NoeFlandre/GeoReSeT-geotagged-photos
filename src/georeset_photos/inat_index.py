@@ -84,6 +84,12 @@ def _write(chunk: list[dict], schema: pa.Schema, folder: Path, number: int) -> t
     return local, f"index/{name}"
 
 
+def _refuse_existing(index_paths: list[str]) -> None:
+    numbers = [shards.number(p) for p in index_paths]
+    if any(number >= FIRST_PART for number in numbers):
+        raise SystemExit(f"index parts from {FIRST_PART} on already exist: remove them before running again")
+
+
 def main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """Add the index rows of the iNaturalist photos not stored, as parts FIRST_PART and up, in one run.
 
@@ -96,9 +102,7 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
 
     api, fs = hub.connect()
     index_paths = hub.list_files(api, INDEX_PREFIX)
-    numbers = [shards.number(p) for p in index_paths]
-    if any(number >= FIRST_PART for number in numbers):
-        raise SystemExit(f"index parts from {FIRST_PART} on already exist: remove them before running again")
+    _refuse_existing(index_paths)
     known = known_photo_ids(hub.read_columns(fs, path, ["platform", "photo_id"]) for path in index_paths)
     with fs.open(f"datasets/{SOURCE}/{SOURCE_FILE}", "rb") as handle:
         schema = pq.read_schema(fs.open(f"datasets/{hub.REPO}/{index_paths[0]}", "rb"))
@@ -144,9 +148,13 @@ def differences(index_ids: set[str], other_ids: set[str]) -> dict[str, object]:
 def _table_ids(table, platforms: tuple[str, ...] | None) -> list[str]:
     """The photo ids of one table, optionally only the rows of some platform values."""
     photo_ids = table["photo_id"].to_pylist()
-    if platforms is None or "platform" not in table.column_names:
-        return [str(i) for i in photo_ids]
-    return [str(i) for p, i in zip(table["platform"].to_pylist(), photo_ids, strict=True) if p in platforms]
+    if platforms is not None and "platform" in table.column_names:
+        photo_ids = _platform_rows(table, platforms, photo_ids)
+    return [str(i) for i in photo_ids]
+
+
+def _platform_rows(table, platforms: tuple[str, ...], photo_ids: list) -> list:
+    return [i for p, i in zip(table["platform"].to_pylist(), photo_ids, strict=True) if p in platforms]
 
 
 def ids_of(tables: Iterable, *, platforms: tuple[str, ...] | None = None) -> set[str]:

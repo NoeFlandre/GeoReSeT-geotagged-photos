@@ -287,10 +287,14 @@ def publish(
     """One mosaic per source (all of PUBLISHED by default) at its thresholds, the highest band on top.
     Returns each file and repo path."""
     sources = PUBLISHED if sources is None else tuple(sources)
+    _check_thresholds(sources, thresholds)
+    return [_mosaic(api, fs, work, source, thresholds[source]) for source in sources]
+
+
+def _check_thresholds(sources: Sequence[str], thresholds: dict[str, tuple[float, ...]]) -> None:
     missing = [s for s in sources if s not in thresholds]
     if missing:
         raise ValueError(f"no thresholds for {', '.join(missing)} in dataset/landscape_thresholds.json")
-    return [_mosaic(api, fs, work, source, thresholds[source]) for source in sources]
 
 
 def _mosaic(api: HubApi, fs: HubFs, work: Path, source: str, thresholds: Sequence[float]) -> tuple[Path, str]:

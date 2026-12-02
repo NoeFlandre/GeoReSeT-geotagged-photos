@@ -44,6 +44,6 @@ def test_the_default_cap_is_one_thousand_photos_per_cell():
 
 
 def test_located_keeps_only_stored_photos_with_coordinates():
-    assert cap._located({"status": "ok", "lat": 1.0, "lon": 2.0})
-    assert not cap._located({"status": "http_404", "lat": 1.0, "lon": 2.0})
-    assert not cap._located({"status": "ok", "lat": None, "lon": 2.0})
+    assert cap.located({"status": "ok", "lat": 1.0, "lon": 2.0})
+    assert not cap.located({"status": "http_404", "lat": 1.0, "lon": 2.0})
+    assert not cap.located({"status": "ok", "lat": None, "lon": 2.0})

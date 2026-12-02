@@ -13,13 +13,15 @@ import hashlib
 import json
 import sys
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import permutations
 from pathlib import Path
 
 import h3.api.basic_int as h3_int
 
 from georeset_photos import hub
+from georeset_photos.cap import located
 
 SOURCES = ("iwildcam", "snapshotusa", "wildlife_insights", "wildobs")
 RESOLUTION = 5  # H3 resolution 5, as the maps of the dataset
@@ -58,16 +60,13 @@ def overlap(photos: Iterable[Photo]) -> dict[str, dict[str, dict[str, float]]]:
         cells[found.source].add(found.cell)
         counts[found.source][found.cell] += 1
     result: dict[str, dict[str, dict[str, float]]] = defaultdict(dict)
-    for first in cells:
-        for second in cells:
-            if first == second:
-                continue
-            shared = cells[first] & cells[second]
-            result[first][second] = {
-                "shared_cells": len(shared),
-                "photos_in_shared_cells": sum(counts[first][cell] for cell in shared),
-                "jaccard": len(shared) / len(cells[first] | cells[second]),
-            }
+    for first, second in permutations(cells, 2):
+        shared = cells[first] & cells[second]
+        result[first][second] = {
+            "shared_cells": len(shared),
+            "photos_in_shared_cells": sum(counts[first][cell] for cell in shared),
+            "jaccard": len(shared) / len(cells[first] | cells[second]),
+        }
     return dict(result)
 
 
@@ -78,12 +77,18 @@ def duplicates(photos: Iterable[Photo]) -> dict[tuple[str, str], int]:
         groups[(found.digest, found.lat, found.lon, found.cell)].append(found)
     pairs: dict[tuple[str, str], int] = defaultdict(int)
     for members in groups.values():
-        for i, first in enumerate(members):
-            for second in members[i + 1 :]:
-                if first.source != second.source:
-                    low, high = sorted((first.source, second.source))
-                    pairs[(low, high)] += 1
+        for pair in _source_pairs(members):
+            pairs[pair] += 1
     return dict(pairs)
+
+
+def _source_pairs(members: list[Photo]) -> Iterator[tuple[str, str]]:
+    """The source pair of each two photos of the group that come from different sources."""
+    for i, first in enumerate(members):
+        for second in members[i + 1 :]:
+            if first.source != second.source:
+                low, high = sorted((first.source, second.source))
+                yield low, high
 
 
 def _source_summary(photos: list[Photo], source: str) -> dict:
@@ -135,7 +140,7 @@ def read_photos(api, fs, source: str) -> list[Photo]:  # pragma: no cover
         found.extend(
             photo(source, row["photo_id"], row["image"]["bytes"], row["lat"], row["lon"])
             for row in rows
-            if row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
+            if located(row)
         )
     return found
 

@@ -122,9 +122,11 @@ def sets(moves: dict[str, str]) -> tuple[list[str], list[str], set[str]]:
     tmp), and the old names that a new name overwrites."""
     names = set(moves)
     colliding = [old for old, new in moves.items() if new in names]
-    colliding_set = set(colliding)
-    direct = [old for old in moves if old not in colliding_set]
-    return direct, colliding, {moves[old] for old in colliding}
+    return _direct(moves, set(colliding)), colliding, {moves[old] for old in colliding}
+
+
+def _direct(moves: dict[str, str], colliding: set[str]) -> list[str]:
+    return [old for old in moves if old not in colliding]
 
 
 def moved_relative(value: str, moves: dict[str, str]) -> str:
@@ -296,11 +298,15 @@ def _dangling(fs, api, now: set[str]) -> int:  # pragma: no cover
     return sum(f"data/{value}" not in now for table in tables for value in table["shard"].to_pylist())
 
 
+def _left(moves: dict[str, str], now: set[str], news: set[str]) -> list[str]:
+    return [old for old in moves if old in now and old not in news]
+
+
 def verify(api, fs, moves: dict[str, str], now: set[str]) -> None:  # pragma: no cover
     """Every new name exists, no old name is left, and every index value names a file."""
     news = set(moves.values())
     missing = [new for new in news if new not in now]
-    left = [old for old in moves if old in now and old not in news]
+    left = _left(moves, now, news)
     print(
         {
             "missing_new": len(missing),

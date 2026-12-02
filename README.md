@@ -206,7 +206,7 @@ PYTHONPATH=src uv run python -m georeset_photos verify
 ## Quality
 
 ```bash
-make check     # ruff, vulture (dead code), pylint (duplicate code), ty, pytest with 100% branch coverage, CRAP < 7; the same for space/
+make check     # ruff, vulture (dead code), pylint (duplicate code), ty, pytest with 100% branch coverage, CRAP < 6 (space/ keeps its own threshold, 7)
 make mutate    # mutation testing with mutmut
 ```
 

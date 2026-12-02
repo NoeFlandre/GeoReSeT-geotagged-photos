@@ -60,6 +60,10 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _done_names(api: HubApi, out_folder: str, source: str) -> set[str]:
+    return {Path(p).name for p in hub.list_files(api, f"{out_folder}/{source}/")}
+
+
 def run_shards(
     api: HubApi,
     source: str,
@@ -83,7 +87,7 @@ def run_shards(
     No new batch starts once the budget is spent. Returns the shards built.
     """
     ends_at = deadline(budget_s)
-    done = {Path(p).name for p in hub.list_files(api, f"{out_folder}/{source}/")}
+    done = _done_names(api, out_folder, source)
     buffer = CommitBuffer(api, label, limit=commit_bytes)
     pending = todo(hub.list_files(api, listing), done, part)
     count = 0

@@ -101,9 +101,13 @@ class Extremes:
     def report(self, shares: np.ndarray) -> dict:
         return {
             "variance": [round(float(v), 4) for v in shares],
-            "high": [[caption for _, _, caption in axis] for axis in self.high],
-            "low": [[caption for _, _, caption in axis] for axis in self.low],
+            "high": _captions(self.high),
+            "low": _captions(self.low),
         }
+
+
+def _captions(axes) -> list[list[str]]:
+    return [[caption for _, _, caption in axis] for axis in axes]
 
 
 def run(
