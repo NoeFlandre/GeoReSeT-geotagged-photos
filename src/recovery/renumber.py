@@ -28,7 +28,8 @@ import io
 import re
 import time
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
@@ -45,7 +46,7 @@ DATA_SHARD = re.compile(r"^data/(?P<platform>[^/]+)/shard-(?P<number>\d+)\.parqu
 TMP = "_renumber/"
 PAGE = 1000  # operations per commit: the project's rule
 SPACING_S = 31  # seconds between commits: about 116 an hour, under the Hub's 128
-PHASES = ("copy-tmp", "copy-new", "rewrite", "delete-old", "delete-tmp", "verify")
+PHASES = ("copy-tmp", "copy-new", "rewrite", "delete-old", "delete-tmp", "verify", "all")
 
 
 def _ranks(numbers: Iterable[int]) -> dict[int, int]:
@@ -91,6 +92,21 @@ def _target(path: str, shard_maps: dict[str, dict[int, int]], part_map: dict[int
 def tmp_path(path: str) -> str:
     """Where a file waits while its new name is still an old name."""
     return f"{TMP}{path}"
+
+
+def saved_plan(make: Callable[[], dict[str, str]]) -> dict[str, str]:  # pragma: no cover
+    """The plan of the first run, saved in the work folder. A later phase must not plan again: by then
+    some old names are gone."""
+    import json
+
+    # the home folder, not the job's work folder: the plan must outlive the job
+    path = Path.home() / "georeset-work" / "renumber" / "plan.json"
+    if path.exists():
+        return json.loads(path.read_text(encoding="utf-8"))
+    moves = make()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(moves), encoding="utf-8")
+    return moves
 
 
 def sets(moves: dict[str, str]) -> tuple[list[str], list[str], set[str]]:
@@ -146,8 +162,7 @@ def run_phase(phase: str) -> None:  # pragma: no cover
     if phase not in PHASES:
         raise SystemExit(f"unknown phase {phase!r}; the phases are: {', '.join(PHASES)}")
     api, fs = hub.connect()
-    now = set(hub.list_paths(api, ""))
-    moves = plan(now)
+    moves = saved_plan(lambda: plan(hub.list_paths(api, "")))
     direct, colliding, overwritten = sets(moves)
     every = phase == "all"
 
@@ -158,10 +173,12 @@ def run_phase(phase: str) -> None:  # pragma: no cover
 
     if phase == "copy-tmp" or every:
         # a tmp copy that exists was made from a source that is still unchanged: skip it
+        now = set(hub.list_paths(api, ""))
         todo = [old for old in colliding if tmp_path(old) not in now]
         send([CommitOperationCopy(old, tmp_path(old)) for old in todo], "renumber: copy to tmp")
     if phase == "copy-new" or every:
         # a direct copy whose destination exists was made before (the source may be overwritten): skip it
+        now = set(hub.list_paths(api, ""))
         todo = [old for old in direct if moves[old] not in now]
         send([CommitOperationCopy(old, moves[old]) for old in todo], "renumber: copy to the new names")
         send([CommitOperationCopy(tmp_path(old), moves[old]) for old in colliding], "renumber: copy from tmp")
@@ -173,9 +190,11 @@ def run_phase(phase: str) -> None:  # pragma: no cover
         ]
         rewrite(api, fs, moves, targets)
     if phase == "delete-old" or every:
+        now = set(hub.list_paths(api, ""))
         todo = [old for old in moves if old not in overwritten and old in now]
         send([CommitOperationDelete(old) for old in todo], "renumber: delete old names")
     if phase == "delete-tmp" or every:
+        now = set(hub.list_paths(api, ""))
         todo = [old for old in colliding if tmp_path(old) in now]
         send([CommitOperationDelete(tmp_path(old)) for old in todo], "renumber: delete tmp")
     if phase == "verify" or every:
