@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 import polars as pl
 
 from recovery import hub
+from recovery.hub import HubFs
 from recovery.schema import LANDSCAPE
 
 EMBEDDINGS = f"embeddings/{LANDSCAPE}/"
@@ -66,27 +67,25 @@ def _batches(paths: list[str]) -> list[list[str]]:
     return [paths[start : start + BATCH] for start in range(0, len(paths), BATCH)]
 
 
+def _tables(fs: HubFs, paths: list[str], columns: list[str]) -> Iterator[pl.DataFrame]:  # pragma: no cover
+    """The tables of the paths, read in batches, as DataFrames in order."""
+    for batch in _batches(paths):
+        for table in hub.read_each(fs, batch, columns):
+            yield pl.DataFrame(table)
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     del argv
     api, fs = hub.connect()
     embedding_paths = hub.list_files(api, EMBEDDINGS)
     score_paths = hub.list_files(api, SCORES)
-    embedded: list[pl.DataFrame] = []
-    parts: list[tuple[int, int]] = []
-    for batch in _batches(embedding_paths):
-        for table in hub.read_each(fs, batch, ["photo_id"]):
-            ids = pl.DataFrame(table)
-            embedded.append(ids)
-            parts.append((ids.height, ids["photo_id"].n_unique()))
-    scores: list[pl.DataFrame] = []
-    for batch in _batches(score_paths):
-        scores.extend(pl.DataFrame(t) for t in hub.read_each(fs, batch, ["photo_id", "score_landscape"]))
-    indexed: list[pl.DataFrame] = []
-    for batch in _batches(hub.list_files(api, INDEX)):
-        indexed.extend(
-            pl.DataFrame(table).filter(pl.col("platform") == LANDSCAPE).select("photo_id", "status")
-            for table in hub.read_each(fs, batch, ["platform", "photo_id", "status"])
-        )
+    embedded = list(_tables(fs, embedding_paths, ["photo_id"]))
+    parts = [(ids.height, ids["photo_id"].n_unique()) for ids in embedded]
+    scores = list(_tables(fs, score_paths, ["photo_id", "score_landscape"]))
+    indexed = [
+        table.filter(pl.col("platform") == LANDSCAPE).select("photo_id", "status")
+        for table in _tables(fs, hub.list_files(api, INDEX), ["platform", "photo_id", "status"])
+    ]
     report = summarise(pl.concat(scores), pl.concat(embedded), pl.concat(indexed))
     report["embedding_parts"] = len(embedding_paths)
     report["score_parts"] = len(score_paths)

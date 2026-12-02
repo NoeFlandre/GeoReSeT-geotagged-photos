@@ -98,6 +98,20 @@ def rewrite(
     return counts
 
 
+def _targets(api, args, drops) -> tuple[list[str], list[str]]:  # pragma: no cover
+    """The shards of this part with their repo paths, or with --only-index the index parts and the flags.
+
+    The index is rewritten last, by its own run: until then every part selects the same photos.
+    """
+    from recovery import shards
+    from recovery.index import INDEX_PREFIX
+
+    if args.only_index:
+        return [], [*hub.list_files(api, INDEX_PREFIX), SHAPE_FLAGS_PATH]
+    mine = [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], args.part)]
+    return mine, [path for shard in mine for path in shard_paths(shard)]
+
+
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     """Drop the photos above the cap: the shards of one part, or with --only-index the index and flags.
 
@@ -107,7 +121,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
     from recovery import cap, shards
     from recovery.config import job_work
-    from recovery.index import INDEX_PREFIX
 
     parser = argparse.ArgumentParser(prog="python -m recovery rewrite-cap", description=__doc__)
     parser.add_argument("--part", type=shards.parse_part, default=(0, 1), help="K/N: this part of the shards")
@@ -118,12 +131,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     api, fs = hub.connect()
     drops = cap.dropped_photos(api, fs)
     dropped = {(p, i) for p, i, _ in drops}
-    # The index is rewritten last, by its own run: until then every part selects the same photos.
-    if args.only_index:
-        mine, paths = [], [*hub.list_files(api, INDEX_PREFIX), SHAPE_FLAGS_PATH]
-    else:
-        mine = [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], args.part)]
-        paths = [path for shard in mine for path in shard_paths(shard)]
+    mine, paths = _targets(api, args, drops)
     work = job_work("rewrite")
     print({"shards": len(mine), "paths": len(paths)}, flush=True)
     print(rewrite(api, fs, paths, dropped, work), flush=True)

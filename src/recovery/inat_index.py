@@ -141,19 +141,19 @@ def differences(index_ids: set[str], other_ids: set[str]) -> dict[str, object]:
     }
 
 
+def _table_ids(table, platforms: tuple[str, ...] | None) -> list[str]:
+    """The photo ids of one table, optionally only the rows of some platform values."""
+    photo_ids = table["photo_id"].to_pylist()
+    if platforms is None or "platform" not in table.column_names:
+        return [str(i) for i in photo_ids]
+    return [str(i) for p, i in zip(table["platform"].to_pylist(), photo_ids, strict=True) if p in platforms]
+
+
 def ids_of(tables: Iterable, *, platforms: tuple[str, ...] | None = None) -> set[str]:
     """The photo ids of the tables, optionally only the rows of some platform values."""
     ids: set[str] = set()
     for table in tables:
-        photo_ids = table["photo_id"].to_pylist()
-        if platforms is None or "platform" not in table.column_names:
-            ids.update(str(i) for i in photo_ids)
-        else:
-            ids.update(
-                str(i)
-                for p, i in zip(table["platform"].to_pylist(), photo_ids, strict=True)
-                if p in platforms
-            )
+        ids.update(_table_ids(table, platforms))
     return ids
 
 

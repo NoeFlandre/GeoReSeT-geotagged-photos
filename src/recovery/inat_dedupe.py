@@ -84,44 +84,59 @@ def _flush(api: HubApi, staged: list[tuple[Path, str]], message: str) -> None:
         local.unlink()
 
 
+def _rows_dropped(to_drop: dict[str, list[int]]) -> int:
+    """The number of rows to drop, over all parts."""
+    return sum(len(rows) for rows in to_drop.values())
+
+
+def _dry_run_counts(to_drop: dict[str, list[int]], sizes: dict[str, int]) -> dict[str, int]:
+    """What a run would do: the parts that would be left empty, and the others that would be rewritten."""
+    deleted = sum(1 for path, rows in to_drop.items() if len(rows) == sizes[path])
+    return {"parts_deleted": deleted, "parts_rewritten": len(to_drop) - deleted}
+
+
+def _rewrite_part(fs: HubFs, work: Path, path: str, rows: list[int]) -> list[tuple[Path, str]] | None:
+    """The staged embedding and score parts of one part without the rows to drop; None if none is left."""
+    name = Path(path).name
+    scores_path = SCORES + name
+    embeddings = hub.read_table(fs, path)
+    scores = hub.read_table(fs, scores_path)
+    if scores["photo_id"].to_pylist() != embeddings["photo_id"].to_pylist():
+        raise ValueError(f"{scores_path} does not hold the photos of {path} in the same order")
+    kept_embeddings, kept_scores = _kept(embeddings, rows), _kept(scores, rows)
+    if kept_embeddings.num_rows == 0:
+        return None
+    return [
+        (hub.stage(kept_embeddings, work, "inat-dedupe", f"embeddings-{name}"), path),
+        (hub.stage(kept_scores, work, "inat-dedupe", f"scores-{name}"), scores_path),
+    ]
+
+
 def run(api: HubApi, fs: HubFs, work: Path, *, dry_run: bool = False) -> dict[str, int]:
     """Drop the repeated rows from the embedding parts and their score parts. Returns the counts."""
     to_drop, sizes = find_drops(api, fs)
     report = {
-        "rows_dropped": sum(len(rows) for rows in to_drop.values()),
+        "rows_dropped": _rows_dropped(to_drop),
         "parts_rewritten": 0,
         "parts_deleted": 0,
     }
     if dry_run:
-        report["parts_deleted"] = sum(1 for path, rows in to_drop.items() if len(rows) == sizes[path])
-        report["parts_rewritten"] = len(to_drop) - report["parts_deleted"]
-        return report
+        return {**report, **_dry_run_counts(to_drop, sizes)}
     deletes: list[str] = []
     staged: list[tuple[Path, str]] = []
     for path, rows in sorted(to_drop.items()):
-        name = Path(path).name
-        embeddings = hub.read_table(fs, path)
-        scores_path = SCORES + name
-        scores = hub.read_table(fs, scores_path)
-        if scores["photo_id"].to_pylist() != embeddings["photo_id"].to_pylist():
-            raise ValueError(f"{scores_path} does not hold the photos of {path} in the same order")
-        kept_embeddings, kept_scores = _kept(embeddings, rows), _kept(scores, rows)
-        if kept_embeddings.num_rows == 0:
-            deletes += [path, scores_path]
+        parts = _rewrite_part(fs, work, path, rows)
+        if parts is None:
+            deletes += [path, SCORES + Path(path).name]
             report["parts_deleted"] += 1
             continue
-        staged += [
-            (hub.stage(kept_embeddings, work, "inat-dedupe", f"embeddings-{name}"), path),
-            (hub.stage(kept_scores, work, "inat-dedupe", f"scores-{name}"), scores_path),
-        ]
+        staged += parts
         report["parts_rewritten"] += 1
         if len(staged) >= 2 * PARTS_PER_COMMIT:
             _flush(api, staged, "dedupe: keep one row per iNaturalist photo")
             staged = []
-    if staged:
-        _flush(api, staged, "dedupe: keep one row per iNaturalist photo")
-    if deletes:
-        hub.commit(api, [], deletes, "dedupe: delete iNaturalist parts left with no photo")
+    _flush(api, staged, "dedupe: keep one row per iNaturalist photo")
+    hub.commit(api, [], deletes, "dedupe: delete iNaturalist parts left with no photo")
     return report
 
 

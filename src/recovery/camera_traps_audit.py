@@ -85,14 +85,16 @@ def duplicates(photos: Iterable[Photo]) -> dict[tuple[str, str], int]:
     return dict(pairs)
 
 
+def _source_summary(photos: list[Photo], source: str) -> dict:
+    """The photos and H3 cells of one source."""
+    mine = [found for found in photos if found.source == source]
+    return {"photos": len(mine), "cells": len({found.cell for found in mine})}
+
+
 def report(photos: list[Photo]) -> dict:
     """The photos and cells of each source, the overlap of each pair, and their duplicate pairs."""
     sources = {
-        source: {
-            "photos": sum(found.source == source for found in photos),
-            "cells": len({found.cell for found in photos if found.source == source}),
-        }
-        for source in sorted({found.source for found in photos})
+        source: _source_summary(photos, source) for source in sorted({found.source for found in photos})
     }
     return {
         "sources": sources,

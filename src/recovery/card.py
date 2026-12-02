@@ -365,6 +365,51 @@ def _measure_shards(
     )
 
 
+def _with_measured(kept: pl.DataFrame, measured: pl.DataFrame, keyed: pl.DataFrame) -> pl.DataFrame:
+    """The cached rows that still match, with the rows measured for the others (empty when both are)."""
+    parts = [frame for frame in (kept, measured) if frame.height]
+    return pl.concat(parts, rechunk=False) if parts else keyed
+
+
+def _refresh_source(
+    fs: HubFs,
+    target: str,
+    cached_files: set[str],
+    keyed: pl.DataFrame,
+    mine: dict[str, str],
+    each: Each,
+    parse: Callable[[bytes], Any],
+) -> tuple[pl.DataFrame, bool]:
+    """The cache of one source made current for its shards (path -> blob id). Returns the table and whether it
+    changed: a shard is measured again only when its blob id is not in the cache."""
+    cached = pl.read_parquet(io.BytesIO(hub.read_bytes(fs, target))) if target in cached_files else keyed
+    current = pl.DataFrame(
+        {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
+    )
+    kept = cached.join(current, on=["shard", "blob"], how="semi")
+    kept_shards = set(kept["shard"].to_list())
+    measured_paths = [path for path in sorted(mine) if path not in kept_shards]
+    measured = _measure_shards(each, parse, measured_paths, mine, keyed)
+    changed = bool(measured_paths) or kept.height != cached.height
+    return _with_measured(kept, measured, keyed), changed
+
+
+def _by_source(shards: dict[str, str]) -> dict[str, dict[str, str]]:
+    """The shards (path -> blob id) grouped by source, sources in order."""
+    grouped: dict[str, dict[str, str]] = {}
+    for path in sorted(shards):
+        grouped.setdefault(_source(path), {})[path] = shards[path]
+    return grouped
+
+
+def _stage_cache(work: Path, target: str, table: pl.DataFrame, commits: list[tuple[Path, str]]) -> None:
+    """Write a changed cache under `work` and queue it for its commit."""
+    local = work / target
+    local.parent.mkdir(parents=True, exist_ok=True)
+    table.write_parquet(local, compression="zstd")
+    commits.append((local, target))
+
+
 def cached_shards(
     api: HubApi,
     fs: HubFs,
@@ -386,24 +431,11 @@ def cached_shards(
     keyed = _keyed(rows)
     cached_files = set(hub.list_files(api, f"{root}/"))
     frames = []
-    for source in sorted({_source(path) for path in shards}):
-        mine = {path: blob for path, blob in shards.items() if _source(path) == source}
+    for source, mine in _by_source(shards).items():
         target = f"{root}/{source}.parquet"
-        cached = pl.read_parquet(io.BytesIO(hub.read_bytes(fs, target))) if target in cached_files else keyed
-        current = pl.DataFrame(
-            {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
-        )
-        kept = cached.join(current, on=["shard", "blob"], how="semi")
-        kept_shards = set(kept["shard"].to_list())
-        measured_paths = [path for path in sorted(mine) if path not in kept_shards]
-        measured = _measure_shards(each, parse, measured_paths, mine, keyed)
-        parts = [frame for frame in (kept, measured) if frame.height]
-        table = pl.concat(parts, rechunk=False) if parts else keyed
-        if measured_paths or kept.height != cached.height:
-            local = work / target
-            local.parent.mkdir(parents=True, exist_ok=True)
-            table.write_parquet(local, compression="zstd")
-            commits.append((local, target))
+        table, changed = _refresh_source(fs, target, cached_files, keyed, mine, each, parse)
+        if changed:
+            _stage_cache(work, target, table, commits)
         frames.append(table.drop("shard", "blob"))
     return pl.concat(frames, rechunk=False) if frames else rows
 

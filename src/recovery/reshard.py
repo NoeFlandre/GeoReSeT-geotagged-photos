@@ -77,6 +77,34 @@ def _split_companion(fs: HubFs, original: str, pieces: list[tuple[str, set[str]]
     return Companion(original, table.num_rows, tuple(split))
 
 
+def _stage_pieces(table, source: str, budget: int, numbers: Iterator[int], work: Path):
+    """Write the pieces of one original locally. Returns the staged pieces, the photos of each piece and the
+    repo path of each photo's new home."""
+    photo_ids = table["photo_id"].to_pylist()
+    pieces, photos_of_piece, homes = [], [], []
+    for start, length in split_offsets(table["bytes"].to_pylist(), budget):
+        repo_path = hub.repo_path(source, next(numbers))
+        piece = table.slice(start, length)
+        pieces.append((hub.stage(piece, work, "reshard", Path(repo_path).name), repo_path))
+        ids = photo_ids[start : start + length]
+        photos_of_piece.append((repo_path, set(ids)))
+        homes.extend((photo, repo_path.removeprefix("data/")) for photo in ids)
+    return pieces, photos_of_piece, homes
+
+
+def _companions(
+    fs: HubFs, path: str, source: str, photos_of_piece: list[tuple[str, set[str]]], work: Path, companions
+) -> tuple[Companion, ...]:
+    """The companion files of one original (the captions and embeddings that are in `companions`), split."""
+    name = Path(path).name
+    return tuple(
+        _split_companion(fs, original, photos_of_piece, work)
+        for folder in COMPANION_FOLDERS
+        for original in (f"{prefix}{name}" for prefix in layout.source_folders(folder, source))
+        if original in companions
+    )
+
+
 def stage_file(
     fs: HubFs,
     path: str,
@@ -88,22 +116,8 @@ def stage_file(
     """Write the pieces of one original, and of its captions and embeddings, locally. Nothing is sent yet."""
     source = path.split("/")[1]
     table = hub.read_table(fs, path)
-    photo_ids = table["photo_id"].to_pylist()
-    pieces, photos_of_piece, homes = [], [], []
-    for start, length in split_offsets(table["bytes"].to_pylist(), budget):
-        repo_path = hub.repo_path(source, next(numbers))
-        piece = table.slice(start, length)
-        pieces.append((hub.stage(piece, work, "reshard", Path(repo_path).name), repo_path))
-        ids = photo_ids[start : start + length]
-        photos_of_piece.append((repo_path, set(ids)))
-        homes.extend((photo, repo_path.removeprefix("data/")) for photo in ids)
-    name = Path(path).name
-    split = tuple(
-        _split_companion(fs, original, photos_of_piece, work)
-        for folder in COMPANION_FOLDERS
-        for original in (f"{prefix}{name}" for prefix in layout.source_folders(folder, source))
-        if original in companions
-    )
+    pieces, photos_of_piece, homes = _stage_pieces(table, source, budget, numbers, work)
+    split = _companions(fs, path, source, photos_of_piece, work, companions)
     return Staged(path, table.num_rows, tuple(pieces), split, tuple(homes))
 
 
