@@ -11,6 +11,7 @@ This repository is one of three in [GeoReSeT](README.md). The data flow between 
 - Keep Hub calls few: at most one commit of up to 1,000 files about every ten minutes in normal work, with retries on HTTP 429.
 - Code reaches a compute site as a tar stream over ssh, then `scripts/g5k/cpu_job.sh <command>` runs in an OAR job (see the README).
 - Three nodes of one Rennes cluster have no AVX2, and Polars exits with code 132 on them. Exclude them from job placement.
+- `main` is the only long-lived branch. Work goes on a short-lived branch, merged to `main` and then deleted.
 - Commit and push only when the owner asks.
 
 ## In flight
