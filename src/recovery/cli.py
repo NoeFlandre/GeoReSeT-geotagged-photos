@@ -57,6 +57,11 @@ COMMANDS: dict[str, Command] = {
         "renumber the shard files to 0..n-1 per platform, iNat parts as shards (server-side copies)",
         takes_options=True,
     ),
+    "migrate-parts": Command(
+        "recovery.migrate_parts",
+        "move the flags and the card caches to folders of parts, and rename the shape360 parts (one-off)",
+        takes_options=False,
+    ),
     "platform-density": Command(
         "recovery.platform_density",
         "photos per H3 cell of each platform against the cap of 1,000 (CPU)",
