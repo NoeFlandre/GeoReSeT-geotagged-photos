@@ -71,9 +71,22 @@ def _rate_limited(error: Exception) -> bool:
     return getattr(getattr(error, "response", None), "status_code", None) == 429
 
 
-def _retry_later(error: Exception, attempt: int) -> bool:
-    """Retry only a rate-limited commit, and only while attempts remain."""
-    return _rate_limited(error) and attempt < COMMIT_ATTEMPTS
+def _retried[T](
+    call: Callable[[], T], attempts: int, wait_s: float, sleep: Callable[[float], None] | None = None
+) -> T:
+    """Run `call`. On a rate limit (429), wait `wait_s` seconds and run it again, up to `attempts` times.
+
+    Other errors are raised at once. `sleep` defaults to time.sleep, looked up at each wait.
+    """
+    attempt = 1
+    while True:
+        try:
+            return call()
+        except Exception as error:
+            if not _rate_limited(error) or attempt >= attempts:
+                raise
+            attempt += 1
+            (sleep or time.sleep)(wait_s)
 
 
 def connect() -> tuple[HfApi, HfFileSystem]:
@@ -104,16 +117,11 @@ def commit(
     operations = _operations(adds, deletes)
     if not operations:
         return
-    attempt = 1
-    while True:
-        try:
-            api.create_commit(REPO, operations, commit_message=message, repo_type="dataset")
-            return
-        except Exception as error:
-            if not _retry_later(error, attempt):
-                raise
-            attempt += 1
-            sleep(COMMIT_RETRY_S)
+
+    def send() -> None:
+        api.create_commit(REPO, operations, commit_message=message, repo_type="dataset")
+
+    _retried(send, COMMIT_ATTEMPTS, COMMIT_RETRY_S, sleep)
 
 
 class CommitBuffer:
@@ -148,46 +156,41 @@ class CommitBuffer:
         self._staged, self._size = [], 0
 
 
-def _folder_paths(api: HubApi, folder: str | None) -> list[str]:
-    """Paths of every entry under `folder` on the Hub (none when the folder is not there yet)."""
+def _entries(api: HubApi, prefix: str) -> list[Any]:
+    """The entries under the folder of `prefix` whose path starts with it (none if the folder is missing).
+
+    Only that folder is listed: a listing of the whole repo costs one Hub API request per page of entries,
+    every time, and many jobs list at once.
+    """
+    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
     try:
         entries = api.list_repo_tree(REPO, path_in_repo=folder, recursive=True, repo_type="dataset")
-        return [entry.path for entry in entries]
+        return [e for e in entries if e.path.startswith(prefix)]
     except EntryNotFoundError:
         return []
 
 
 def list_paths(api: HubApi, prefix: str) -> list[str]:
     """Every file of the dataset repo whose path starts with `prefix`, Parquet or not."""
-    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
-    return sorted(p for p in _folder_paths(api, folder) if p.startswith(prefix))
+    return sorted(e.path for e in _entries(api, prefix))
 
 
 def list_files(api: HubApi, prefix: str) -> list[str]:
-    """Parquet files of the dataset repo whose path starts with `prefix`.
-
-    Only the folder of the prefix is listed: a listing of the whole repo costs one Hub API request per page of
-    entries, every time, and many jobs list at once.
-    """
-    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
-    return sorted(p for p in _folder_paths(api, folder) if p.startswith(prefix) and p.endswith(".parquet"))
+    """Parquet files of the dataset repo whose path starts with `prefix`."""
+    return sorted(e.path for e in _entries(api, prefix) if e.path.endswith(".parquet"))
 
 
 def list_blobs(api: HubApi, prefix: str) -> dict[str, str]:
     """Parquet files of the dataset repo whose path starts with `prefix`, with their blob ids.
 
     A blob id changes whenever the content of its file does, so a cache can tell whether a file is still the
-    one it was built from."""
-    folder = prefix.rsplit("/", 1)[0] if "/" in prefix else None
-    try:
-        entries = api.list_repo_tree(REPO, path_in_repo=folder, recursive=True, repo_type="dataset")
-        return {
-            e.path: e.blob_id
-            for e in entries
-            if getattr(e, "blob_id", None) and e.path.startswith(prefix) and e.path.endswith(".parquet")
-        }
-    except EntryNotFoundError:
-        return {}
+    one it was built from.
+    """
+    return {
+        e.path: e.blob_id
+        for e in _entries(api, prefix)
+        if getattr(e, "blob_id", None) and e.path.endswith(".parquet")
+    }
 
 
 def list_shards(api: HubApi, source: str | None = None) -> list[str]:
@@ -233,23 +236,10 @@ def read_each(
     return _each(paths, read, workers)
 
 
-def _retry_reads[T](read_once: Callable[[], T]) -> T:
-    """Run a read again, after a wait, when the Hub rate-limits it (429). Other errors are raised at once."""
-    attempt = 1
-    while True:
-        try:
-            return read_once()
-        except Exception as error:
-            if not _rate_limited(error) or attempt >= READ_ATTEMPTS:
-                raise
-            attempt += 1
-            time.sleep(READ_RETRY_S)
-
-
 def _each[T](paths: list[str], one: Callable[[str], T], workers: int) -> list[T]:
-    """`one` of every path at once, in the order of `paths`, with the rate-limit retries of `_retry_reads`."""
+    """`one` of every path at once, in the order of `paths`, each with the rate-limit retries of a read."""
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(lambda path: _retry_reads(lambda: one(path)), paths))
+        return list(pool.map(lambda path: _retried(lambda: one(path), READ_ATTEMPTS, READ_RETRY_S), paths))
 
 
 def read_table(fs: HubFs, path: str) -> pa.Table:
