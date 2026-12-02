@@ -119,4 +119,3 @@ def test_left_lists_the_old_names_still_present_that_no_new_name_replaces():
     news = set(moves.values())
     # a is replaced by b's move, so only b and c are left behind
     assert renumber._left(moves, now, news) == ["data/b.parquet", "data/c.parquet"]
-

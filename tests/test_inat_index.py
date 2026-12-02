@@ -158,4 +158,3 @@ def test_refuse_existing_stops_when_a_part_from_the_first_number_on_exists():
     first = f"index/part-{inat_index.FIRST_PART:05d}.parquet"
     with pytest.raises(SystemExit, match="already exist"):
         inat_index._refuse_existing(["index/part-00000.parquet", first])
-

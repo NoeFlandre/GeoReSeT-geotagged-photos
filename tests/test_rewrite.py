@@ -105,4 +105,3 @@ def test_part_shards_keeps_the_dropped_shards_that_belong_to_the_part():
     ]
     assert rewrite._part_shards(drops, (1, 2)) == ["data/flickr/shard-00001.parquet"]
     assert rewrite._part_shards(drops, (0, 2)) == ["data/flickr/shard-00002.parquet"]
-
