@@ -5,9 +5,7 @@ Parquet on the Hugging Face Hub, and describes each one: SigLIP2 embeddings, a l
 caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5000.fr); a laptop only needs ssh.
 
 - Dataset (private, work in progress): https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos
-- Source table (read only): https://huggingface.co/datasets/NoeFlandre/geo-rag-scenes-raw
 - Cluster viewer data (read only): https://huggingface.co/buckets/NoeFlandre/ananthu-data
-- Audit of the scene photos (findings, subset, viewer): https://github.com/NoeFlandre/GeoReSeT-Corpus-Fused-audit
 
 ## Pipeline
 
