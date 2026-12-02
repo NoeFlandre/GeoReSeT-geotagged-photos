@@ -272,11 +272,14 @@ def read_each(
     def read(path: str) -> pa.Table:
         return read_table(fs, path) if columns is None else read_columns(fs, path, columns, revision)
 
-    return _each(paths, read, workers)
+    return each(paths, read, workers)
 
 
-def _each[T](paths: list[str], one: Callable[[str], T], workers: int) -> list[T]:
-    """`one` of every path at once, in the order of `paths`, each with the rate-limit retries of a read."""
+def each[T](paths: list[str], one: Callable[[str], T], workers: int = READ_WORKERS) -> list[T]:
+    """`one` of every path at once, in the order of `paths`, each with the rate-limit retries of a read.
+
+    `one` may read several files of the Hub for its path: a rate limit on any of them runs it again.
+    """
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(lambda path: _retried(lambda: one(path), READ_ATTEMPTS, READ_RETRY_S), paths))
 
@@ -323,7 +326,7 @@ def parse_each[T](
     def one(path: str) -> T:
         return parse(fetch(path))
 
-    return _each(paths, one, workers)
+    return each(paths, one, workers)
 
 
 def file_size(fs: HubFs, path: str) -> int:

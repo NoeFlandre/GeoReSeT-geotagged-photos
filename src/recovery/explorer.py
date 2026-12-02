@@ -196,22 +196,31 @@ def _write(frame: pl.DataFrame, path: Path) -> Path:
 
 
 def run_thumbs(
-    fs: HubFs, plan_frame: pl.DataFrame, part: tuple[int, int], revision: str, out: Path
+    fs: HubFs,
+    plan_frame: pl.DataFrame,
+    part: tuple[int, int],
+    revision: str,
+    out: Path,
+    workers: int = hub.READ_WORKERS,
 ) -> Path | None:
     """The thumbnails and extras of the planned photos of the shards in `part`, as one Parquet file.
 
-    A part without planned photos writes nothing and returns None.
+    `workers` shards are read at once. A part without planned photos writes nothing and returns None.
     """
-    parts = []
-    for shard in sorted(plan_frame["shard"].unique().to_list()):
-        if not shards.in_part(shard.rsplit("/", 1)[-1], part):
-            continue
+    todo = [
+        s
+        for s in sorted(plan_frame["shard"].unique().to_list())
+        if shards.in_part(s.rsplit("/", 1)[-1], part)
+    ]
+    if not todo:
+        return None
+
+    def one(shard: str) -> pl.DataFrame:
         wanted = plan_frame.filter(pl.col("shard") == shard)
         thumbs = shard_thumbs(fs, shard, wanted, revision)
-        parts.append(thumbs.join(shard_extras(fs, shard, wanted, revision), on=KEYS, how="left"))
-    if not parts:
-        return None
-    return _write(pl.concat(parts), out / "thumbs" / f"part-{part[0]:05d}.parquet")
+        return thumbs.join(shard_extras(fs, shard, wanted, revision), on=KEYS, how="left")
+
+    return _write(pl.concat(hub.each(todo, one, workers)), out / "thumbs" / f"part-{part[0]:05d}.parquet")
 
 
 def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out: Path) -> dict[str, int]:
@@ -243,6 +252,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--part", type=shards.parse_part, default=(0, 1), help="i/n: this job's part of the shards"
     )
+    parser.add_argument("--workers", type=int, default=hub.READ_WORKERS, help="shards read at once")
     return parser
 
 
@@ -255,7 +265,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         sources = wikimedia_sources(LANDMARKS_ATTRIBUTION)
         _write(build_plan(fs, files, args.revision, args.per_cell, sources), plan_path)
     elif args.step == "thumbs":
-        run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out)
+        run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out, args.workers)
     else:
         thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
         counts = assemble(pl.read_parquet(plan_path), thumbs, args.revision, args.out / "space")
