@@ -77,26 +77,6 @@ COMMANDS: dict[str, Command] = {
     "reshard": Command(
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
-    "index-renumber": Command(
-        "recovery.index_renumber",
-        "renumber the index parts to part-00000..part-00535 (dry run unless --commit)",
-        takes_options=True,
-    ),
-    "meta-move": Command(
-        "recovery.meta_move",
-        "move audits, the card cache and the shape360 flags under meta/ (dry run unless --commit)",
-        takes_options=True,
-    ),
-    "rename-assets": Command(
-        "recovery.assets_rename",
-        "the asset files under one name pattern, and caption reports with metadata (dry run by default)",
-        takes_options=True,
-    ),
-    "rename-inat": Command(
-        "recovery.rename",
-        "the iNaturalist platform renamed to inaturalist: copy, delete, index",
-        takes_options=True,
-    ),
     "inat-index": Command(
         "recovery.inat_index", "index rows of the iNaturalist photos not stored", takes_options=False
     ),
