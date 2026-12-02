@@ -86,9 +86,11 @@ def run_shards(
     budget_s: float | None = None,
     reverse: bool = False,
 ) -> int:
-    """Build the output of every shard in `listing` (a Hub folder) that is in `part` and has no file in
-    `out_folder/<source>/` yet (a pack there covers its range; packs in `listing` are never inputs).
-    Each output is staged under work and committed in batches of `commit_bytes`.
+    """Build the output of every shard of `listing` in `part` that has none yet.
+
+    `listing` is a Hub folder; a shard has its output when `out_folder/<source>/` holds a file for it (a
+    pack there covers its range; packs in `listing` are never inputs). Each output is staged under work
+    and committed in batches of `commit_bytes`.
 
     `build` takes the repo paths of up to `batch` shards and returns their output tables, in order.
     No new batch starts once the budget is spent. Returns the shards built.

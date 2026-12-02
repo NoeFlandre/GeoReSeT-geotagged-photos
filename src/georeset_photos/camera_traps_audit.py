@@ -30,6 +30,8 @@ DECIMALS = 6  # coordinates are compared to this many decimals
 
 @dataclass(frozen=True)
 class Photo:
+    """One stored camera-trap photo: its source, id, image digest and location."""
+
     source: str
     photo_id: str
     digest: str
@@ -52,8 +54,11 @@ def photo(source: str, photo_id: str, image: bytes, lat: float, lon: float) -> P
 
 
 def overlap(photos: Iterable[Photo]) -> dict[str, dict[str, dict[str, float]]]:
-    """For each ordered pair of sources: the H3 cells they share, the photos of the first one in those cells,
-    and the Jaccard index of their cell sets."""
+    """The overlap of each ordered pair of sources.
+
+    The H3 cells they share, the photos of the first one in those cells, and the Jaccard index of their
+    cell sets.
+    """
     cells: dict[str, set[int]] = defaultdict(set)
     counts: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
     for found in photos:
@@ -146,6 +151,7 @@ def read_photos(api, fs, source: str) -> list[Photo]:  # pragma: no cover
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: write the camera-trap audit report to a folder (default `camera_traps_audit`)."""
     args = list(sys.argv[1:] if argv is None else argv)
     out = Path(args[0] if args else "camera_traps_audit")
     api, fs = hub.connect()

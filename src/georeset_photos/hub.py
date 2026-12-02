@@ -42,7 +42,8 @@ READ_BATCH = 8
 class HubApi(Protocol):
     """The part of huggingface_hub.HfApi this package uses. Tests pass a fake with the same methods."""
 
-    def list_repo_files(self, repo_id: str, *, repo_type: str | None = None) -> list[str]: ...
+    def list_repo_files(self, repo_id: str, *, repo_type: str | None = None) -> list[str]:
+        """The paths of every file in a repository."""
 
     def list_repo_tree(
         self,
@@ -52,7 +53,8 @@ class HubApi(Protocol):
         recursive: bool = False,
         repo_type: str | None = None,
         revision: str | None = None,
-    ) -> Iterable[Any]: ...
+    ) -> Iterable[Any]:
+        """The files and folders under a path of a repository."""
 
     def create_commit(
         self,
@@ -62,15 +64,18 @@ class HubApi(Protocol):
         commit_message: str,
         repo_type: str | None = None,
         revision: str | None = None,
-    ) -> object: ...
+    ) -> object:
+        """Commit operations to a repository."""
 
 
 class HubFs(Protocol):
     """The part of huggingface_hub.HfFileSystem this package uses."""
 
-    def open(self, path: str, mode: str = "rb") -> Any: ...
+    def open(self, path: str, mode: str = "rb") -> Any:
+        """Open a file of the Hub."""
 
-    def info(self, path: str) -> dict[str, Any]: ...
+    def info(self, path: str) -> dict[str, Any]:
+        """The size and other details of a file of the Hub."""
 
 
 def _rate_limited(error: Exception) -> bool:
@@ -157,12 +162,14 @@ class CommitBuffer:
         self._size = 0
 
     def add(self, local: Path, repo_path: str) -> None:
+        """Stage a file, and commit once the staged files reach the size limit."""
         self._staged.append((local, repo_path))
         self._size += local.stat().st_size
         if self._size >= self._limit:
             self.flush()
 
     def flush(self) -> None:
+        """Commit the staged files, if any."""
         if not self._staged:
             return
         commit(self._api, self._staged, [], self._message)
@@ -303,8 +310,11 @@ def read_bytes(fs: HubFs, path: str) -> bytes:
 
 
 def fetch_bytes(path: str, token: str | None = None) -> bytes:
-    """A whole file of the Hub in one GET request: the file system makes a HEAD request before each read too,
-    so this makes half the requests, which matters when the Hub rate-limits (429)."""
+    """A whole file of the Hub in one GET request.
+
+    The file system makes a HEAD request before each read too, so this makes half the requests, which
+    matters when the Hub rate-limits (429).
+    """
     response = http_backoff(
         "GET",
         hf_hub_url(REPO, path, repo_type="dataset"),
@@ -350,7 +360,8 @@ def keyed_statuses(table: pa.Table) -> Iterator[tuple[tuple[str, str], str]]:
 def stored_photos(api: HubApi, fs: HubFs, source: str) -> tuple[set[tuple[str, str]], list[str]]:
     """Photos not to fetch again for one source: stored with status ok, or refused for good (403, 404, 410).
 
-    Also returns the shard paths found."""
+    Also returns the shard paths found.
+    """
     paths = list_shards(api, source)
     done: set[tuple[str, str]] = set()
     for table in read_each(fs, paths, ["platform", "photo_id", "status"]):

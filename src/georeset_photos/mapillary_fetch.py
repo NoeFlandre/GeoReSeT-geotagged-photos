@@ -76,6 +76,7 @@ class Throttle:
         self._next = 0.0
 
     def wait(self) -> None:
+        """Wait for the next request slot."""
         with self._lock:
             now = time.monotonic()
             start = max(now, self._next)
@@ -240,6 +241,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: download the Mapillary sample through the Graph API."""
     args = _parser().parse_args(argv)
     token_path = Path(os.environ.get("MLY_TOKEN_FILE", TOKEN_FILE)).expanduser()
     token = token_path.read_text(encoding="utf-8").strip()

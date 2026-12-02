@@ -248,6 +248,7 @@ def _have_subsets(api: HubApi) -> set[str]:  # pragma: no cover
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: flag the 360 photos, or `--consolidate` or `--repair` the flags."""
     api, fs = hub.connect()
     if argv and "--consolidate" in argv:
         print(f"shape360: {consolidate(api, fs, work_root())} parts written", flush=True)

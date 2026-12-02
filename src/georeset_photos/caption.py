@@ -1,4 +1,4 @@
-"""One paragraph per stored photo, written by Gemma 4 E4B served by vLLM, as Parquet on the Hub.
+r"""One paragraph per stored photo, written by Gemma 4 E4B served by vLLM, as Parquet on the Hub.
 
 Model: the repository and revision of model.txt, bfloat16, thinking off, IMAGE_BUDGET visual tokens per photo.
 Sampling: the model card's standard configuration (temperature 1.0, top_p 0.95, top_k 64), with a seed that
@@ -18,7 +18,7 @@ decoded while the GPU works on the current one. vLLM is sized to the GPU's memor
 more sequences at once, and each call gets whole shards up to a number of photos that keeps every sequence
 slot busy.
 
-  python -m georeset_photos caption --work-dir ~/georeset-work --job $OAR_JOB_ID --model-dir /dev/shm/model \\
+  python -m georeset_photos caption --work-dir ~/georeset-work --job $OAR_JOB_ID --model-dir /dev/shm/model \
       --gpu-memory-gb 48 --budget-minutes 220 --code-commit <sha>
 """
 
@@ -100,8 +100,10 @@ SAMPLING = {"gemma": GEMMA_SAMPLING, "lfm": LFM_SAMPLING}
 
 
 def fit_to_budget(image: Image.Image, tokens: int, pixels_per_token: int) -> Image.Image:
-    """The photo scaled down, keeping its shape, to at most `tokens` visual tokens of `pixels_per_token`
-    squares. A photo already within the budget is returned as it is."""
+    """The photo scaled down, keeping its shape, to at most `tokens` visual tokens.
+
+    Each token covers `pixels_per_token` squares. A photo already within the budget is returned as it is.
+    """
     width, height = image.size
     if (width // pixels_per_token) * (height // pixels_per_token) <= tokens:
         return image
@@ -123,15 +125,17 @@ class Completion:
 class Captioner(Protocol):
     """Maps photos and their seeds to one completion each, with at most `max_new_tokens` new tokens."""
 
-    def __call__(
-        self, images: list[Image.Image], seeds: list[int], max_new_tokens: int
-    ) -> list[Completion]: ...
+    def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
+        """Caption each image with its own seed, within `max_new_tokens`."""
 
 
 @dataclass(frozen=True)
 class Tuning:
-    """vLLM sizes for one GPU: sequences decoded at once, tokens per scheduler step, and the photos each
-    generate call gets (whole shards are claimed until they reach it)."""
+    """vLLM sizes for one GPU.
+
+    Sequences decoded at once, tokens per scheduler step, and the photos each generate call gets (whole
+    shards are claimed until they reach it).
+    """
 
     max_num_seqs: int
     max_num_batched_tokens: int
@@ -139,9 +143,12 @@ class Tuning:
 
 
 def tuning(memory_gb: float) -> Tuning:
-    """Sizes for a GPU of `memory_gb`. The model takes about 16 GB; a photo with its prompt and caption takes
-    about 900 tokens of cache (24 GB hold 450,000 tokens on an L40S), so the sequences grow with the memory.
-    Each call gets twice the sequences in photos, so the batch stays full while the longest captions end."""
+    """Sizes for a GPU of `memory_gb`.
+
+    The model takes about 16 GB; a photo with its prompt and caption takes about 900 tokens of cache (24
+    GB hold 450,000 tokens on an L40S), so the sequences grow with the memory. Each call gets twice the
+    sequences in photos, so the batch stays full while the longest captions end.
+    """
     if memory_gb >= 120:
         return Tuning(768, 32768, 1536)
     if memory_gb >= 64:
@@ -163,6 +170,7 @@ class Settings:
     sampling: Mapping[str, float] = field(default_factory=lambda: GEMMA_SAMPLING)
 
     def row(self, platform: str, photo_id: str, seed: int, budget: int, done: Completion) -> Row:
+        """The caption row of one photo, with the settings that produced it."""
         return {
             "platform": platform,
             "photo_id": photo_id,
@@ -190,6 +198,7 @@ def load_prompt(version: str, directory: Path = PROMPT_DIR) -> str:
 
 
 def prompt_sha256(prompt: str) -> str:
+    """The sha256 of a prompt's text, recorded with each caption."""
     return hashlib.sha256(prompt.encode("utf-8")).hexdigest()
 
 
@@ -292,8 +301,10 @@ def _claim_one(site: WorkSite, job: str, fs: HubFs, batch: Batch) -> bool:
 
 
 def _fetch(site: WorkSite, job: str, fs: HubFs, photos: int) -> Batch:
-    """Claim whole shards until they hold `photos` photos (at most MAX_SHARDS_PER_BATCH shards), decoded;
-    an empty batch when the queue is empty."""
+    """Claim whole shards until they hold `photos` photos, decoded.
+
+    At most MAX_SHARDS_PER_BATCH shards; an empty batch when the queue is empty.
+    """
     batch: Batch = []
     while _wants_more(batch, photos) and _claim_one(site, job, fs, batch):
         pass
@@ -319,8 +330,11 @@ def _finish(site: WorkSite, job: str, captioner: Captioner, batch: Batch, settin
 
 @dataclass
 class _Feed:
-    """The batches of a site's queue for one worker: the next batch is claimed and decoded in `pool` while the
-    current one is captioned. No batch is claimed after the deadline; one claimed ahead is then given back."""
+    """The batches of a site's queue for one worker.
+
+    The next batch is claimed and decoded in `pool` while the current one is captioned. No batch is
+    claimed after the deadline; one claimed ahead is then given back.
+    """
 
     pool: ThreadPoolExecutor
     site: WorkSite
@@ -447,6 +461,7 @@ class VllmCaptioner:  # pragma: no cover
         self._ids = self._processor.tokenizer.encode(text, add_special_tokens=False)
 
     def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
+        """Caption each image with its own seed, in one vLLM batch."""
         inputs = [
             {
                 "prompt_token_ids": self._ids,
@@ -507,6 +522,7 @@ class LfmCaptioner:  # pragma: no cover
         )
 
     def __call__(self, images: list[Image.Image], seeds: list[int], max_new_tokens: int) -> list[Completion]:
+        """Caption each image with its own seed, in one vLLM batch."""
         inputs = [
             {
                 "prompt": self._text,
@@ -518,8 +534,10 @@ class LfmCaptioner:  # pragma: no cover
 
 
 def drop_weights(model_dir: Path) -> None:
-    """Delete the weight files once they are on the GPU, to free the memory they take in /dev/shm. The
-    configuration files stay: vLLM reads the image processor from them at the first request."""
+    """Delete the weight files once they are on the GPU, to free their memory in /dev/shm.
+
+    The configuration files stay: vLLM reads the image processor from them at the first request.
+    """
     for weights in model_dir.glob("*.safetensors"):
         weights.unlink()
 
@@ -547,6 +565,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: caption the shards of the site queue until the queue or the time budget runs out."""
     args = _parser().parse_args(argv)
     deadline = time.monotonic() + args.budget_minutes * 60
     settings = settings_for(args.model, args.prompt_version, args.code_commit, args.max_new_tokens)

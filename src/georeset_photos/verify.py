@@ -20,6 +20,8 @@ PROGRESS_EVERY = 500
 
 @dataclass(frozen=True)
 class Report:
+    """What the dataset check found: file sizes and stored photos."""
+
     files: int
     largest_bytes: int
     too_big: list[str] = field(default_factory=list)
@@ -28,6 +30,7 @@ class Report:
 
     @property
     def ok(self) -> bool:
+        """Whether no file is too big and no photo is stored twice."""
         return not self.too_big and self.duplicates == 0
 
 
@@ -71,6 +74,7 @@ def check_dataset(api: HubApi, fs: HubFs, *, max_bytes: int = MAX_FILE_BYTES) ->
 
 
 def main() -> None:
+    """Command line: check the dataset on the Hub; exits 1 on a problem."""
     api, fs = hub.connect()
     report = check_dataset(api, fs, max_bytes=MAX_FILE_BYTES)
     print(f"parquet files: {report.files}, largest {report.largest_bytes / 1e6:.1f} MB")

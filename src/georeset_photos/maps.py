@@ -318,6 +318,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: draw the maps of one source."""
     source = _parser().parse_args(argv).source
     token = hf_token()
     api, fs = HfApi(token=token), HfFileSystem(token=token)

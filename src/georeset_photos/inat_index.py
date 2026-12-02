@@ -95,7 +95,6 @@ def main(argv: list[str] | None = None) -> None:  # pragma: no cover
 
     Run as `python -m georeset_photos inat-index`. Refuses to run when parts from FIRST_PART on already exist.
     """
-
     from georeset_photos import hub
     from georeset_photos.config import job_work
     from georeset_photos.index import INDEX_PREFIX
@@ -167,7 +166,6 @@ def ids_of(tables: Iterable, *, platforms: tuple[str, ...] | None = None) -> set
 
 def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     """Run as `python -m georeset_photos inat-gap`."""
-
     from georeset_photos import hub
     from georeset_photos.index import INDEX_PREFIX
 

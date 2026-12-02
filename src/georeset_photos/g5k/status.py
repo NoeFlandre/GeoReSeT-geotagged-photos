@@ -1,6 +1,8 @@
-"""Progress of the captions, for a person watching: the dispatcher writes ~/georeset-work/status.json every
-cycle, and `python3 status.py FILE` prints it as a short report. Standard library only, so the Nancy frontend
-runs it with its own python3 (see "Following progress" in README.md).
+"""Progress of the captions, for a person watching.
+
+The dispatcher writes ~/georeset-work/status.json every cycle, and `python3 status.py FILE` prints it as a
+short report. Standard library only, so the Nancy frontend runs it with its own python3 (see "Following
+progress" in README.md).
 """
 
 from __future__ import annotations
@@ -69,8 +71,11 @@ def summary(
     *,
     history: Sequence[tuple[datetime, int]],
 ) -> dict[str, Any]:
-    """What the report shows: shards done (on the Hub or in an outbox) per source, workers per cluster as
-    [running, waiting], sites that did not answer, the rate over the last hour and the time it would end."""
+    """What the report shows.
+
+    Shards done (on the Hub or in an outbox) per source, workers per cluster as [running, waiting], sites
+    that did not answer, the rate over the last hour and the time it would end.
+    """
     sources = _per_source(items, set(finished) | {item for view in views.values() for item in view.outbox()})
     count = sum(pair[0] for pair in sources.values())
     rate = _rate(history, now, count)
@@ -129,6 +134,7 @@ def _speed_lines(data: Mapping[str, Any]) -> list[str]:
 
 
 def render(data: Mapping[str, Any], *, now: datetime) -> str:
+    """The status file as text, for a terminal."""
     lines = _header(data, now) + _source_lines(data["sources"]) + _worker_lines(data["workers"])
     lines += _speed_lines(data)
     if data["unreachable"]:
@@ -137,6 +143,7 @@ def render(data: Mapping[str, Any], *, now: datetime) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: print the dispatcher's status file."""
     args = list(sys.argv[1:] if argv is None else argv)
     path = Path(args[0]).expanduser()
     if not path.exists():

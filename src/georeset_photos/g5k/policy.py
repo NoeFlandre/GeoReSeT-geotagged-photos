@@ -115,6 +115,7 @@ ABACA_LIMITS = Limits(abaca=100, default=0, besteffort=0)
 
 
 def pool(site: str, cluster: str) -> Pool | None:
+    """The pool of a cluster, or None when it has none."""
     return next((p for p in POOLS if (p.site, p.cluster) == (site, cluster)), None)
 
 
@@ -158,5 +159,5 @@ def must_cancel(kind: str, walltime: timedelta, now: datetime) -> bool:
 
 
 def queue_kind(oar_queue: str) -> str:
-    """ "default", "besteffort" or "abaca" (the Abaca queues are abaca, production and p1 to p4)."""
+    """The queue kind: "default", "besteffort" or "abaca" (abaca, production and p1 to p4)."""
     return oar_queue if oar_queue in ("default", "besteffort") else "abaca"
