@@ -251,10 +251,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     print("shape360 sweep done", flush=True)
 
 
-if __name__ == "__main__":
-    main(sys.argv[1:])
-
-
 def missing_subsets(flags: pl.DataFrame, have: set[str]) -> list[str]:
     """The shards (`<source>/<shard>`) with flagged photos whose subset file is not on the Hub yet."""
     flagged = flags.filter(pl.col("candidate") & in_band(pl.col("score")))
@@ -274,3 +270,7 @@ def repair(api: HubApi, fs: HubFs, work: Path, missing: Sequence[str]) -> int:  
             adds.append((local, f"shape360/{item}"))
     hub.commit(api, adds, [], f"shape360: subsets of {len(adds)} shards that had none")
     return len(adds)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

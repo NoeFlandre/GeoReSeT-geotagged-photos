@@ -176,10 +176,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     print(f"{args.source}: {done} caption shards embedded", flush=True)
 
 
-if __name__ == "__main__":
-    main()
-
-
 def work_queue(
     site: WorkSite,
     job: str,
@@ -241,3 +237,7 @@ def queue_main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         deadline=deadline,
     )
     print(f"{done} caption shards embedded", flush=True)
+
+
+if __name__ == "__main__":
+    main()

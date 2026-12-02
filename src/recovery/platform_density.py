@@ -136,10 +136,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     print(markdown(summary), flush=True)
 
 
-if __name__ == "__main__":  # pragma: no cover
-    main()
-
-
 def write_charts(summary: dict[str, dict[str, int]], folder: Path, cap: int = CAP) -> list[str]:
     """Two charts as PNG files in `folder`: the photos above the cap per platform, and the largest cell of
     each platform against the cap. Returns the file names."""
@@ -174,3 +170,7 @@ def write_charts(summary: dict[str, dict[str, int]], folder: Path, cap: int = CA
     fig.savefig(folder / names[1], dpi=120)
     plt.close(fig)
     return names
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

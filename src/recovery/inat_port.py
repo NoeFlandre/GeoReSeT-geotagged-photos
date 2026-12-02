@@ -138,13 +138,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     print(f"worker {args.worker}: {len(adds)} parts", flush=True)
 
 
-if __name__ == "__main__":  # pragma: no cover
-    main()
-
-
 PART_BASE = 1000  # the staged parts are numbered from here, so no two workers pick the same name
 
 
 def staged_part_name(source_index: int, split: int) -> str:
     """The name of one part of a source file: its index among the source files, then its split."""
     return part_name(PART_BASE + source_index * 100 + split)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()
