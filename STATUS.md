@@ -16,7 +16,7 @@ This repository is one of three in [GeoReSeT](README.md). The data flow between 
 
 ## In flight
 
-**Renumber of the Hub shard files** (`src/recovery/renumber.py`, run as `renumber <phase|all>`)
+**Renumber of the Hub shard files** (`src/georeset_photos/renumber.py`, run as `renumber <phase|all>`)
 
 - Running on a Grid'5000 site since about 14:30 Paris. Expected to end around 18:45 Paris.
 - Aim: in each platform's folders, shard files are numbered 0 to n-1 with no gaps, in their old order. About 167,000 files move, as server-side copies. Nothing is re-uploaded.
@@ -27,7 +27,7 @@ This repository is one of three in [GeoReSeT](README.md). The data flow between 
 ## Next, in order
 
 1. **Verify the renumber.** If any count is not zero, stop and investigate before anything else.
-2. **`python -m recovery migrate-parts`** (one-off, one commit, CPU job). The card fails until it has run, because `main` already reads and writes the parts layout.
+2. **`python -m georeset_photos migrate-parts`** (one-off, one commit, CPU job). The card fails until it has run, because `main` already reads and writes the parts layout.
 3. **Card rebuild** on a CPU job. Check the Hub README: four caption configs named after their models, non-zero shape360 counts, no leftover placeholder, and no file in the repository over 50 MB.
 4. **Push** the local commits since `4d5ca1e`. Open a pull request unless the owner asks for a direct push to `main`.
 5. **Remove the one-offs** once their results are verified (issue).
