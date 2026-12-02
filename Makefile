@@ -1,6 +1,6 @@
-.PHONY: check lint type test crap mutate
+.PHONY: check lint type test crap mutate space
 
-check: lint type test crap
+check: lint type test crap space
 
 lint:
 	PYTHONPATH=src uv run ruff format --check .
@@ -18,3 +18,7 @@ crap: test
 mutate:
 	PYTHONPATH=src uv run mutmut run --max-children 4
 	PYTHONPATH=src uv run mutmut results
+
+# The Space in space/ has its own environment (Python 3.12, Gradio) and the same checks.
+space:
+	$(MAKE) -C space check

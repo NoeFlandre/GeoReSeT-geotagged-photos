@@ -8,6 +8,7 @@ pinned revision of the dataset, on Grid'5000 CPU jobs:
     plan      the photos of the sample, at most --per-cell per H3 cell     -> <out>/plan.parquet
     thumbs    the thumbnails of the planned photos of a part of the shards  -> <out>/thumbs/part-NNNNN.parquet
     assemble  the files the Space reads                                     -> <out>/space/
+    publish   the code of space/ to the Space, and the sample into its data/ folder
 
 `assemble` writes `photos.parquet` (one row per photo, in H3 cell order, with its captions and credit),
 `thumbs.parquet` (the thumbnails, same order), `vectors-<model>.npy` (the caption embeddings, float16, same
@@ -23,6 +24,7 @@ import io
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import h3
 import numpy as np
@@ -146,28 +148,41 @@ def read(fs: HubFs, path: str, columns: list[str], revision: str) -> pl.DataFram
 
 
 def read_matching(
-    fs: HubFs, paths: list[str], columns: list[str], keys: pl.DataFrame, revision: str
+    fs: HubFs,
+    paths: list[str],
+    columns: list[str],
+    keys: pl.DataFrame,
+    revision: str,
+    workers: int = hub.READ_WORKERS,
 ) -> pl.DataFrame:
-    """The rows of `keys` found in the files: their KEYS and `columns`, whatever the files are named."""
-    found = [
-        pl.DataFrame(table).join(keys, on=KEYS, how="semi")
-        for table in hub.read_each(fs, paths, [*KEYS, *columns], revision=revision)
-    ]
-    return pl.concat(found, how="vertical_relaxed")
+    """The rows of `keys` found in the files: their KEYS and `columns`, whatever the files are named.
+
+    Each file is filtered as soon as it is read, so only the matching rows stay in memory.
+    """
+
+    def one(path: str) -> pl.DataFrame:
+        return read(fs, path, [*KEYS, *columns], revision).join(keys, on=KEYS, how="semi")
+
+    return pl.concat(hub.each(paths, one, workers), how="vertical_relaxed")
 
 
 def build_plan(
-    fs: HubFs, files: list[str], revision: str, per_cell: int = PER_CELL, sources: pl.DataFrame | None = None
+    fs: HubFs,
+    files: list[str],
+    revision: str,
+    per_cell: int = PER_CELL,
+    sources: pl.DataFrame | None = None,
+    workers: int = hub.READ_WORKERS,
 ) -> pl.DataFrame:
     """The plan of the dataset at `revision` (whose files are `files`), with each photo's landscape score."""
     index_paths = sorted(p for p in files if p.startswith("index/"))
     index = pl.concat(
-        [pl.DataFrame(t) for t in hub.read_each(fs, index_paths, INDEX_COLUMNS, revision=revision)],
+        [pl.DataFrame(t) for t in hub.read_each(fs, index_paths, INDEX_COLUMNS, workers, revision)],
         how="vertical_relaxed",
     )
     sample = plan(index, per_cell, sources=sources)
     score_paths = sorted(p for p in files if p.startswith("scores/"))
-    scores = read_matching(fs, score_paths, ["score_landscape"], sample.select(KEYS), revision)
+    scores = read_matching(fs, score_paths, ["score_landscape"], sample.select(KEYS), revision, workers)
     return sample.join(scores.unique(KEYS), on=KEYS, how="left", maintain_order="left")
 
 
@@ -243,16 +258,44 @@ def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out:
     return counts
 
 
+SPACE = "NoeFlandre/GeoReSeT-photos-explorer"
+SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
+# The files of the Space that come from space/ in this repository (its tests and tooling stay here).
+SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
+
+
+def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str) -> None:
+    """Send the Space its code (replacing the old one) and, if given, the sample into data/."""
+    api.upload_folder(
+        repo_id=space,
+        repo_type="space",
+        folder_path=code,
+        allow_patterns=SPACE_FILES,
+        delete_patterns=SPACE_FILES,
+        commit_message="Code from GeoReSeT-geotagged-photos/space",
+    )
+    if sample is not None:
+        api.upload_folder(
+            repo_id=space,
+            repo_type="space",
+            folder_path=sample,
+            path_in_repo="data",
+            commit_message=f"Sample of {hub.REPO} at {revision}",
+        )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery explorer", description=__doc__)
-    parser.add_argument("step", choices=("plan", "thumbs", "assemble"))
+    parser.add_argument("step", choices=("plan", "thumbs", "assemble", "publish"))
     parser.add_argument("--revision", required=True, help="commit of the dataset to read")
     parser.add_argument("--out", type=Path, required=True, help="work folder shared by the steps")
     parser.add_argument("--per-cell", type=int, default=PER_CELL)
     parser.add_argument(
         "--part", type=shards.parse_part, default=(0, 1), help="i/n: this job's part of the shards"
     )
-    parser.add_argument("--workers", type=int, default=hub.READ_WORKERS, help="shards read at once")
+    parser.add_argument("--workers", type=int, default=hub.READ_WORKERS, help="files read at once")
+    parser.add_argument("--space", default=SPACE, help="publish: the Space to update")
+    parser.add_argument("--code-only", action="store_true", help="publish: send the code, not the sample")
     return parser
 
 
@@ -263,9 +306,11 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     if args.step == "plan":
         files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
         sources = wikimedia_sources(LANDMARKS_ATTRIBUTION)
-        _write(build_plan(fs, files, args.revision, args.per_cell, sources), plan_path)
+        _write(build_plan(fs, files, args.revision, args.per_cell, sources, args.workers), plan_path)
     elif args.step == "thumbs":
         run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out, args.workers)
+    elif args.step == "publish":
+        publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
     else:
         thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
         counts = assemble(pl.read_parquet(plan_path), thumbs, args.revision, args.out / "space")

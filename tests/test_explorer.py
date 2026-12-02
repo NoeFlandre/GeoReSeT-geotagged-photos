@@ -5,6 +5,7 @@ import numpy as np
 import polars as pl
 import pytest
 from fakes import FakeHub
+from photos_explorer.catalog import Catalog
 from PIL import Image
 
 from recovery import explorer
@@ -235,6 +236,9 @@ def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
     assert np.load(tmp_path / "space" / "vectors-lfm.npy").tolist() == [[1.0, 0.0]]
     meta = json.loads((tmp_path / "space" / "meta.json").read_text())
     assert meta == {"dataset": REPO, "revision": REV, "planned": 2, "photos": 1, "platforms": {"flickr": 1}}
+    # The Space reads what assemble writes.
+    photo = Catalog(tmp_path / "space").photo(0)
+    assert (photo.photo_id, photo.captions["lfm"], photo.score) == ("1", "LFM3-VL-2B one", 0.5)
 
 
 def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
@@ -246,3 +250,32 @@ def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
 def test_the_command_line_names_the_step_the_revision_and_the_part():
     args = explorer._parser().parse_args(["thumbs", "--revision", REV, "--out", "w", "--part", "3/8"])
     assert (args.step, args.revision, args.part, args.per_cell) == ("thumbs", REV, (3, 8), explorer.PER_CELL)
+
+
+class FakeSpaceApi:
+    def __init__(self):
+        self.uploads = []
+
+    def upload_folder(self, **kwargs):
+        self.uploads.append(kwargs)
+
+
+def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
+    api = FakeSpaceApi()
+    explorer.publish(api, tmp_path / "code", tmp_path / "sample", "me/space", REV)
+    code, data = api.uploads
+    assert (code["repo_id"], code["repo_type"], code["folder_path"]) == (
+        "me/space",
+        "space",
+        tmp_path / "code",
+    )
+    assert code["allow_patterns"] == explorer.SPACE_FILES
+    assert code["delete_patterns"] == explorer.SPACE_FILES
+    assert (data["folder_path"], data["path_in_repo"]) == (tmp_path / "sample", "data")
+    assert REV in data["commit_message"]
+
+
+def test_publish_without_a_sample_sends_only_the_code(tmp_path):
+    api = FakeSpaceApi()
+    explorer.publish(api, tmp_path / "code", None, "me/space", REV)
+    assert len(api.uploads) == 1
