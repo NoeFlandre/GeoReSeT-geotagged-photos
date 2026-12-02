@@ -252,6 +252,12 @@ def test_the_command_line_names_the_step_the_revision_and_the_part():
     assert (args.step, args.revision, args.part, args.per_cell) == ("thumbs", REV, (3, 8), explorer.PER_CELL)
 
 
+def test_the_work_folder_defaults_to_the_run_folder(monkeypatch):
+    monkeypatch.setenv("RECOVERY_ROOT", "run")
+    args = explorer._parser().parse_args(["all", "--revision", REV])
+    assert (str(args.out), args.parts, args.space) == ("run/explorer", 8, explorer.SPACE)
+
+
 class FakeSpaceApi:
     def __init__(self):
         self.uploads = []

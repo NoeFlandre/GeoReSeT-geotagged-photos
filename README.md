@@ -28,6 +28,7 @@ dispatch          caption workers on Grid'5000 GPUs until every shard is done ->
 caption           one caption worker (run by dispatch, one GPU)
 maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
 card              dataset card, statistics computed from the index           -> README.md of the dataset
+explorer          the sample of the explorer Space (plan, thumbs, assemble, publish) -> the Space and its data/
 verify            every file under 50 MB, every photo stored once            -> report, exit status 1 on failure
 ```
 
@@ -147,6 +148,22 @@ For example `landscape-score`, `landscape-mosaic preview --out <preview folder>`
 `card`, `verify`, `index-recovered --expected 2000`, and `mapillary-fetch --limit 2000` (with the Graph API token
 in `<token file>`, mode 600).
 
+### The explorer Space
+
+The [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-photos-explorer) shows a sample of about
+219,000 openly licensed photos: at most 24 per H3 cell of resolution 3, one of each platform before a second of
+any, with a WebP thumbnail, both captions and both caption embeddings each. One CPU job builds it from one commit
+of the dataset (about 1 hour: it reads every image shard once) and sends it, with the code of `space/`, to the
+Space:
+
+```bash
+oarsub -q abaca -p gpu_count=0 -l host=1,walltime=4:00 -O georeset-work/logs/%jobid%.out \
+    -E georeset-work/logs/%jobid%.err "bash georeset/scripts/g5k/cpu_job.sh explorer all --revision <commit> --workers 16"
+```
+
+`explorer publish --code-only --revision <commit>` updates the code alone. Only openly licensed photos are kept, each
+credited with a link to its source page (`src/recovery/attribution.py`); see `space/README.md`.
+
 ## Quick start (CPU steps)
 
 ```bash
@@ -176,6 +193,8 @@ PYTHONPATH=src uv run python -m recovery verify
 | `src/recovery/caption.py`, `model.txt`, `prompts/` | the caption worker, the model revision, the prompts |
 | `src/recovery/g5k/` | Grid'5000: pools and policy, OAR, site work folders, planning, the dispatcher, progress |
 | `src/recovery/maps.py`, `card.py`, `verify.py` | maps, dataset card, checks on the Hub |
+| `src/recovery/explorer.py`, `attribution.py` | the sample of the explorer Space; licenses and credits of the photos shown |
+| `space/` | the [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-photos-explorer): map, search, caption comparison (its own README) |
 | `src/recovery/shape.py`, `scan.py` | the 360° shape check; its flags in `meta/shape360_flags/` |
 | `src/recovery/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
 | `src/recovery/renumber.py`, `migrate_parts.py` | one-offs in progress (see STATUS.md) |
@@ -187,7 +206,7 @@ PYTHONPATH=src uv run python -m recovery verify
 ## Quality
 
 ```bash
-make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 7
+make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 7; the same for space/
 make mutate    # mutation testing with mutmut
 ```
 

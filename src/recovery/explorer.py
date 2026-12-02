@@ -14,7 +14,9 @@ pinned revision of the dataset, on Grid'5000 CPU jobs:
 `thumbs.parquet` (the thumbnails, same order), `vectors-<model>.npy` (the caption embeddings, float16, same
 order) and `meta.json` (the revision and the counts).
 
-Run:  HF_TOKEN=... python -m recovery explorer plan --revision <sha> --out <folder>
+`all` runs the four steps in one job (`--parts` thumbnail processes at once). On Grid'5000:
+
+    bash scripts/g5k/cpu_job.sh explorer all --revision <dataset commit> --workers 16
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import argparse
 import io
 import json
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +35,7 @@ import polars as pl
 from PIL import Image, UnidentifiedImageError
 
 from recovery import attribution, hub, layout, shards
+from recovery.config import work_root
 from recovery.hub import HubFs
 
 RESOLUTION = 3  # H3 cells of about 12,000 km2
@@ -286,32 +290,54 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery explorer", description=__doc__)
-    parser.add_argument("step", choices=("plan", "thumbs", "assemble", "publish"))
+    parser.add_argument("step", choices=("plan", "thumbs", "assemble", "publish", "all"))
     parser.add_argument("--revision", required=True, help="commit of the dataset to read")
-    parser.add_argument("--out", type=Path, required=True, help="work folder shared by the steps")
+    parser.add_argument(
+        "--out", type=Path, default=work_root() / "explorer", help="work folder shared by the steps"
+    )
     parser.add_argument("--per-cell", type=int, default=PER_CELL)
     parser.add_argument(
         "--part", type=shards.parse_part, default=(0, 1), help="i/n: this job's part of the shards"
     )
     parser.add_argument("--workers", type=int, default=hub.READ_WORKERS, help="files read at once")
+    parser.add_argument("--parts", type=int, default=8, help="all: thumbnail processes at once")
     parser.add_argument("--space", default=SPACE, help="publish: the Space to update")
     parser.add_argument("--code-only", action="store_true", help="publish: send the code, not the sample")
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    args = _parser().parse_args(argv)
+def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -> None:  # pragma: no cover
+    """Run one step with the options of the command line, `part` for the thumbnails."""
     api, fs = hub.connect()
     plan_path = args.out / "plan.parquet"
-    if args.step == "plan":
+    if step == "plan":
         files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
         sources = wikimedia_sources(LANDMARKS_ATTRIBUTION)
         _write(build_plan(fs, files, args.revision, args.per_cell, sources, args.workers), plan_path)
-    elif args.step == "thumbs":
-        run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out, args.workers)
-    elif args.step == "publish":
-        publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
-    else:
+    elif step == "thumbs":
+        run_thumbs(fs, pl.read_parquet(plan_path), part, args.revision, args.out, args.workers)
+    elif step == "assemble":
         thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
         counts = assemble(pl.read_parquet(plan_path), thumbs, args.revision, args.out / "space")
         print(json.dumps(counts), flush=True)
+    else:
+        publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    args = _parser().parse_args(argv)
+    if args.step != "all":
+        _step(args, args.step, args.part)
+        return
+    _step(args, "plan")
+    with ProcessPoolExecutor(args.parts) as pool:
+        list(
+            pool.map(
+                _step,
+                [args] * args.parts,
+                ["thumbs"] * args.parts,
+                [(i, args.parts) for i in range(args.parts)],
+            )
+        )
+    _step(args, "assemble")
+    _step(args, "publish")
