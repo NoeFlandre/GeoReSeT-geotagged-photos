@@ -33,7 +33,7 @@ from typing import Any, Protocol
 
 from huggingface_hub import HfApi
 
-from georeset_photos import hub
+from georeset_photos import hub, packs
 from georeset_photos.config import hf_token
 from georeset_photos.g5k import models, oar, status
 from georeset_photos.g5k.models import Profile
@@ -369,7 +369,9 @@ def run(
 
 def work_items(api: HubApi, profile: Profile) -> list[str]:
     """The Hub paths of the work items of a profile: photo shards, or the caption shards it embeds."""
-    return hub.list_shards(api) if profile.items == "data" else hub.list_files(api, f"{profile.items}/")
+    if profile.items == "data":
+        return hub.list_shards(api)
+    return [path for path in hub.list_files(api, f"{profile.items}/") if packs.is_single(path)]
 
 
 def order(paths: Sequence[str], finished: set[str], prefix: str = "data/") -> list[str]:
@@ -415,7 +417,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     pools, limits = (ABACA_POOLS, ABACA_LIMITS) if args.abaca_only else (POOLS, LIMITS)
     api = HfApi(token=hf_token())
     profile = models.PROFILES[args.model]
-    finished = {path.removeprefix(f"{profile.folder}/") for path in hub.list_files(api, f"{profile.folder}/")}
+    finished = {
+        path.removeprefix(f"{profile.folder}/")
+        for path in packs.expand(hub.list_files(api, f"{profile.folder}/"))
+    }
     dispatcher = Dispatcher(
         SshGrid(),
         api,
