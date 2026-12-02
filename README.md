@@ -4,8 +4,8 @@ Recovers the photos behind the public links of the geotagged photo table of the 
 Parquet on the Hugging Face Hub, and describes each one: SigLIP2 embeddings, a landscape score, and a one-paragraph
 caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5000.fr); a laptop only needs ssh.
 
-- Dataset (private, work in progress): https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos
-- Cluster viewer data (read only): https://huggingface.co/buckets/NoeFlandre/ananthu-data
+- Dataset: [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos)
+- Source photo table and cluster viewer data (read only): the `NoeFlandre/ananthu-data` bucket on the Hub
 
 **Work in progress and what is left: [STATUS.md](STATUS.md).** Read it first.
 
@@ -192,3 +192,24 @@ make mutate    # mutation testing with mutmut
 ```
 
 Run them on a Grid'5000 node too, for example in an Abaca CPU job.
+
+## Part of GeoReSeT
+
+GeoReSeT collects, filters and evaluates geolocated text and photos that describe the Earth's surface.
+It has three repositories, each with its dataset on the Hugging Face Hub:
+
+| Repository | Dataset | What it does |
+|---|---|---|
+| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance, translated and embedded. |
+| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos and describes each one: embeddings, a landscape score and a caption. |
+| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates the corpus: how well an LLM recovers the EUNIS habitat classes of a place from its text. |
+
+All heavy computation runs on [Grid'5000](https://www.grid5000.fr).
+
+## Citation
+
+If you use this code or its dataset, please cite it; see [`CITATION.cff`](CITATION.cff) (GitHub shows it under "Cite this repository").
+
+## License
+
+The code is released under the [MIT License](LICENSE). Every photo in the dataset keeps its own license, given per row and on the dataset card.
