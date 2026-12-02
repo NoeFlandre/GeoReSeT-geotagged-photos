@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "GeoReSeT geotagged photos"
+abstract: "Recovers the geotagged photos behind the GeoReSeT photo table, stores them as Parquet on the Hugging Face Hub, and describes each one with SigLIP2 embeddings, a landscape score and a caption."
+type: software
+authors:
+  - family-names: Flandre
+    given-names: Noé
+repository-code: "https://github.com/NoeFlandre/GeoReSeT-geotagged-photos"
+url: "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos"
+license: MIT
+version: "1.0.0"
+keywords: [GeoReSeT, geolocated text, OpenStreetMap, land use, remote sensing]
