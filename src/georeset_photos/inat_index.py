@@ -84,7 +84,7 @@ def _write(chunk: list[dict], schema: pa.Schema, folder: Path, number: int) -> t
     return local, f"index/{name}"
 
 
-def _refuse_existing(index_paths: list[str]) -> None:  # pragma: no cover
+def _refuse_existing(index_paths: list[str]) -> None:
     numbers = [shards.number(p) for p in index_paths]
     if any(number >= FIRST_PART for number in numbers):
         raise SystemExit(f"index parts from {FIRST_PART} on already exist: remove them before running again")

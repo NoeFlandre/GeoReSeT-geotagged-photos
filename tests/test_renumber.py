@@ -107,3 +107,16 @@ def test_a_shard_with_no_data_shard_of_its_platform_stays_where_it_is():
 
 def test_the_phases_run_in_order_and_all_runs_them_all():
     assert renumber.PHASES == ("copy-tmp", "copy-new", "rewrite", "delete-old", "delete-tmp", "verify", "all")
+
+
+def test_left_lists_the_old_names_still_present_that_no_new_name_replaces():
+    moves = {
+        "data/a.parquet": "data/x.parquet",
+        "data/b.parquet": "data/a.parquet",
+        "data/c.parquet": "data/y.parquet",
+    }
+    now = {"data/a.parquet", "data/b.parquet", "data/c.parquet", "data/x.parquet"}
+    news = set(moves.values())
+    # a is replaced by b's move, so only b and c are left behind
+    assert renumber._left(moves, now, news) == ["data/b.parquet", "data/c.parquet"]
+

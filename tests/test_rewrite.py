@@ -96,3 +96,13 @@ def test_rewrite_commits_each_file_when_the_commit_limit_is_one(tmp_path, hub_ro
         tmp_path / "work",
     )
     assert len(hub.uploads) == 2
+
+
+def test_part_shards_keeps_the_dropped_shards_that_belong_to_the_part():
+    drops = [
+        ("flickr", "1", "data/flickr/shard-00001.parquet"),
+        ("flickr", "2", "data/flickr/shard-00002.parquet"),
+    ]
+    assert rewrite._part_shards(drops, (1, 2)) == ["data/flickr/shard-00001.parquet"]
+    assert rewrite._part_shards(drops, (0, 2)) == ["data/flickr/shard-00002.parquet"]
+

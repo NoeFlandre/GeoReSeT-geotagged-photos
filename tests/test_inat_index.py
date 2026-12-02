@@ -2,6 +2,7 @@ import datetime as dt
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from georeset_photos import inat_index
 from georeset_photos.index import INDEX_ROWS_PER_PART
@@ -147,3 +148,14 @@ def test_parts_that_fill_exactly_end_without_an_empty_part(tmp_path):
     rows = list(inat_index.new_rows([_batch([1, 2, 3, 4])], known=set()))
     written = list(inat_index.write_parts(rows, SCHEMA, tmp_path, first=1000, rows_per_part=2))
     assert [repo for _, repo in written] == ["index/part-01000.parquet", "index/part-01001.parquet"]
+
+
+def test_refuse_existing_passes_when_no_part_from_the_first_number_exists():
+    inat_index._refuse_existing(["index/part-00000.parquet", "index/part-00062.parquet"])
+
+
+def test_refuse_existing_stops_when_a_part_from_the_first_number_on_exists():
+    first = f"index/part-{inat_index.FIRST_PART:05d}.parquet"
+    with pytest.raises(SystemExit, match="already exist"):
+        inat_index._refuse_existing(["index/part-00000.parquet", first])
+
