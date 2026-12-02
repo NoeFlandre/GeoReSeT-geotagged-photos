@@ -52,7 +52,7 @@ never captioned again.
 
 `python -m georeset_photos dispatch` keeps caption workers running on every suitable GPU of Grid'5000 until every photo
 shard has its caption file on the Hub. It runs in an Abaca CPU job on Nancy and reaches the other sites through
-their frontends over ssh. Each site has a work folder in its home (`~/georeset-work`):
+their frontends over ssh. Each site has a work folder in its home directory (`georeset-work`):
 
 ```
 queue/<source>/<shard>        shards waiting for a worker of the site
@@ -70,7 +70,7 @@ Every minute the dispatcher (`src/georeset_photos/g5k/plan.py` decides, `dispatc
   clusters on 4 sites; `--abaca-only`, so no default queue and no besteffort), at most 100 at once, keeping at most 2
   waiting jobs per cluster, and none the work left does not need;
 - prepares a site that lacks the caption environment (`scripts/g5k/prepare.sh`: the vLLM virtualenv packed as
-  one file and the model files, about 20 GB, under the 25 GB home quota);
+  one file and the model files, about 20 GB);
 - leaves a cluster alone for 2 hours after two of its workers ended without a shard.
 
 A worker (`scripts/g5k/caption_worker.sh`, then `python -m georeset_photos caption`) unpacks the environment on its
@@ -103,25 +103,25 @@ Check any time with `usagepolicycheck -t` on a frontend.
 Copy the code to Nancy (from a laptop, or any machine with the repository):
 
 ```bash
-rsync -az --delete --exclude .venv -e "ssh -J nflandre@access.grid5000.fr" ./ nflandre@nancy.grid5000.fr:georeset/
+rsync -az --delete --exclude .venv -e "ssh -J <login>@access.grid5000.fr" ./ <login>@<site>.grid5000.fr:georeset/
 ```
 
 Start the dispatcher (does nothing if one is running or waiting):
 
 ```bash
-ssh -J nflandre@access.grid5000.fr nflandre@nancy.grid5000.fr bash georeset/scripts/g5k/start.sh
+ssh -J <login>@access.grid5000.fr <login>@<site>.grid5000.fr bash georeset/scripts/g5k/start.sh
 ```
 
 Follow progress (refreshes every minute; Ctrl-C to leave, the run goes on):
 
 ```bash
-ssh -t -J nflandre@access.grid5000.fr nflandre@nancy.grid5000.fr 'TERM=xterm-256color watch -t -n 60 python3 georeset/src/georeset_photos/g5k/status.py georeset-work/status.json'
+ssh -t -J <login>@access.grid5000.fr <login>@<site>.grid5000.fr 'TERM=xterm-256color watch -t -n 60 python3 georeset/src/georeset_photos/g5k/status.py georeset-work/status.json'
 ```
 
 Stop everything: `oardel` the `gdisp` jobs on Nancy, then the `gcap-*` and `gprep` jobs on each site
 (`oarstat -u`). Shards claimed by a stopped worker go back to the queue at the next start.
 
-Logs: `~/georeset-work/logs/<job id>.{out,err}` on each site.
+Logs: `georeset-work/logs/<job id>.{out,err}` on each site.
 
 ### Other heavy steps
 
@@ -143,9 +143,9 @@ oarsub -q abaca -p gpu_count=0 -l host=1,walltime=1:00 -O georeset-work/logs/%jo
     -E georeset-work/logs/%jobid%.err "bash georeset/scripts/g5k/cpu_job.sh card"
 ```
 
-For example `landscape-score`, `landscape-mosaic preview --out ~/georeset-preview`, `landscape-mosaic publish`,
+For example `landscape-score`, `landscape-mosaic preview --out <preview folder>`, `landscape-mosaic publish`,
 `card`, `verify`, `index-recovered --expected 2000`, and `mapillary-fetch --limit 2000` (with the Graph API token
-in `~/georeset-mly-token`, mode 600).
+in `<token file>`, mode 600).
 
 ## Quick start (CPU steps)
 
