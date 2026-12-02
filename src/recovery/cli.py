@@ -77,11 +77,6 @@ COMMANDS: dict[str, Command] = {
     "reshard": Command(
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
-    "lfm-settings": Command(
-        "recovery.lfm_settings",
-        "set the sampling columns of the stored LFM caption rows to the sampling LFM ran with",
-        takes_options=False,
-    ),
     "rename-assets": Command(
         "recovery.assets_rename",
         "the asset files under one name pattern, and caption reports with metadata (dry run by default)",
