@@ -120,7 +120,7 @@ class Calibration:
 def logits(embeddings: np.ndarray, prompts: Prompts) -> np.ndarray:
     """scale * cosine + bias of each embedding row against each prompt: shape (rows, prompts), float64."""
     rows = np.asarray(embeddings, dtype=np.float64)
-    unit_rows = rows / np.clip(np.linalg.norm(rows, axis=1, keepdims=True), 1e-12, None)
+    unit_rows = embed.normalise(rows)
     return prompts.scale * (unit_rows @ prompts.vectors.T) + prompts.bias
 
 

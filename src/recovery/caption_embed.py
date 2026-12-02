@@ -24,6 +24,7 @@ import pyarrow.parquet as pq
 
 from recovery import caption, hub, layout, shards
 from recovery.config import work_root
+from recovery.embed import normalise
 from recovery.g5k.worksite import WorkSite
 from recovery.hub import HubApi, HubFs
 from recovery.schema import ALL_SOURCES
@@ -84,11 +85,6 @@ class HarrierEncoder:  # pragma: no cover
 def instructed(captions: Sequence[str]) -> list[str]:
     """Each caption with the corpus instruction in front of it."""
     return [INSTRUCTION + caption for caption in captions]
-
-
-def normalise(vectors: np.ndarray) -> np.ndarray:
-    """Each row scaled to length one; a zero row stays zero."""
-    return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
 
 
 def embedding_table(platforms: list[str], photo_ids: list[str], vectors: np.ndarray) -> pa.Table:
