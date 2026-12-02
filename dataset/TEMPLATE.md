@@ -92,6 +92,8 @@ Every table joins on `platform` and `photo_id`.
 | `shape360` | photo | photos that look like 360° panoramas |
 | `index` | link | every link of the source table, stored or not, and why |
 
+The other folders: `assets/` holds the maps (`photos_*`, `captions_*` and `scores_landscape_*` files), `flags/` the 360° check of the shapes, `audits/` the reports on the platforms, and `card_cache/` the cache this card is built from (not data). In every folder, `inaturalist` means the landscape selection described below.
+
 ## Photos
 
 {platform_table}
