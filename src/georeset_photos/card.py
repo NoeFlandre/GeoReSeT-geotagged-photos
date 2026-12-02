@@ -18,7 +18,7 @@ from typing import Any
 import polars as pl
 from huggingface_hub import HfApi, HfFileSystem
 
-from georeset_photos import hub, layout
+from georeset_photos import hub, layout, packs
 from georeset_photos.config import hf_token, work_root
 from georeset_photos.hub import HubApi, HubFs
 from georeset_photos.landscape_score import SCORE, load_thresholds
@@ -565,7 +565,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         read_index(each, hub.list_files(api, "index/")),
         read_shape(each, shape_files),
         scores,
-        {path.removeprefix(gemma) for path in gemma_blobs},
+        {path.removeprefix(gemma) for path in packs.expand(gemma_blobs)},
         gemma_lengths,
         lfm_lengths,
     )

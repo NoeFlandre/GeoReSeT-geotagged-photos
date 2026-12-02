@@ -67,6 +67,11 @@ COMMANDS: dict[str, Command] = {
         "move the flags and the card caches to folders of parts, and rename the shape360 parts (one-off)",
         takes_options=False,
     ),
+    "pack": Command(
+        "georeset_photos.pack",
+        "fold the small per-shard files of the derived tables into packs, on a Hub pull request (CPU)",
+        takes_options=True,
+    ),
     "platform-density": Command(
         "georeset_photos.platform_density",
         "photos per H3 cell of each platform against the cap of 1,000 (CPU)",

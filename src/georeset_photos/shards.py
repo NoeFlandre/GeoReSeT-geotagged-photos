@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from georeset_photos import hub
+from georeset_photos import hub, packs
 from georeset_photos.hub import CommitBuffer, HubApi
 
 
@@ -61,7 +61,13 @@ def add_options(parser: argparse.ArgumentParser) -> None:
 
 
 def _done_names(api: HubApi, out_folder: str, source: str) -> set[str]:
-    return {Path(p).name for p in hub.list_files(api, f"{out_folder}/{source}/")}
+    """The single file names that the outputs of a source cover: a pack covers its range."""
+    return packs.done_names(hub.list_files(api, f"{out_folder}/{source}/"))
+
+
+def _singles(api: HubApi, listing: str) -> list[str]:
+    """The single-shard files of a Hub folder: packs are never inputs."""
+    return [path for path in hub.list_files(api, listing) if packs.is_single(path)]
 
 
 def run_shards(
@@ -81,7 +87,8 @@ def run_shards(
     reverse: bool = False,
 ) -> int:
     """Build the output of every shard in `listing` (a Hub folder) that is in `part` and has no file in
-    `out_folder/<source>/` yet. Each output is staged under work and committed in batches of `commit_bytes`.
+    `out_folder/<source>/` yet (a pack there covers its range; packs in `listing` are never inputs).
+    Each output is staged under work and committed in batches of `commit_bytes`.
 
     `build` takes the repo paths of up to `batch` shards and returns their output tables, in order.
     No new batch starts once the budget is spent. Returns the shards built.
@@ -89,7 +96,7 @@ def run_shards(
     ends_at = deadline(budget_s)
     done = _done_names(api, out_folder, source)
     buffer = CommitBuffer(api, label, limit=commit_bytes)
-    pending = todo(hub.list_files(api, listing), done, part)
+    pending = todo(_singles(api, listing), done, part)
     count = 0
     ordered = list(reversed(pending)) if reverse else pending
     for start in range(0, len(ordered), batch):

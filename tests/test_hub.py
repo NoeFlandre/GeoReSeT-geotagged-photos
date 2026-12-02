@@ -219,7 +219,7 @@ class _FlakyHub(FakeHub):
         self.error = error
         self.attempts = 0
 
-    def create_commit(self, repo_id, operations, *, commit_message, repo_type=None):
+    def create_commit(self, repo_id, operations, *, commit_message, repo_type=None, revision=None):
         self.attempts += 1
         if self.attempts <= self.refusals:
             raise self.error
@@ -305,7 +305,9 @@ def test_list_files_asks_the_hub_only_for_the_folder_of_the_prefix(hub_root):
     asked = []
 
     class Api(FakeHub):
-        def list_repo_tree(self, repo_id, *, path_in_repo=None, recursive=False, repo_type=None):
+        def list_repo_tree(
+            self, repo_id, *, path_in_repo=None, recursive=False, repo_type=None, revision=None
+        ):
             asked.append((path_in_repo, recursive))
             return [
                 SimpleNamespace(path=f"{path_in_repo}/{name}")
@@ -320,7 +322,9 @@ def test_list_files_asks_the_hub_only_for_the_folder_of_the_prefix(hub_root):
 
 def test_list_files_of_a_folder_that_is_not_on_the_hub_is_empty(hub_root):
     class Api(FakeHub):
-        def list_repo_tree(self, repo_id, *, path_in_repo=None, recursive=False, repo_type=None):
+        def list_repo_tree(
+            self, repo_id, *, path_in_repo=None, recursive=False, repo_type=None, revision=None
+        ):
             raise EntryNotFoundError("no such folder")
 
     assert hub.list_files(Api(hub_root), "embeddings/wikimedia/") == []

@@ -51,10 +51,17 @@ class HubApi(Protocol):
         path_in_repo: str | None = None,
         recursive: bool = False,
         repo_type: str | None = None,
+        revision: str | None = None,
     ) -> Iterable[Any]: ...
 
     def create_commit(
-        self, repo_id: str, operations: list[Any], *, commit_message: str, repo_type: str | None = None
+        self,
+        repo_id: str,
+        operations: list[Any],
+        *,
+        commit_message: str,
+        repo_type: str | None = None,
+        revision: str | None = None,
     ) -> object: ...
 
 

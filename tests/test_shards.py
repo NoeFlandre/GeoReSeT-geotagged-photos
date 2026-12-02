@@ -100,3 +100,31 @@ def test_run_shards_builds_the_shards_in_batches(tmp_path, hub_root, write_table
 def test_number_reads_the_number_of_a_shard_or_part_file_name():
     assert shards.number("data/x/shard-00042.parquet") == 42
     assert shards.number("part-01000.parquet") == 1000
+
+
+def test_run_shards_counts_a_pack_as_done_and_never_builds_from_one(tmp_path, hub_root, write_table):
+    import pyarrow as pa
+    from fakes import FakeHub
+
+    for n in (1, 2, 3):
+        write_table(hub_root / f"captions/m/flickr/shard-{n:05d}.parquet", {"photo_id": [str(n)]})
+    write_table(hub_root / "captions/m/flickr/shards-00004-00005.parquet", {"photo_id": ["4", "5"]})
+    write_table(hub_root / "out/flickr/shards-00001-00002.parquet", {"photo_id": ["1", "2"]})
+    built = []
+
+    def build(paths):
+        built.extend(paths)
+        return [pa.table({"photo_id": [Path(p).stem]}) for p in paths]
+
+    shards.run_shards(
+        FakeHub(hub_root),
+        "flickr",
+        build=build,
+        listing="captions/m/flickr/",
+        out_folder="out",
+        work=tmp_path / "w",
+        label="test",
+        verb="built",
+        commit_bytes=10**9,
+    )
+    assert built == ["captions/m/flickr/shard-00003.parquet"]
