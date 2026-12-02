@@ -12,7 +12,12 @@ from recovery.attribution import License
         ("CC BY-SA 4.0", "by-sa", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
         ("CC BY SA 3.0", "by-sa", "CC BY-SA 3.0", "https://creativecommons.org/licenses/by-sa/3.0/"),
         ("CC BY 2.0", "by", "CC BY 2.0", "https://creativecommons.org/licenses/by/2.0/"),
-        ("CC BY-NC-SA 2.0", "by-nc-sa", "CC BY-NC-SA 2.0", "https://creativecommons.org/licenses/by-nc-sa/2.0/"),
+        (
+            "CC BY-NC-SA 2.0",
+            "by-nc-sa",
+            "CC BY-NC-SA 2.0",
+            "https://creativecommons.org/licenses/by-nc-sa/2.0/",
+        ),
         ("cc_by_nc_nd", "by-nc-nd", "CC BY-NC-ND", "https://creativecommons.org/licenses/by-nc-nd/4.0/"),
         ("CC-BY-4.0", "by", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
         ("CC0", "cc0", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),

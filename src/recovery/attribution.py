@@ -47,9 +47,14 @@ PLATFORMS: dict[str, Platform] = {
         "Wikimedia Commons", "https://commons.wikimedia.org", None, "Author on Wikimedia Commons"
     ),
     "iwildcam": Platform(
-        "iWildCam", "https://github.com/visipedia/iwildcam_comp", None, "Wildlife Conservation Society, iWildCam"
+        "iWildCam",
+        "https://github.com/visipedia/iwildcam_comp",
+        None,
+        "Wildlife Conservation Society, iWildCam",
     ),
-    "snapshotusa": Platform("Snapshot USA", "https://www.snapshot-usa.org", None, "Snapshot USA contributors"),
+    "snapshotusa": Platform(
+        "Snapshot USA", "https://www.snapshot-usa.org", None, "Snapshot USA contributors"
+    ),
     "wildobs": Platform("WildObs", "https://wildobs.org.au", None, "WildObs contributors"),
     "wildlife_insights": Platform(
         "Wildlife Insights", "https://www.wildlifeinsights.org", None, "Wildlife Insights contributors"
