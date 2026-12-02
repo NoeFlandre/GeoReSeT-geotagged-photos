@@ -10,7 +10,7 @@ from typing import Any
 
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
-from recovery.hub import REPO
+from georeset_photos.hub import REPO
 
 
 class FakeHub:

@@ -1,11 +1,7 @@
 import h3.api.basic_int as h3_int
 import numpy as np
 
-from recovery import caption_pca, layout, maps
-
-
-def _children(parent: int, n: int) -> list[int]:
-    return [int(c) for c in list(h3_int.cell_to_children(parent, maps.CELL_RESOLUTION))[:n]]
+from georeset_photos import caption_pca, layout, maps
 
 
 def test_thin_cells_weigh_less_in_the_axes_and_are_drawn_fainter():

@@ -1,4 +1,4 @@
-from recovery import layout
+from georeset_photos import layout
 
 
 def test_a_flat_folder_holds_each_source_directly():

@@ -2,9 +2,10 @@ from datetime import date
 
 import polars as pl
 from fakes import FakeHub
+from tables import card_index
 
-from recovery import card, landscape_score
-from recovery.hub import parse_each
+from georeset_photos import card, landscape_score
+from georeset_photos.hub import parse_each
 
 SCORES = pl.DataFrame(
     {
@@ -36,17 +37,7 @@ def test_landscape_score_table_without_thresholds_has_no_rows():
 
 
 def test_render_fills_the_landscape_placeholders():
-    index = pl.DataFrame(
-        {
-            "platform": ["flickr"],
-            "photo_id": ["1"],
-            "status": ["ok"],
-            "bytes": [1],
-            "license": ["CC0"],
-            "embedded": [True],
-            "shard": ["flickr/shard-00000.parquet"],
-        }
-    )
+    index = card_index()
     text = card.render(
         index,
         "{landscape_scored} scored\n{landscape_score_table}",
@@ -62,17 +53,7 @@ def test_write_card_reads_the_scores_and_the_thresholds_beside_the_index(tmp_pat
     work = tmp_path / "work"
     (work / "index").mkdir(parents=True)
     (work / "scores" / "flickr").mkdir(parents=True)
-    pl.DataFrame(
-        {
-            "platform": ["flickr"],
-            "photo_id": ["1"],
-            "status": ["ok"],
-            "bytes": [1],
-            "license": ["CC0"],
-            "embedded": [True],
-            "shard": ["flickr/shard-00000.parquet"],
-        }
-    ).write_parquet(work / "index" / "part-00000.parquet")
+    card_index().write_parquet(work / "index" / "part-00000.parquet")
     SCORES.filter(pl.col("platform") == "flickr").write_parquet(
         work / "scores" / "flickr" / "shard-00000.parquet"
     )
@@ -90,17 +71,7 @@ def test_write_card_reads_the_scores_and_the_thresholds_beside_the_index(tmp_pat
 def test_write_card_without_scores_or_thresholds_leaves_the_table_empty(tmp_path):
     folder = tmp_path / "index"
     folder.mkdir()
-    pl.DataFrame(
-        {
-            "platform": ["flickr"],
-            "photo_id": ["1"],
-            "status": ["ok"],
-            "bytes": [1],
-            "license": ["CC0"],
-            "embedded": [True],
-            "shard": ["flickr/shard-00000.parquet"],
-        }
-    ).write_parquet(folder / "part-00000.parquet")
+    card_index().write_parquet(folder / "part-00000.parquet")
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{landscape_scored}", encoding="utf-8")

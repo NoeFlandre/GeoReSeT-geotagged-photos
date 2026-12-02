@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from recovery import download
+from georeset_photos import download
 
 
 def _item(url: str = "https://example.org/a.jpg") -> dict:
@@ -21,7 +21,7 @@ class ScriptedRunner:
         self.script = list(script)
         self.calls = 0
 
-    def __call__(self, cmd, capture_output, text):
+    def __call__(self, cmd, **_):
         self.calls += 1
         code, http, ctype, body = self.script.pop(0)
         out = Path(cmd[cmd.index("-o") + 1])

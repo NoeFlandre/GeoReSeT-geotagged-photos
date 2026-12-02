@@ -1,10 +1,10 @@
 import json
 from datetime import datetime, timedelta
 
-from recovery.g5k import status
-from recovery.g5k.oar import Job
-from recovery.g5k.plan import SiteView
-from recovery.g5k.policy import PARIS
+from georeset_photos.g5k import status
+from georeset_photos.g5k.oar import Job
+from georeset_photos.g5k.plan import SiteView
+from georeset_photos.g5k.policy import PARIS
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=PARIS)
 ITEMS = ["flickr/a", "flickr/b", "kartaview/c", "kartaview/d"]

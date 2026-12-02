@@ -3,8 +3,8 @@ import pyarrow as pa
 import pytest
 from fakes import FakeHub
 
-from recovery import index_recovered
-from recovery.index_recovered import NO_LINK
+from georeset_photos import index_recovered
+from georeset_photos.index_recovered import NO_LINK
 
 
 def _index(rows):
@@ -72,8 +72,8 @@ def test_run_commits_nothing_when_the_count_is_not_the_expected_one(tmp_path, wr
 
 def test_main_reads_the_expected_count(tmp_path, write_table, monkeypatch):
     hub = _hub(tmp_path, write_table)
-    monkeypatch.setattr("recovery.hub.HfApi", lambda token: hub)
-    monkeypatch.setattr("recovery.hub.HfFileSystem", lambda token: hub)
+    monkeypatch.setattr("georeset_photos.hub.HfApi", lambda token: hub)
+    monkeypatch.setattr("georeset_photos.hub.HfFileSystem", lambda token: hub)
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
     index_recovered.main(["--expected", "1"])
     assert len(hub.uploads) == 1

@@ -2,7 +2,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fakes import FakeHub
 
-from recovery import layout, rewrite
+from georeset_photos import layout, rewrite
 
 
 def _table(rows, metadata=None):

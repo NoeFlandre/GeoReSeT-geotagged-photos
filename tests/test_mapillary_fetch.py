@@ -9,8 +9,8 @@ import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 
-from recovery import mapillary_fetch as fetch
-from recovery.schema import SCHEMA
+from georeset_photos import mapillary_fetch as fetch
+from georeset_photos.schema import SCHEMA
 
 
 def _source(rows):
@@ -175,7 +175,7 @@ def test_parser_has_a_limit_of_2000_by_default():
 def test_graph_thumb_url_asks_the_graph_api_for_the_thumbnail(monkeypatch):
     asked = []
 
-    def urlopen(url, timeout):
+    def urlopen(url, **_):
         asked.append(url)
         return io.BytesIO(json.dumps({"id": "7", "thumb_1024_url": "https://cdn/x.jpg"}).encode())
 
@@ -186,7 +186,7 @@ def test_graph_thumb_url_asks_the_graph_api_for_the_thumbnail(monkeypatch):
 
 
 def test_image_bytes_reads_the_thumbnail(monkeypatch):
-    monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"jpeg"))
+    monkeypatch.setattr(fetch.urllib.request, "urlopen", lambda url, **_: io.BytesIO(b"jpeg"))
     assert fetch.image_bytes("https://cdn/x.jpg") == b"jpeg"
 
 

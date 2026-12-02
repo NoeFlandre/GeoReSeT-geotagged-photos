@@ -2,7 +2,7 @@ import numpy as np
 import pyarrow.parquet as pq
 from fakes import FakeHub
 
-from recovery import caption_embed
+from georeset_photos import caption_embed
 
 INSTRUCTION = "Instruct: Identify the land use or land cover described\nQuery: "
 
@@ -87,7 +87,7 @@ def test_the_parser_takes_the_landscape_subset_too():
 
 
 def test_the_queue_worker_embeds_each_claimed_caption_shard_into_its_outbox(tmp_path, hub_root, write_table):
-    from recovery.g5k.worksite import WorkSite
+    from georeset_photos.g5k.worksite import WorkSite
 
     shard = write_table(
         tmp_path / "c.parquet", {"platform": ["flickr"], "photo_id": ["1"], "caption": ["a cat"]}
@@ -105,7 +105,7 @@ def test_the_queue_worker_embeds_each_claimed_caption_shard_into_its_outbox(tmp_
 
 
 def test_work_queue_waits_while_the_queue_is_empty_and_stops_after_idle_s(tmp_path, hub_root):
-    from recovery.g5k.worksite import WorkSite
+    from georeset_photos.g5k.worksite import WorkSite
 
     waits = []
     site = WorkSite(tmp_path / "work")
@@ -116,7 +116,7 @@ def test_work_queue_waits_while_the_queue_is_empty_and_stops_after_idle_s(tmp_pa
 
 
 def test_work_queue_stops_at_the_deadline_without_claiming(tmp_path, hub_root):
-    from recovery.g5k.worksite import WorkSite
+    from georeset_photos.g5k.worksite import WorkSite
 
     site = WorkSite(tmp_path / "work")
     site.enqueue(["flickr/shard-00000.parquet"])

@@ -32,8 +32,8 @@ explorer          the sample of the explorer Space (plan, thumbs, assemble, publ
 verify            every file under 50 MB, every photo stored once            -> report, exit status 1 on failure
 ```
 
-Every step is a command: `python -m recovery <command>`. `python -m recovery` lists them, and
-`python -m recovery <command> --help` shows the options of one. Inputs and work files come from the environment:
+Every step is a command: `python -m georeset_photos <command>`. `python -m georeset_photos` lists them, and
+`python -m georeset_photos <command> --help` shows the options of one. Inputs and work files come from the environment:
 `AUDIT_ROOT` (folder with `raw/`, `ananthu/`, `data/photos/`), `RECOVERY_ROOT` (work folder), `HF_TOKEN` (write
 token, never committed).
 
@@ -51,7 +51,7 @@ never captioned again.
 
 ### Captions
 
-`python -m recovery dispatch` keeps caption workers running on every suitable GPU of Grid'5000 until every photo
+`python -m georeset_photos dispatch` keeps caption workers running on every suitable GPU of Grid'5000 until every photo
 shard has its caption file on the Hub. It runs in an Abaca CPU job on Nancy and reaches the other sites through
 their frontends over ssh. Each site has a work folder in its home directory (`georeset-work`):
 
@@ -62,19 +62,19 @@ outbox/<source>/<shard>       finished caption files, waiting for the dispatcher
 READY                         version of the prepared caption environment of the site
 ```
 
-Every minute the dispatcher (`src/recovery/g5k/plan.py` decides, `dispatch.py` acts):
+Every minute the dispatcher (`src/georeset_photos/g5k/plan.py` decides, `dispatch.py` acts):
 
 - gives the shards of ended workers back to their queue, and keeps a dozen shards queued per running worker,
   taking shards back from sites with no running worker so the end of the run is never stuck on one site;
 - collects the outboxes and commits their captions to the Hub every 10 minutes;
-- submits one-GPU workers on the Abaca pools of `src/recovery/g5k/policy.py` (NVIDIA, bfloat16, 40 GB or more: 31
+- submits one-GPU workers on the Abaca pools of `src/georeset_photos/g5k/policy.py` (NVIDIA, bfloat16, 40 GB or more: 31
   clusters on 4 sites; `--abaca-only`, so no default queue and no besteffort), at most 100 at once, keeping at most 2
   waiting jobs per cluster, and none the work left does not need;
 - prepares a site that lacks the caption environment (`scripts/g5k/prepare.sh`: the vLLM virtualenv packed as
   one file and the model files, about 20 GB);
 - leaves a cluster alone for 2 hours after two of its workers ended without a shard.
 
-A worker (`scripts/g5k/caption_worker.sh`, then `python -m recovery caption`) unpacks the environment on its
+A worker (`scripts/g5k/caption_worker.sh`, then `python -m georeset_photos caption`) unpacks the environment on its
 node, copies the model into memory, and sizes vLLM to its GPU: 256 sequences at once on 40-48 GB, 512 on 80-96 GB,
 768 on 140 GB, with twice as many photos per call, made of whole shards. The next shards are read from the Hub
 and decoded while the GPU works. It stops claiming 20 minutes before its 4-hour walltime, or after 5 minutes
@@ -116,7 +116,7 @@ ssh -J <login>@access.grid5000.fr <login>@<site>.grid5000.fr bash georeset/scrip
 Follow progress (refreshes every minute; Ctrl-C to leave, the run goes on):
 
 ```bash
-ssh -t -J <login>@access.grid5000.fr <login>@<site>.grid5000.fr 'TERM=xterm-256color watch -t -n 60 python3 georeset/src/recovery/g5k/status.py georeset-work/status.json'
+ssh -t -J <login>@access.grid5000.fr <login>@<site>.grid5000.fr 'TERM=xterm-256color watch -t -n 60 python3 georeset/src/georeset_photos/g5k/status.py georeset-work/status.json'
 ```
 
 Stop everything: `oardel` the `gdisp` jobs on Nancy, then the `gcap-*` and `gprep` jobs on each site
@@ -162,42 +162,42 @@ oarsub -q abaca -p gpu_count=0 -l host=1,walltime=4:00 -O georeset-work/logs/%jo
 ```
 
 `explorer publish --code-only --revision <commit>` updates the code alone. Only openly licensed photos are kept, each
-credited with a link to its source page (`src/recovery/attribution.py`); see `space/README.md`.
+credited with a link to its source page (`src/georeset_photos/attribution.py`); see `space/README.md`.
 
 ## Quick start (CPU steps)
 
 ```bash
 uv sync
 export AUDIT_ROOT=/path/to/inputs RECOVERY_ROOT=/path/to/work HF_TOKEN=...
-PYTHONPATH=src uv run python -m recovery manifest
-PYTHONPATH=src uv run python -m recovery fetch --source mapillary --workers 16
-PYTHONPATH=src uv run python -m recovery embed --source mapillary
-PYTHONPATH=src uv run python -m recovery index
-PYTHONPATH=src uv run python -m recovery card
-PYTHONPATH=src uv run python -m recovery verify
+PYTHONPATH=src uv run python -m georeset_photos manifest
+PYTHONPATH=src uv run python -m georeset_photos fetch --source mapillary --workers 16
+PYTHONPATH=src uv run python -m georeset_photos embed --source mapillary
+PYTHONPATH=src uv run python -m georeset_photos index
+PYTHONPATH=src uv run python -m georeset_photos card
+PYTHONPATH=src uv run python -m georeset_photos verify
 ```
 
 ## Layout
 
 | path | what |
 |---|---|
-| `src/recovery/cli.py` | the commands: `python -m recovery <command>` |
-| `src/recovery/config.py` | input and work folders and the token, from the environment |
-| `src/recovery/schema.py` | Parquet columns, Hugging Face features (`Image` for the photo bytes), size limits |
-| `src/recovery/hub.py` | every read and write on the dataset repo; batched commits |
-| `src/recovery/manifest.py`, `landscape.py` | the photos with a public link; the iNaturalist landscape subset |
-| `src/recovery/download.py`, `fetch.py` | one download with retries; shards of images |
-| `src/recovery/mapillary_fetch.py`, `index_recovered.py` | the mapillary:// photos through the Graph API |
-| `src/recovery/embed.py`, `landscape_embeddings.py` | SigLIP2 embeddings |
-| `src/recovery/landscape_score.py`, `landscape_mosaic.py` | landscape score and its mosaics |
-| `src/recovery/caption.py`, `model.txt`, `prompts/` | the caption worker, the model revision, the prompts |
-| `src/recovery/g5k/` | Grid'5000: pools and policy, OAR, site work folders, planning, the dispatcher, progress |
-| `src/recovery/maps.py`, `card.py`, `verify.py` | maps, dataset card, checks on the Hub |
-| `src/recovery/explorer.py`, `attribution.py` | the sample of the explorer Space; licenses and credits of the photos shown |
+| `src/georeset_photos/cli.py` | the commands: `python -m georeset_photos <command>` |
+| `src/georeset_photos/config.py` | input and work folders and the token, from the environment |
+| `src/georeset_photos/schema.py` | Parquet columns, Hugging Face features (`Image` for the photo bytes), size limits |
+| `src/georeset_photos/hub.py` | every read and write on the dataset repo; batched commits |
+| `src/georeset_photos/manifest.py`, `landscape.py` | the photos with a public link; the iNaturalist landscape subset |
+| `src/georeset_photos/download.py`, `fetch.py` | one download with retries; shards of images |
+| `src/georeset_photos/mapillary_fetch.py`, `index_recovered.py` | the mapillary:// photos through the Graph API |
+| `src/georeset_photos/embed.py`, `landscape_embeddings.py` | SigLIP2 embeddings |
+| `src/georeset_photos/landscape_score.py`, `landscape_mosaic.py` | landscape score and its mosaics |
+| `src/georeset_photos/caption.py`, `model.txt`, `prompts/` | the caption worker, the model revision, the prompts |
+| `src/georeset_photos/g5k/` | Grid'5000: pools and policy, OAR, site work folders, planning, the dispatcher, progress |
+| `src/georeset_photos/maps.py`, `card.py`, `verify.py` | maps, dataset card, checks on the Hub |
+| `src/georeset_photos/explorer.py`, `attribution.py` | the sample of the explorer Space; licenses and credits of the photos shown |
 | `space/` | the [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer): map, search, caption comparison (its own README) |
-| `src/recovery/shape.py`, `scan.py` | the 360° shape check; its flags in `meta/shape360_flags/` |
-| `src/recovery/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
-| `src/recovery/renumber.py`, `migrate_parts.py` | one-offs in progress (see STATUS.md) |
+| `src/georeset_photos/shape.py`, `scan.py` | the 360° shape check; its flags in `meta/shape360_flags/` |
+| `src/georeset_photos/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
+| `src/georeset_photos/renumber.py`, `migrate_parts.py` | one-offs in progress (see STATUS.md) |
 | `scripts/g5k/` | job scripts: dispatcher, worker, site preparation, CPU steps; `caption-env/` (vLLM) |
 | `dataset/TEMPLATE.md` | prose of the dataset card |
 | `tests/` | tests, no network (an in-memory hub in `tests/fakes.py`) |
@@ -206,7 +206,7 @@ PYTHONPATH=src uv run python -m recovery verify
 ## Quality
 
 ```bash
-make check     # ruff format and lint, ty, pytest with 100% branch coverage, CRAP < 7; the same for space/
+make check     # ruff, vulture (dead code), pylint (duplicate code), ty, pytest with 100% branch coverage, CRAP < 7; the same for space/
 make mutate    # mutation testing with mutmut
 ```
 

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from recovery import config
+from georeset_photos import config
 
 
 def test_audit_root_defaults_to_current_folder(monkeypatch):

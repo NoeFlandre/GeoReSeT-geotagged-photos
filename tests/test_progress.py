@@ -1,6 +1,6 @@
 import io
 
-from recovery.progress import Progress
+from georeset_photos.progress import Progress
 
 
 class Clock:

@@ -1,8 +1,8 @@
 """The photos of the sample, as the Space reads them.
 
-The folder holds what `python -m recovery explorer assemble` writes: `photos.parquet` (one row per photo,
-in H3 cell order), `thumbs.parquet` (a WebP thumbnail per photo, same order), `vectors-<model>.npy` (the
-caption embeddings, same order) and `meta.json` (the dataset revision). A photo is known by its row number.
+The folder holds what `python -m georeset_photos explorer assemble` writes: `photos.parquet` (one row per
+photo, in H3 cell order), `thumbs.parquet` (a WebP thumbnail per photo, same order), `vectors-<model>.npy`
+(the caption embeddings, same order) and `meta.json` (the dataset revision). A photo is known by its row.
 """
 
 from __future__ import annotations

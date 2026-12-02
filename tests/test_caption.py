@@ -1,18 +1,17 @@
 import hashlib
 import io
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 from PIL import Image
+from tables import photo_table, put
 
-from recovery import caption, embed, shards
-from recovery.caption import Completion, Settings
-from recovery.g5k.worksite import WorkSite
+from georeset_photos import caption, embed, shards
+from georeset_photos.caption import Completion, Settings
+from georeset_photos.g5k.worksite import WorkSite
 
 SETTINGS = Settings(prompt_version="caption-v1", prompt="P", code_commit="abc", max_new_tokens=2, cap=8)
-IMAGE_STRUCT = pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
 
 
 def _decoded(photos):
@@ -45,25 +44,6 @@ class FakeCaptioner:
             )
             for image, seed in zip(images, seeds, strict=True)
         ]
-
-
-def _photo_table(rows) -> pa.Table:
-    """A photo shard: rows of (platform, photo_id, status, image bytes or None)."""
-    platform, photo_id, status, image = zip(*rows, strict=True)
-    images = [None if b is None else {"bytes": b, "path": "x.jpg"} for b in image]
-    return pa.table(
-        {
-            "platform": list(platform),
-            "photo_id": list(photo_id),
-            "status": list(status),
-            "image": pa.array(images, type=IMAGE_STRUCT),
-        }
-    )
-
-
-def _put(path, table) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, path)
 
 
 @pytest.mark.parametrize("version", caption.PROMPT_VERSIONS)
@@ -142,7 +122,7 @@ def test_a_caption_still_cut_at_the_cap_is_kept_with_its_reason():
 
 
 def test_caption_batch_has_one_row_per_photo_with_an_image():
-    table = _photo_table(
+    table = photo_table(
         [("flickr", "1", "ok", _jpeg()), ("flickr", "2", "ok", None), ("flickr", "3", "http_404", None)]
     )
     out = caption.caption_batch(
@@ -171,8 +151,8 @@ def test_the_model_comes_from_its_file():
 def test_caption_batch_makes_one_call_for_all_its_shards_and_splits_the_rows_back():
     captioner = FakeCaptioner()
     batch = [
-        ("flickr/shard-00000.parquet", caption.prepare(_photo_table([("flickr", "1", "ok", _jpeg())]))),
-        ("flickr/shard-00001.parquet", caption.prepare(_photo_table([("flickr", "2", "ok", _jpeg())] * 2))),
+        ("flickr/shard-00000.parquet", caption.prepare(photo_table([("flickr", "1", "ok", _jpeg())]))),
+        ("flickr/shard-00001.parquet", caption.prepare(photo_table([("flickr", "2", "ok", _jpeg())] * 2))),
     ]
     tables = caption.caption_batch(captioner, batch, SETTINGS)
     assert len(captioner.calls) == 1
@@ -183,7 +163,7 @@ def test_caption_batch_makes_one_call_for_all_its_shards_and_splits_the_rows_bac
 def _hub_with_shards(tmp_path, count, photos=1):
     for n in range(count):
         rows = [("flickr", f"{n}-{k}", "ok", _jpeg()) for k in range(photos)]
-        _put(tmp_path / "hub" / f"data/flickr/shard-{n:05d}.parquet", _photo_table(rows))
+        put(tmp_path / "hub" / f"data/flickr/shard-{n:05d}.parquet", photo_table(rows))
     return FakeHub(tmp_path / "hub")
 
 

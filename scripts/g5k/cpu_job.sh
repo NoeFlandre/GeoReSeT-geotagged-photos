@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Runs one pipeline command in a Grid'5000 CPU job: python -m recovery COMMAND [OPTIONS], with the embed
+# Runs one pipeline command in a Grid'5000 CPU job: python -m georeset_photos COMMAND [OPTIONS], with the embed
 # dependencies (CPU torch) installed on the node's /tmp and deleted at the end. Submit it from a frontend, for
 # example in the Abaca queue, which has no daytime quota:
 #   oarsub -q abaca -p gpu_count=0 -l host=1,walltime=1:00 -O georeset-work/logs/%jobid%.out \
 #       -E georeset-work/logs/%jobid%.err "bash georeset/scripts/g5k/cpu_job.sh card"
 # The repository it runs is the one this script sits in (georeset/ or any other copy of it).
 # Commands run this way: card, verify, landscape-score, landscape-mosaic preview|publish, mapillary-fetch,
-# index-recovered, maps, origin, reshard, shape (python -m recovery lists them all).
+# index-recovered, maps, origin, reshard, shape (python -m georeset_photos lists them all).
 set -euo pipefail
 [ $# -ge 1 ] || { echo "usage: cpu_job.sh COMMAND [OPTIONS]" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -24,4 +24,4 @@ case "$1" in
 esac
 "$BASE/bin/uv" sync --project "$ROOT" --frozen --no-default-groups "${SYNC_GROUPS[@]}" -q
 cd "$ROOT"
-"$BASE/venv/bin/python" -m recovery "$@"
+"$BASE/venv/bin/python" -m georeset_photos "$@"

@@ -1,4 +1,4 @@
-from recovery import platform_density as density
+from georeset_photos import platform_density as density
 
 
 def test_a_platform_reports_its_photos_cells_and_the_photos_above_the_cap():

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from recovery import shards
+from georeset_photos import shards
 
 
 def test_parse_part_reads_k_over_n_and_refuses_the_rest():

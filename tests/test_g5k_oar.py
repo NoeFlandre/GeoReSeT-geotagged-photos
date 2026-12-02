@@ -3,9 +3,9 @@ from datetime import timedelta
 
 import pytest
 
-from recovery.g5k import oar
-from recovery.g5k.oar import Job
-from recovery.g5k.policy import Pool
+from georeset_photos.g5k import oar
+from georeset_photos.g5k.oar import Job
+from georeset_photos.g5k.policy import Pool
 
 GRES = Pool("nancy", "gres", "L40S", 48, "abaca")
 CHUC = Pool("lille", "chuc", "A100", 40, "default")

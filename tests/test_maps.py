@@ -7,10 +7,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fakes import FakeHub
 
-from recovery import maps
-from recovery.embed import DIM, SCHEMA
-from recovery.landscape_embeddings import OUT_PREFIX
-from recovery.schema import LANDSCAPE
+from georeset_photos import maps
+from georeset_photos.embed import DIM, SCHEMA
+from georeset_photos.landscape_embeddings import OUT_PREFIX
+from georeset_photos.schema import LANDSCAPE
 
 PARIS = h3_int.latlng_to_cell(48.85, 2.35, maps.CELL_RESOLUTION)
 LYON = h3_int.latlng_to_cell(45.76, 4.83, maps.CELL_RESOLUTION)
@@ -265,7 +265,7 @@ def test_subset_uploads_passes_each_subset_its_label_and_typed_photos(hub_root, 
     api = FakeHub(hub_root, {"data/flickr/shard-00001.parquet": shard})
     seen: list[tuple] = []
 
-    def record(api_, fs_, name, photos, prefix, label):
+    def record(_api, _fs, name, photos, prefix, label):
         ids = photos["photo_id"].to_list()
         seen.append((name, label, photos.schema["photo_id"], photos.schema["h3_cell"], ids))
         return []
@@ -291,7 +291,7 @@ def test_subset_uploads_passes_each_subset_its_label_and_typed_photos(hub_root, 
 
 
 def test_every_platform_of_the_dataset_gets_its_two_maps():
-    from recovery.schema import EXTRA_SOURCES, SOURCES
+    from georeset_photos.schema import EXTRA_SOURCES, SOURCES
 
     assert set(maps.PLATFORMS) == {source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE}
     assert {"wikimedia", "wildobs", "wildlife_insights"} <= set(maps.PLATFORMS)

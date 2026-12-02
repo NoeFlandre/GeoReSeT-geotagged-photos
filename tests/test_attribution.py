@@ -1,7 +1,7 @@
 import pytest
 
-from recovery import attribution
-from recovery.attribution import License
+from georeset_photos import attribution
+from georeset_photos.attribution import License
 
 
 @pytest.mark.parametrize(

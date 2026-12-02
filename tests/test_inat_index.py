@@ -3,8 +3,8 @@ import datetime as dt
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from recovery import inat_index
-from recovery.index import INDEX_ROWS_PER_PART
+from georeset_photos import inat_index
+from georeset_photos.index import INDEX_ROWS_PER_PART
 
 SCHEMA = pa.schema(
     [

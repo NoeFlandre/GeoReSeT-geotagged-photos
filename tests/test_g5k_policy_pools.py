@@ -1,4 +1,4 @@
-from recovery.g5k import policy
+from georeset_photos.g5k import policy
 
 ADDED = {
     ("grenoble", "vercors9"),

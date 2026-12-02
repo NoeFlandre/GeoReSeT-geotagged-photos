@@ -8,8 +8,8 @@ from fakes import FakeHub
 from photos_explorer.catalog import Catalog
 from PIL import Image
 
-from recovery import explorer
-from recovery.hub import REPO
+from georeset_photos import explorer
+from georeset_photos.hub import REPO
 
 
 def index_rows(**columns) -> pl.DataFrame:

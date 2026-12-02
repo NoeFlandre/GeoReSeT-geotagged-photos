@@ -7,8 +7,8 @@ import pytest
 from fakes import FakeHub
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, HfFileSystem, hf_hub_download
 
-import recovery
-from recovery import hub
+import georeset_photos
+from georeset_photos import hub
 
 PAIRS = [(hub.HubApi, HfApi), (hub.HubFs, HfFileSystem)]
 
@@ -59,7 +59,7 @@ def test_hf_hub_download_takes_the_arguments_the_landscape_step_passes():
 
 def test_every_huggingface_hub_name_the_package_imports_exists():
     names: set[str] = set()
-    for path in Path(recovery.__file__).parent.glob("*.py"):
+    for path in Path(georeset_photos.__file__).parent.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.ImportFrom) and node.module == "huggingface_hub":
                 names |= {alias.name for alias in node.names}
