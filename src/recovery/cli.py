@@ -86,11 +86,6 @@ COMMANDS: dict[str, Command] = {
         takes_options=False,
         attr="gap_main",
     ),
-    "float16": Command(
-        "recovery.precision",
-        "the embedding files of one source, as float16 and unit length",
-        takes_options=True,
-    ),
     "index": Command("recovery.index", "status of every photo of the source table", takes_options=False),
     "shape": Command("recovery.shape", "2:1 shape check of the stored images", takes_options=True),
     "mapillary-fetch": Command(
@@ -131,9 +126,6 @@ COMMANDS: dict[str, Command] = {
     "drop": Command("recovery.drop", "delete one platform: index rows, files and images", takes_options=True),
     "purge": Command(
         "recovery.purge", "drop the photos whose index row names a missing shard", takes_options=False
-    ),
-    "origin": Command(
-        "recovery.origin", "fill the empty origin column of the stored shards", takes_options=False
     ),
 }
 

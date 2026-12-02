@@ -27,7 +27,6 @@ caption           one caption worker (run by dispatch, one GPU)
 maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
 card              dataset card, statistics computed from the index           -> README.md of the dataset
 verify            every file under 50 MB, every photo stored once            -> report, exit status 1 on failure
-origin            fill the empty origin column of old shards (once)
 ```
 
 Every step is a command: `python -m recovery <command>`. `python -m recovery` lists them, and
@@ -174,7 +173,6 @@ PYTHONPATH=src uv run python -m recovery verify
 | `src/recovery/landscape_score.py`, `landscape_mosaic.py` | landscape score and its mosaics |
 | `src/recovery/caption.py`, `model.txt`, `prompts/` | the caption worker, the model revision, the prompts |
 | `src/recovery/g5k/` | Grid'5000: pools and policy, OAR, site work folders, planning, the dispatcher, progress |
-| `src/recovery/index.py`, `reshard.py`, `shape.py`, `scan.py`, `origin.py` | index, re-sharding, panorama checks |
 | `src/recovery/maps.py`, `card.py`, `verify.py` | maps, dataset card, checks on the Hub |
 | `scripts/g5k/` | job scripts: dispatcher, worker, site preparation, CPU steps; `caption-env/` (vLLM) |
 | `dataset/TEMPLATE.md` | prose of the dataset card |
