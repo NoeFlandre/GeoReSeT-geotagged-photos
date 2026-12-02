@@ -19,6 +19,6 @@ mutate:
 	PYTHONPATH=src uv run mutmut run --max-children 4
 	PYTHONPATH=src uv run mutmut results
 
-# The Space in space/ has its own environment (Python 3.12, Gradio) and the same checks.
+# The Space in space/ has its own environment (space/.venv: Python 3.12, Gradio) and the same checks.
 space:
-	$(MAKE) -C space check
+	env -u UV_PROJECT_ENVIRONMENT $(MAKE) -C space check

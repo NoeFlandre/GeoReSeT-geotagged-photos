@@ -62,12 +62,12 @@ def _cells(lat: pl.Series, lon: pl.Series) -> pl.Series:
 
 def _licensed(rows: pl.DataFrame) -> pl.DataFrame:
     """The rows with an open license, with its name and link (the others are dropped)."""
-    licenses = {raw: attribution.license_of(raw) for raw in rows["license"].unique().to_list()}
-    names = {raw: lic.name for raw, lic in licenses.items() if lic}
-    urls = {raw: lic.url for raw, lic in licenses.items() if lic}
-    return rows.filter(pl.col("license").is_in(list(names))).with_columns(
-        license_name=pl.col("license").replace_strict(names),
-        license_url=pl.col("license").replace_strict(urls),
+    licenses = {
+        raw: lic for raw in rows["license"].unique().to_list() if (lic := attribution.license_of(raw))
+    }
+    return rows.filter(pl.col("license").is_in(list(licenses))).with_columns(
+        license_name=pl.col("license").replace_strict({raw: lic.name for raw, lic in licenses.items()}),
+        license_url=pl.col("license").replace_strict({raw: lic.url for raw, lic in licenses.items()}),
     )
 
 
@@ -170,6 +170,10 @@ def read_matching(
     return pl.concat(hub.each(paths, one, workers), how="vertical_relaxed")
 
 
+def _under(files: list[str], folder: str) -> list[str]:
+    return sorted(p for p in files if p.startswith(folder))
+
+
 def build_plan(
     fs: HubFs,
     files: list[str],
@@ -179,14 +183,10 @@ def build_plan(
     workers: int = hub.READ_WORKERS,
 ) -> pl.DataFrame:
     """The plan of the dataset at `revision` (whose files are `files`), with each photo's landscape score."""
-    index_paths = sorted(p for p in files if p.startswith("index/"))
-    index = pl.concat(
-        [pl.DataFrame(t) for t in hub.read_each(fs, index_paths, INDEX_COLUMNS, workers, revision)],
-        how="vertical_relaxed",
-    )
-    sample = plan(index, per_cell, sources=sources)
-    score_paths = sorted(p for p in files if p.startswith("scores/"))
-    scores = read_matching(fs, score_paths, ["score_landscape"], sample.select(KEYS), revision, workers)
+    tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, workers, revision)
+    sample = plan(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed"), per_cell, sources=sources)
+    keys = sample.select(KEYS)
+    scores = read_matching(fs, _under(files, "scores/"), ["score_landscape"], keys, revision, workers)
     return sample.join(scores.unique(KEYS), on=KEYS, how="left", maintain_order="left")
 
 
