@@ -26,7 +26,7 @@ from recovery import caption, hub, layout, shards
 from recovery.config import work_root
 from recovery.g5k.worksite import WorkSite
 from recovery.hub import HubApi, HubFs
-from recovery.schema import EXTRA_SOURCES, SOURCES
+from recovery.schema import ALL_SOURCES
 
 MODEL = "microsoft/harrier-oss-v1-0.6b"
 INSTRUCTION = "Instruct: Identify the land use or land cover described\nQuery: "
@@ -153,7 +153,7 @@ def run(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery caption-embed", description=__doc__)
-    parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES))
+    parser.add_argument("--source", required=True, choices=ALL_SOURCES)
     parser.add_argument("--model", default=layout.GEMMA, choices=layout.CAPTION_MODELS)
     shards.add_options(parser)
     return parser

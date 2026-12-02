@@ -28,7 +28,7 @@ from PIL import Image, ImageFile, UnidentifiedImageError
 from recovery import hub, shards
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
-from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
+from recovery.schema import ALL_SOURCES, LANDSCAPE
 
 MODEL = "google/siglip2-base-patch16-224"
 DIM = 768
@@ -190,9 +190,7 @@ def _parser() -> argparse.ArgumentParser:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument(
-        "--source", required=True, choices=[s for s in (*SOURCES, *EXTRA_SOURCES) if s != LANDSCAPE]
-    )
+    parser.add_argument("--source", required=True, choices=[s for s in ALL_SOURCES if s != LANDSCAPE])
     shards.add_options(parser)
     parser.add_argument("--reverse", action="store_true", help="take the shards from the last one back")
     return parser

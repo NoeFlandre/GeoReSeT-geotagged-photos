@@ -28,7 +28,7 @@ from recovery import hub, layout, maps
 from recovery.caption_embed import DIM
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
-from recovery.schema import EXTRA_SOURCES, SOURCES
+from recovery.schema import ALL_SOURCES
 
 LOW, HIGH = 2, 98
 EXTREMES = 5
@@ -151,7 +151,7 @@ def run(
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery caption-pca", description=__doc__)
-    parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES))
+    parser.add_argument("--source", required=True, choices=ALL_SOURCES)
     parser.add_argument(
         "--model", default=layout.GEMMA, choices=layout.CAPTION_MODELS, help="the captions to map"
     )

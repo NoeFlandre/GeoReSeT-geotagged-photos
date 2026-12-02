@@ -11,6 +11,7 @@ LANDSCAPE = "inaturalist"
 SOURCES: tuple[str, ...] = ("mapillary", "flickr", LANDSCAPE)
 # Sources of photo shards that only the caption and embedding steps know (the others skip them).
 EXTRA_SOURCES: tuple[str, ...] = ("wikimedia", "iwildcam", "snapshotusa", "wildobs", "wildlife_insights")
+ALL_SOURCES: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
 SHARD_IMAGE_BYTES = 40_000_000
 MAX_FILE_BYTES = 50_000_000
 

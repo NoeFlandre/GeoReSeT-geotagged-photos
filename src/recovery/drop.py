@@ -18,7 +18,7 @@ from recovery import hub, layout
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
-from recovery.schema import EXTRA_SOURCES, SOURCES
+from recovery.schema import ALL_SOURCES
 
 FLAGS_PREFIX = "flags/"
 FOLDERS = ("data", "captions", "caption_embeddings", "embeddings", "scores", "shape360")
@@ -79,7 +79,7 @@ def drop(api: HubApi, fs: HubFs, source: str, work: Path) -> tuple[int, int]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m recovery drop", description=__doc__)
-    parser.add_argument("--source", required=True, choices=(*SOURCES, *EXTRA_SOURCES, *REMOVED))
+    parser.add_argument("--source", required=True, choices=(*ALL_SOURCES, *REMOVED))
     return parser
 
 

@@ -31,11 +31,16 @@ from recovery import hub, layout
 from recovery.config import work_root
 from recovery.hub import COMMIT_BYTES, HubApi, HubFs
 from recovery.index import INDEX_PREFIX
-from recovery.schema import EXTRA_SOURCES, MAX_FILE_BYTES, SHARD_IMAGE_BYTES, SOURCES, split_offsets
+from recovery.schema import (
+    ALL_SOURCES,
+    MAX_FILE_BYTES,
+    SHARD_IMAGE_BYTES,
+    split_offsets,
+)
 
 COMPANION_FOLDERS = ("captions", "embeddings")
 STAGE_WORKERS = 8  # originals staged at the same time: downloads and uploads overlap
-SOURCE_CHOICES = (*SOURCES, *EXTRA_SOURCES)
+SOURCE_CHOICES = ALL_SOURCES
 
 
 @dataclass(frozen=True)

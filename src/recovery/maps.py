@@ -36,12 +36,12 @@ from recovery.embed import DIM
 from recovery.hub import HubApi, HubFs
 from recovery.landscape import SOURCE_REPO, SUBSET_COLUMNS, SUBSET_FILE, unique_photos
 from recovery.landscape_embeddings import OUT_PREFIX, float_rows
-from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
+from recovery.schema import ALL_SOURCES, LANDSCAPE
 
 CELL_RESOLUTION = 4
 FULL_COUNT = 100  # photos (or captions) a cell needs to be drawn at full colour; fewer are faded
 FADE_FLOOR = 0.2  # the opacity of a cell with one photo: every cell stays visible
-PLATFORMS: tuple[str, ...] = tuple(source for source in (*SOURCES, *EXTRA_SOURCES) if source != LANDSCAPE)
+PLATFORMS: tuple[str, ...] = tuple(source for source in ALL_SOURCES if source != LANDSCAPE)
 LANDSCAPE_LABEL = "the landscape subset of the source"
 LATITUDES = (-60, 85)
 LAND = Path(__file__).parent / "assets" / "ne_110m_land.geojson"

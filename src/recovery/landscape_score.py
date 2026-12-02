@@ -34,7 +34,7 @@ import pyarrow.parquet as pq
 from recovery import embed, hub, shards
 from recovery.config import work_root
 from recovery.hub import CommitBuffer, HubApi, HubFs
-from recovery.schema import EXTRA_SOURCES, LANDSCAPE, SOURCES
+from recovery.schema import ALL_SOURCES, LANDSCAPE
 
 POSITIVE = "a photo of a landscape"
 NEGATIVES: tuple[str, ...] = (
@@ -66,7 +66,7 @@ PROMPTS: tuple[str, ...] = (POSITIVE, *NEGATIVES)
 VERSION = "landscape-v3"
 COMBINATION = "positive x (1 - max negative)"
 SCORE = "score_landscape"
-SCORED_SOURCES: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
+SCORED_SOURCES: tuple[str, ...] = ALL_SOURCES
 INAT_STAGED = "embeddings/inaturalist"
 # the thresholds of every source: its percentiles at these levels
 QUANTILES = (0.25, 0.5, 0.75, 0.9, 0.95, 0.99)

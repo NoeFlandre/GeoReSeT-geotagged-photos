@@ -30,9 +30,9 @@ from recovery import embed, hub
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import SCORE, SCORES_DIR, VERSION, load_thresholds
-from recovery.schema import EXTRA_SOURCES, SOURCES
+from recovery.schema import ALL_SOURCES
 
-PUBLISHED: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
+PUBLISHED: tuple[str, ...] = ALL_SOURCES
 INDEX_BATCH = 256  # index parts read at the same time
 ASSET = "assets/scores_landscape_{source}.jpg"
 SAMPLE = 6  # photos per row
