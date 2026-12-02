@@ -227,7 +227,11 @@ def run_thumbs(
     """The thumbnails of the planned photos of the image shards in `part`, as one Parquet file.
 
     `workers` shards are read at once. A part without planned photos writes nothing and returns None.
+    A part whose file exists is already done and is not read again, so a rerun resumes where it stopped.
     """
+    target = out / "thumbs" / f"part-{part[0]:05d}.parquet"
+    if target.exists():
+        return target
     todo = [
         s
         for s in sorted(plan_frame["shard"].unique().to_list())
@@ -240,7 +244,7 @@ def run_thumbs(
         wanted = plan_frame.filter(pl.col("shard") == shard)
         return shard_thumbs(fs, shard, wanted, revision)
 
-    return _write(pl.concat(hub.each(todo, one, workers)), out / "thumbs" / f"part-{part[0]:05d}.parquet")
+    return _write(pl.concat(hub.each(todo, one, workers)), target)
 
 
 def assemble(
@@ -344,9 +348,11 @@ def _thumbs(
 def _captions(
     api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
 ) -> None:  # pragma: no cover
+    target = args.out / "captions.parquet"
+    if target.exists():  # done by an earlier run of the job
+        return
     keys = pl.read_parquet(args.out / "plan.parquet").select(KEYS)
-    captions = read_captions(fs, _files(api, args), keys, args.revision, args.workers)
-    _write(captions, args.out / "captions.parquet")
+    _write(read_captions(fs, _files(api, args), keys, args.revision, args.workers), target)
 
 
 def _assemble(

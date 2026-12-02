@@ -290,3 +290,12 @@ def test_publish_without_a_sample_sends_only_the_code(tmp_path):
     api = FakeSpaceApi()
     explorer.publish(api, tmp_path / "code", None, "me/space", REV)
     assert len(api.uploads) == 1
+
+
+def test_a_part_already_written_is_not_read_again(repo, tmp_path):
+    plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
+    first = explorer.run_thumbs(repo, plan, (0, 1), REV, tmp_path)
+    assert first is not None
+    broken = FakeHub(tmp_path / "nothing")
+    assert explorer.run_thumbs(broken, plan, (0, 1), REV, tmp_path) == first
+    assert pl.read_parquet(first)["photo_id"].to_list() == ["1"]
