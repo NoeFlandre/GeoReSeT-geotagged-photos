@@ -82,6 +82,11 @@ COMMANDS: dict[str, Command] = {
         "renumber the index parts to part-00000..part-00535 (dry run unless --commit)",
         takes_options=True,
     ),
+    "meta-move": Command(
+        "recovery.meta_move",
+        "move audits, the card cache and the shape360 flags under meta/ (dry run unless --commit)",
+        takes_options=True,
+    ),
     "rename-assets": Command(
         "recovery.assets_rename",
         "the asset files under one name pattern, and caption reports with metadata (dry run by default)",
