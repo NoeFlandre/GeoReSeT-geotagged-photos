@@ -101,6 +101,27 @@ def _operations(adds: list[tuple[Path, str]], deletes: list[str]) -> list[Any]:
     return operations + [CommitOperationDelete(path_in_repo=p) for p in deletes]
 
 
+def send(
+    api: HubApi,
+    operations: list[Any],
+    message: str,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Send the operations (adds, copies, deletes) as one atomic commit. Nothing is sent when there are none.
+
+    A rate-limited commit (429) is retried every COMMIT_RETRY_S seconds, so a run waits for the
+    hourly limit to reset instead of failing. Any other error is raised at once.
+    """
+    if not operations:
+        return
+
+    def attempt() -> None:
+        api.create_commit(REPO, operations, commit_message=message, repo_type="dataset")
+
+    _retried(attempt, COMMIT_ATTEMPTS, COMMIT_RETRY_S, sleep)
+
+
 def commit(
     api: HubApi,
     adds: list[tuple[Path, str]],
@@ -109,19 +130,8 @@ def commit(
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Add local files and delete repo files in one atomic commit. Nothing is sent if both lists are empty.
-
-    A rate-limited commit (429) is retried every COMMIT_RETRY_S seconds, so a run waits for the
-    hourly limit to reset instead of failing. Any other error is raised at once.
-    """
-    operations = _operations(adds, deletes)
-    if not operations:
-        return
-
-    def send() -> None:
-        api.create_commit(REPO, operations, commit_message=message, repo_type="dataset")
-
-    _retried(send, COMMIT_ATTEMPTS, COMMIT_RETRY_S, sleep)
+    """Add local files and delete repo files in one atomic commit. Nothing is sent if both lists are empty."""
+    send(api, _operations(adds, deletes), message, sleep=sleep)
 
 
 class CommitBuffer:
