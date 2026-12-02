@@ -1,8 +1,8 @@
-.PHONY: check lint dead-code duplicates type test crap mutate
+.PHONY: check lint dead-code duplicates type test crap mutate space
 
 export PYTHONPATH := src
 
-check: lint type crap
+check: lint type crap space
 
 lint: dead-code duplicates
 	uv run ruff format --check .
@@ -26,3 +26,7 @@ crap: test
 mutate:
 	uv run mutmut run --max-children 4
 	uv run mutmut results
+
+# The Space in space/ has its own environment (space/.venv: Python 3.12, Gradio) and the same checks.
+space:
+	env -u UV_PROJECT_ENVIRONMENT $(MAKE) -C space check

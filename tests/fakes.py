@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +23,7 @@ class FakeHub:
         self.root = root
         self.uploads: list[tuple[str, str | None]] = []
         self.deletes: list[str] = []
+        self.revisions: list[str | None] = []
         for repo_path, local in (files or {}).items():
             self._store(repo_path, local.read_bytes())
 
@@ -31,6 +33,12 @@ class FakeHub:
         target.write_bytes(data)
 
     def _local(self, path: str) -> Path:
+        """The local file of a repo path. The fake keeps one revision: a path at another (repo@rev) reads
+        the same file, and the revision is recorded."""
+        revision = re.match(rf"datasets/{re.escape(REPO)}@([^/]+)/", path)
+        if revision:
+            self.revisions.append(revision.group(1))
+            path = path.replace(f"@{revision.group(1)}/", "/", 1)
         prefix = f"datasets/{REPO}/"
         assert path.startswith(prefix), path
         return self.root / path.removeprefix(prefix)
