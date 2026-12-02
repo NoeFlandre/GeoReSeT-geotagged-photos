@@ -47,6 +47,11 @@ COMMANDS: dict[str, Command] = {
         "remove the photos above the cap from the shards, the index and the flags",
         takes_options=True,
     ),
+    "camera-traps-audit": Command(
+        "recovery.camera_traps_audit",
+        "H3 overlap and duplicate photos between the camera-trap sources (reads the Hub; writes the report)",
+        takes_options=True,
+    ),
     "platform-density": Command(
         "recovery.platform_density",
         "photos per H3 cell of each platform against the cap of 1,000 (CPU)",

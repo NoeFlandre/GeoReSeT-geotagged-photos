@@ -20,8 +20,8 @@ landscape-embeddings  the subset's embeddings, copied read only             -> e
 reshard           split any Parquet file above 50 MB, same rows              -> replaces the big files, one commit per group
 index             status of every photo of the source table                 -> index/part-NNNNN.parquet
 shape             2:1 shape and edge check of the stored images              -> shape360/
-landscape-score   landscape score of each embedded photo (one prompt)        -> scores/<source>/shard-NNNNN.parquet
-landscape-mosaic  three thresholds per source, one mosaic each               -> assets/landscape_score_<source>.jpg
+landscape-score   landscape score of each embedded photo (one prompt)        -> scores/<source>/shard-NNNNN.parquet (iNaturalist: part-NNNNN)
+landscape-mosaic  three thresholds per source, one mosaic each               -> assets/scores_landscape_<source>.jpg
 dispatch          caption workers on Grid'5000 GPUs until every shard is done -> captions/<source>/shard-NNNNN.parquet
 caption           one caption worker (run by dispatch, one GPU)
 maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
