@@ -20,7 +20,7 @@ import polars as pl
 from georeset_photos import hub
 from georeset_photos.config import audit_root, work_root
 from georeset_photos.hub import HubApi, HubFs
-from georeset_photos.manifest import RAW_COLUMNS, normalize_raw, read_scene_ids
+from georeset_photos.manifest import PHOTO_COLUMNS, RAW_COLUMNS, normalize_raw, read_scene_ids
 from georeset_photos.schema import part_name
 
 ATTEMPT_COLUMNS = ["platform", "photo_id", "status", "bytes"]
@@ -89,19 +89,7 @@ def build_index(
     embedded: pl.DataFrame,
 ) -> pl.DataFrame:
     """Every photo of the source table, plus cluster-sample photos missing from it, with their status."""
-    columns = [
-        "origin",
-        "platform",
-        "photo_id",
-        "url",
-        "lat",
-        "lon",
-        "captured_at",
-        "license",
-        "country",
-        "continent",
-        "url_expires",
-    ]
+    columns = [*PHOTO_COLUMNS, "url_expires"]
     from_raw = raw.with_columns(origin=pl.lit("raw"), url_expires=pl.lit(None, dtype=pl.String))
     extra = manifest.join(raw.select("platform", "photo_id"), on=["platform", "photo_id"], how="anti")
     photos = pl.concat([from_raw.select(columns), extra.select(columns)], how="vertical_relaxed")

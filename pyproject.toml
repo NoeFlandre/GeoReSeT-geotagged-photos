@@ -41,11 +41,13 @@ dev = [
     {include-group = "maps"},
     "hypothesis>=6.170.15",
     "mutmut>=3.8.0",
+    "pylint>=4.1.4",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "radon>=6.0.1",
     "ruff>=0.17.2",
     "ty>=0.0.91",
+    "vulture>=2.16",
 ]
 
 [tool.ruff]
@@ -59,6 +61,21 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S311"]
+
+# --- Dead code (YAGNI) and duplicate code (DRY) ---------------------------------
+
+[tool.vulture]
+paths = ["src", "tests", "tools"]
+min_confidence = 60
+# Entry points that the CLI reaches by name (cli.COMMANDS).
+ignore_names = ["queue_main", "gap_main"]
+
+[tool.pylint.similarities]
+min-similarity-lines = 4
+ignore-comments = true
+ignore-docstrings = true
+ignore-imports = true
+ignore-signatures = true
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src", "tests"]

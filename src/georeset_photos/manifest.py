@@ -28,7 +28,7 @@ RAW_RENAME = {
     "License": "license",
 }
 RAW_COLUMNS = [*RAW_RENAME, "country", "continent"]
-ROW_COLUMNS = [
+PHOTO_COLUMNS = [
     "origin",
     "platform",
     "photo_id",
@@ -39,8 +39,8 @@ ROW_COLUMNS = [
     "license",
     "country",
     "continent",
-    "cluster_id",
 ]
+ROW_COLUMNS = [*PHOTO_COLUMNS, "cluster_id"]
 MANIFEST_COLUMNS = [*ROW_COLUMNS, "scene_id", "url_expires"]
 _EXPIRES = re.compile(r"[?&]oe=([0-9A-Fa-f]+)")
 _SAMPLE_SCHEMA = {

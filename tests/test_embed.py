@@ -1,11 +1,11 @@
 import io
 
 import numpy as np
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 from PIL import Image
+from tables import photo_table, put
 
 from georeset_photos import embed, shards
 
@@ -25,27 +25,6 @@ class FakeEncoder:
     def __call__(self, images: list[Image.Image]) -> np.ndarray:
         self.batches.append(len(images))
         return np.stack([np.full(embed.DIM, float(np.asarray(img)[0, 0, 0]) + 1.0) for img in images])
-
-
-def _put(path, table) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, path)
-
-
-def _photo_table(rows) -> pa.Table:
-    """A photo shard: rows of (platform, photo_id, status, image bytes or None)."""
-    platform, photo_id, status, image = zip(*rows, strict=True)
-    images = [None if b is None else {"bytes": b, "path": "x.jpg"} for b in image]
-    return pa.table(
-        {
-            "platform": list(platform),
-            "photo_id": list(photo_id),
-            "status": list(status),
-            "image": pa.array(
-                images, type=pa.struct([pa.field("bytes", pa.binary()), pa.field("path", pa.string())])
-            ),
-        }
-    )
 
 
 def test_decode_returns_an_rgb_image():
@@ -68,19 +47,19 @@ def test_normalise_gives_unit_rows_and_keeps_a_zero_row_zero():
 
 def test_ok_photos_keeps_only_ok_rows_that_have_an_image():
     jpeg = _jpeg()
-    table = _photo_table(
+    table = photo_table(
         [("flickr", "1", "ok", jpeg), ("flickr", "2", "http_404", None), ("flickr", "3", "ok", None)]
     )
     assert embed.ok_photos(table) == [("flickr", "1", jpeg)]
 
 
 def test_ok_photos_skips_bytes_that_are_not_an_image():
-    table = _photo_table([("flickr", "1", "ok", _jpeg()), ("flickr", "2", "ok", b"not an image")])
+    table = photo_table([("flickr", "1", "ok", _jpeg()), ("flickr", "2", "ok", b"not an image")])
     assert [(p, i) for p, i, _ in embed.ok_photos(table)] == [("flickr", "1")]
 
 
 def test_embed_table_has_one_unit_vector_per_stored_image():
-    table = _photo_table(
+    table = photo_table(
         [
             ("flickr", "1", "ok", _jpeg((5, 5, 5))),
             ("flickr", "2", "http_404", None),
@@ -97,24 +76,24 @@ def test_embed_table_has_one_unit_vector_per_stored_image():
 
 def test_embed_table_runs_the_encoder_in_batches(monkeypatch):
     monkeypatch.setattr(embed, "BATCH", 2)
-    table = _photo_table([("flickr", str(i), "ok", _jpeg()) for i in range(5)])
+    table = photo_table([("flickr", str(i), "ok", _jpeg()) for i in range(5)])
     encoder = FakeEncoder()
     assert embed.embed_table(encoder, table).num_rows == 5
     assert encoder.batches == [2, 2, 1]
 
 
 def test_embed_table_without_images_is_empty():
-    table = _photo_table([("flickr", "1", "http_404", None)])
+    table = photo_table([("flickr", "1", "http_404", None)])
     out = embed.embed_table(FakeEncoder(), table)
     assert out.num_rows == 0 and out.schema == embed.SCHEMA
 
 
 def test_run_embeds_only_the_shards_without_an_embedding_file(tmp_path, hub_root, write_table):
-    _put(hub_root / "data/mapillary/shard-00000.parquet", _photo_table([("mapillary", "1", "ok", _jpeg())]))
-    _put(hub_root / "data/mapillary/shard-00001.parquet", _photo_table([("mapillary", "2", "ok", _jpeg())]))
-    _put(
+    put(hub_root / "data/mapillary/shard-00000.parquet", photo_table([("mapillary", "1", "ok", _jpeg())]))
+    put(hub_root / "data/mapillary/shard-00001.parquet", photo_table([("mapillary", "2", "ok", _jpeg())]))
+    put(
         hub_root / "embeddings/mapillary/shard-00001.parquet",
-        embed.embed_table(FakeEncoder(), _photo_table([("mapillary", "2", "ok", _jpeg())])),
+        embed.embed_table(FakeEncoder(), photo_table([("mapillary", "2", "ok", _jpeg())])),
     )
     fake = FakeHub(hub_root)
     count = embed.run(fake, fake, "mapillary", FakeEncoder(), tmp_path)
@@ -126,14 +105,14 @@ def test_run_embeds_only_the_shards_without_an_embedding_file(tmp_path, hub_root
 
 
 def test_run_twice_embeds_nothing_the_second_time(tmp_path, hub_root):
-    _put(hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
+    put(hub_root / "data/flickr/shard-00000.parquet", photo_table([("flickr", "1", "ok", _jpeg())]))
     fake = FakeHub(hub_root)
     assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path) == 1
     assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path) == 0
 
 
 def test_main_embeds_with_the_hub_clients(tmp_path, hub_root, monkeypatch, capsys):
-    _put(hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "7", "ok", _jpeg())]))
+    put(hub_root / "data/flickr/shard-00000.parquet", photo_table([("flickr", "7", "ok", _jpeg())]))
     fake = FakeHub(hub_root)
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path))
@@ -162,8 +141,8 @@ def test_in_part_takes_the_shard_number_modulo_the_parts():
 
 def test_run_embeds_only_the_shards_of_its_part(tmp_path, hub_root):
     for n in range(4):
-        table = _photo_table([("flickr", str(n), "ok", _jpeg())])
-        _put(hub_root / f"data/flickr/shard-{n:05d}.parquet", table)
+        table = photo_table([("flickr", str(n), "ok", _jpeg())])
+        put(hub_root / f"data/flickr/shard-{n:05d}.parquet", table)
     fake = FakeHub(hub_root)
     assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, part=(1, 2)) == 2
     names = sorted(name for name, _ in fake.uploads)
@@ -171,7 +150,7 @@ def test_run_embeds_only_the_shards_of_its_part(tmp_path, hub_root):
 
 
 def test_run_starts_no_shard_once_the_budget_is_spent(tmp_path, hub_root):
-    _put(hub_root / "data/flickr/shard-00000.parquet", _photo_table([("flickr", "1", "ok", _jpeg())]))
+    put(hub_root / "data/flickr/shard-00000.parquet", photo_table([("flickr", "1", "ok", _jpeg())]))
     fake = FakeHub(hub_root)
     assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, budget_s=0) == 0
     assert fake.uploads == []
@@ -180,8 +159,8 @@ def test_run_starts_no_shard_once_the_budget_is_spent(tmp_path, hub_root):
 
 def test_run_reverse_takes_the_last_shard_first(tmp_path, hub_root):
     for n in range(3):
-        table = _photo_table([("flickr", str(n), "ok", _jpeg())])
-        _put(hub_root / f"data/flickr/shard-{n:05d}.parquet", table)
+        table = photo_table([("flickr", str(n), "ok", _jpeg())])
+        put(hub_root / f"data/flickr/shard-{n:05d}.parquet", table)
     fake = FakeHub(hub_root)
     assert embed.run(fake, fake, "flickr", FakeEncoder(), tmp_path, reverse=True, budget_s=3600) == 3
     assert next(name for name, _ in fake.uploads) == "embeddings/flickr/shard-00002.parquet"

@@ -265,7 +265,7 @@ def test_subset_uploads_passes_each_subset_its_label_and_typed_photos(hub_root, 
     api = FakeHub(hub_root, {"data/flickr/shard-00001.parquet": shard})
     seen: list[tuple] = []
 
-    def record(api_, fs_, name, photos, prefix, label):
+    def record(_api, _fs, name, photos, prefix, label):
         ids = photos["photo_id"].to_list()
         seen.append((name, label, photos.schema["photo_id"], photos.schema["h3_cell"], ids))
         return []

@@ -7,7 +7,7 @@ write goes through `commit`, and `CommitBuffer` groups many files into one commi
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Protocol
@@ -325,6 +325,13 @@ def file_size(fs: HubFs, path: str) -> int:
     return int(fs.info(f"datasets/{REPO}/{path}")["size"])
 
 
+def keyed_statuses(table: pa.Table) -> Iterator[tuple[tuple[str, str], str]]:
+    """Each row's `(platform, photo_id)` key with its `status`."""
+    columns = (table[name].to_pylist() for name in ("platform", "photo_id", "status"))
+    for platform, photo_id, status in zip(*columns, strict=True):
+        yield (platform, photo_id), status
+
+
 def stored_photos(api: HubApi, fs: HubFs, source: str) -> tuple[set[tuple[str, str]], list[str]]:
     """Photos not to fetch again for one source: stored with status ok, or refused for good (403, 404, 410).
 
@@ -333,13 +340,6 @@ def stored_photos(api: HubApi, fs: HubFs, source: str) -> tuple[set[tuple[str, s
     done: set[tuple[str, str]] = set()
     for table in read_each(fs, paths, ["platform", "photo_id", "status"]):
         done.update(
-            (p, i)
-            for p, i, s in zip(
-                table["platform"].to_pylist(),
-                table["photo_id"].to_pylist(),
-                table["status"].to_pylist(),
-                strict=True,
-            )
-            if s == "ok" or s in FINAL_STATUSES
+            key for key, status in keyed_statuses(table) if status == "ok" or status in FINAL_STATUSES
         )
     return done, paths
