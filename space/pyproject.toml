@@ -18,7 +18,7 @@ dependencies = [
 # What the Space adds on ZeroGPU: the query encoder. Tests replace it with a fake.
 gpu = [
     "spaces>=0.53.0",
-    "torch>=2.8.0",
+    "torch==2.13.0",  # the newest PyTorch that ZeroGPU supports
     "transformers>=4.57.0",
 ]
 dev = [
