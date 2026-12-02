@@ -79,11 +79,34 @@ def test_plan_gives_each_photo_its_h3_cell_and_sorts_by_cell():
     assert all(len(cell) == 15 for cell in plan["cell"].to_list())
 
 
-def test_plan_credits_known_authors():
-    rows = index_rows(platform=["wikimedia"], photo_id=["abc"])
-    authors = pl.DataFrame({"platform": ["wikimedia"], "photo_id": ["abc"], "author": ["Jane Doe"]})
-    plan = explorer.plan(rows, per_cell=10, seed=0, authors=authors)
-    assert plan["credit"].to_list() == ["Jane Doe, via Wikimedia Commons"]
+def test_plan_credits_known_authors_and_links_their_pages():
+    rows = index_rows(platform=["wikimedia", "flickr"], photo_id=["abc", "7"])
+    sources = pl.DataFrame(
+        {
+            "platform": ["wikimedia"],
+            "photo_id": ["abc"],
+            "author": ["Jane Doe"],
+            "page": ["https://c.org/File:A"],
+        }
+    )
+    plan = explorer.plan(rows, per_cell=10, seed=0, sources=sources).sort("platform")
+    assert plan.select("credit", "page").rows() == [
+        ("Author on Flickr", "https://www.flickr.com/photo.gne?id=7"),
+        ("Jane Doe, via Wikimedia Commons", "https://c.org/File:A"),
+    ]
+
+
+def test_wikimedia_sources_come_from_the_landmarks_attribution_file(tmp_path):
+    csv = tmp_path / "train_attribution.csv"
+    csv.write_text(
+        "id,url,author,license,title\n"
+        'abc,http://commons.wikimedia.org/wiki/File:A.jpg,"Doe, Jane",CC BY 2.0(x),File:A.jpg\n'
+        "def,http://commons.wikimedia.org/wiki/File:B.jpg,,CC BY 2.0(x),File:B.jpg\n"
+    )
+    assert explorer.wikimedia_sources(csv).rows() == [
+        ("wikimedia", "abc", "Doe, Jane", "https://commons.wikimedia.org/wiki/File:A.jpg"),
+        ("wikimedia", "def", None, "https://commons.wikimedia.org/wiki/File:B.jpg"),
+    ]
 
 
 def test_plan_drops_photos_without_coordinates():

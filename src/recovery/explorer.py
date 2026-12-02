@@ -65,25 +65,45 @@ def _licensed(rows: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+SOURCES_SCHEMA = {"platform": pl.String, "photo_id": pl.String, "author": pl.String, "page": pl.String}
+LANDMARKS_ATTRIBUTION = "https://s3.amazonaws.com/google-landmark/metadata/train_attribution.csv"
+
+
+def wikimedia_sources(csv: Path | str) -> pl.DataFrame:
+    """Author and Commons page of each Wikimedia photo, from the attribution file of Google Landmarks v2."""
+    rows = pl.read_csv(csv, columns=["id", "url", "author"], schema_overrides={"id": pl.String})
+    return rows.select(
+        platform=pl.lit("wikimedia"),
+        photo_id="id",
+        author="author",
+        page=pl.col("url").str.replace(r"^http://", "https://"),
+    )
+
+
 def plan(
-    index: pl.DataFrame, per_cell: int = PER_CELL, seed: int = SEED, authors: pl.DataFrame | None = None
+    index: pl.DataFrame, per_cell: int = PER_CELL, seed: int = SEED, sources: pl.DataFrame | None = None
 ) -> pl.DataFrame:
-    """The photos of the sample: stored, openly licensed, located, balanced over H3 cells; sorted by cell."""
+    """The photos of the sample: stored, openly licensed, located, balanced over H3 cells; sorted by cell.
+
+    `sources` gives the author and page of photos the index lacks: platform, photo_id, author, page.
+    """
     rows = index.filter(
         (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
     )
     rows = _licensed(rows)
     rows = rows.with_columns(cell=_cells(rows["lat"], rows["lon"]))
     sample = balanced(rows, per_cell, seed)
-    if authors is None:
-        authors = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, "author": pl.String})
-    sample = sample.join(authors, on=KEYS, how="left")
-    lines = [attribution.credit(p, a) for p, a in zip(sample["platform"], sample["author"], strict=True)]
-    pages = [
-        attribution.source_page(p, i) for p, i in zip(sample["platform"], sample["photo_id"], strict=True)
-    ]
+    known = pl.DataFrame(schema=SOURCES_SCHEMA) if sources is None else sources
+    sample = sample.join(known, on=KEYS, how="left")
+    keys = zip(sample["platform"], sample["photo_id"], sample["author"], strict=True)
+    lines, pages = zip(
+        *((attribution.credit(p, a), attribution.source_page(p, i)) for p, i, a in keys), strict=True
+    )
     return (
-        sample.with_columns(credit=pl.Series(lines, dtype=pl.String), page=pl.Series(pages, dtype=pl.String))
+        sample.with_columns(
+            credit=pl.Series(lines, dtype=pl.String),
+            page=pl.col("page").fill_null(pl.Series(pages, dtype=pl.String)),
+        )
         .drop("license", "status", "author")
         .sort("cell", "platform", "photo_id")
     )
@@ -214,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     if args.step == "plan":
         files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
         index = read_index(fs, sorted(p for p in files if p.startswith("index/")), args.revision)
-        _write(plan(index, args.per_cell), plan_path)
+        _write(plan(index, args.per_cell, sources=wikimedia_sources(LANDMARKS_ATTRIBUTION)), plan_path)
     elif args.step == "thumbs":
         run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out)
     else:
