@@ -119,6 +119,9 @@ COMMANDS: dict[str, Command] = {
     ),
     "maps": Command("recovery.maps", "the maps of each subset (or of one with --source)", takes_options=True),
     "card": Command("recovery.card", "the dataset card, with statistics from the index", takes_options=True),
+    "explorer": Command(
+        "recovery.explorer", "the sample of the explorer Space: plan, thumbs, assemble", takes_options=True
+    ),
     "verify": Command("recovery.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
     "inat-dedupe": Command(
         "recovery.inat_dedupe",

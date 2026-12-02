@@ -71,8 +71,11 @@ _FIXED: dict[str, License] = {
         "nkcr", "No known copyright restrictions", "https://www.flickr.com/commons/usage/"
     ),
 }
-_CC_PARTS = {"by", "nc", "sa", "nd"}
 _CURRENT_CC = "4.0"  # the deed a Creative Commons license without a version links to
+# "cc by nc sa", then versions (the first one counts), then a national port: "cc by sa 3.0 2.5 nl"
+_CC = re.compile(
+    r"cc (?P<parts>by(?: (?:nc|sa|nd))*)(?: (?P<version>\d\.\d))?(?: \d\.\d)*(?: (?P<port>[a-z]{2}))?"
+)
 
 
 def license_of(raw: str | None) -> License | None:
@@ -81,18 +84,14 @@ def license_of(raw: str | None) -> License | None:
     Creative Commons names come in many spellings: "CC-BY-NC", "CC BY SA 3.0 nl" (a national port), "CC BY SA
     4.0 3.0 2.5 2.0 1.0" (any of these versions, so the first one).
     """
-    words = re.split(r"[\s_-]+", (raw or "").strip().lower())
-    versions = [w for w in words if re.fullmatch(r"\d\.\d", w)]
-    names = [w for w in words if w not in versions]
-    ported = versions and names and len(names[-1]) == 2 and names[-1] not in _CC_PARTS
-    port = names.pop() if ported else None
-    if " ".join(names) in _FIXED:
-        return _FIXED[" ".join(names)]
-    parts = names[1:]
-    if names[:1] != ["cc"] or parts[:1] != ["by"] or not set(parts) <= _CC_PARTS:
-        return None
-    code = "-".join(parts)
-    version = versions[0] if versions else None
+    words = " ".join(re.split(r"[\s_-]+", (raw or "").strip().lower()))
+    match = _CC.fullmatch(words)
+    return _FIXED.get(re.sub(r" \d\.\d$", "", words)) or (_creative_commons(match) if match else None)
+
+
+def _creative_commons(match: re.Match[str]) -> License:
+    code = match["parts"].replace(" ", "-")
+    version, port = match["version"], match["port"]
     name = " ".join(filter(None, ["CC", code.upper(), version, port and port.upper()]))
     deed = f"{version or _CURRENT_CC}/" + (f"{port}/" if port else "")
     return License(code, name, f"https://creativecommons.org/licenses/{code}/{deed}")

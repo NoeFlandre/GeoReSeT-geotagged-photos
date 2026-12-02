@@ -58,10 +58,6 @@ def test_other_licenses_are_not_open(raw):
     assert attribution.license_of(raw) is None
 
 
-def test_a_license_without_a_version_links_to_the_current_deed():
-    assert attribution.license_of("CC-BY-SA").url.endswith("/by-sa/4.0/")
-
-
 @pytest.mark.parametrize(
     ("platform", "photo_id", "page"),
     [

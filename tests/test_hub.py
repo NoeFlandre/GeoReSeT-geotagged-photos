@@ -45,6 +45,13 @@ def test_list_files_matches_a_prefix(hub_root):
     assert hub.list_files(fake, "index/part-") == ["index/part-00000.parquet", "index/part-00001.parquet"]
 
 
+def test_read_columns_reads_at_a_revision(hub_root, write_table):
+    write_table(hub_root / "data/x/s.parquet", {"a": [1]})
+    fake = FakeHub(hub_root)
+    assert hub.read_each(fake, ["data/x/s.parquet"], ["a"], revision="v1.0")[0]["a"].to_pylist() == [1]
+    assert fake.revisions == ["v1.0"]
+
+
 def test_read_columns_reads_only_the_asked_columns(hub_root, write_table):
     local = write_table(hub_root.parent / "s.parquet", {"a": [1], "b": ["x"], "c": [2.0]})
     fake = FakeHub(hub_root, {"data/x/s.parquet": local})
@@ -273,11 +280,11 @@ def test_read_each_waits_and_retries_a_rate_limited_read(monkeypatch, tmp_path, 
     calls, waits = [], []
     real = hub.read_columns
 
-    def flaky(fs, path, columns):
+    def flaky(fs, path, columns, revision=None):
         calls.append(path)
         if len(calls) == 1:
             raise RateLimited()
-        return real(fs, path, columns)
+        return real(fs, path, columns, revision)
 
     monkeypatch.setattr(hub, "read_columns", flaky)
     monkeypatch.setattr(hub.time, "sleep", waits.append)
@@ -286,7 +293,7 @@ def test_read_each_waits_and_retries_a_rate_limited_read(monkeypatch, tmp_path, 
 
 
 def test_read_each_raises_other_read_errors_at_once(monkeypatch, tmp_path, hub_root):
-    def broken(fs, path, columns):
+    def broken(fs, path, columns, revision=None):
         raise OSError("disk")
 
     monkeypatch.setattr(hub, "read_columns", broken)

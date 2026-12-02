@@ -1,0 +1,223 @@
+"""The sample of photos behind the GeoReSeT photos explorer Space.
+
+The Space cannot read single photos from the Hub (an image shard is one 40 MB row group), so it ships its own
+sample: a few hundred thousand openly licensed photos spread evenly over the Earth, each with a small WebP
+thumbnail, both captions, both caption embeddings and its landscape score. Built in three steps from one
+pinned revision of the dataset, on Grid'5000 CPU jobs:
+
+    plan      the photos of the sample, at most --per-cell per H3 cell     -> <out>/plan.parquet
+    thumbs    the thumbnails of the planned photos of a part of the shards  -> <out>/thumbs/part-NNNNN.parquet
+    assemble  the files the Space reads                                     -> <out>/space/
+
+`assemble` writes `photos.parquet` (one row per photo, in H3 cell order, with its captions and credit),
+`thumbs.parquet` (the thumbnails, same order), `vectors-<model>.npy` (the caption embeddings, float16, same
+order) and `meta.json` (the revision and the counts).
+
+Run:  HF_TOKEN=... python -m recovery explorer plan --revision <sha> --out <folder>
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+from collections.abc import Sequence
+from pathlib import Path
+
+import h3
+import numpy as np
+import polars as pl
+from PIL import Image, UnidentifiedImageError
+
+from recovery import attribution, hub, layout, shards
+from recovery.hub import HubFs
+
+RESOLUTION = 3  # H3 cells of about 12,000 km2
+PER_CELL = 24
+SEED = 0
+THUMB_SIDE = 384
+THUMB_QUALITY = 70
+INDEX_COLUMNS = ["platform", "photo_id", "lat", "lon", "license", "status", "shard"]
+MODELS = {"gemma": layout.GEMMA, "lfm": layout.LFM}
+KEYS = ["platform", "photo_id"]
+
+
+def balanced(frame: pl.DataFrame, per_cell: int, seed: int) -> pl.DataFrame:
+    """At most `per_cell` rows of each cell, drawn at random, one of each platform before a second of any."""
+    shuffled = frame.with_columns(_draw=pl.Series(np.random.default_rng(seed).random(frame.height)))
+    ranked = shuffled.with_columns(_turn=pl.col("_draw").rank("ordinal").over("cell", "platform"))
+    ordered = ranked.sort("cell", "_turn", "_draw").with_columns(_rank=pl.int_range(pl.len()).over("cell"))
+    return ordered.filter(pl.col("_rank") < per_cell).drop("_draw", "_turn", "_rank")
+
+
+def _cells(lat: pl.Series, lon: pl.Series) -> pl.Series:
+    return pl.Series([h3.latlng_to_cell(a, b, RESOLUTION) for a, b in zip(lat, lon, strict=True)])
+
+
+def _licensed(rows: pl.DataFrame) -> pl.DataFrame:
+    """The rows with an open license, with its name and link (the others are dropped)."""
+    licenses = {raw: attribution.license_of(raw) for raw in rows["license"].unique().to_list()}
+    names = {raw: lic.name for raw, lic in licenses.items() if lic}
+    urls = {raw: lic.url for raw, lic in licenses.items() if lic}
+    return rows.filter(pl.col("license").is_in(list(names))).with_columns(
+        license_name=pl.col("license").replace_strict(names),
+        license_url=pl.col("license").replace_strict(urls),
+    )
+
+
+def plan(
+    index: pl.DataFrame, per_cell: int = PER_CELL, seed: int = SEED, authors: pl.DataFrame | None = None
+) -> pl.DataFrame:
+    """The photos of the sample: stored, openly licensed, located, balanced over H3 cells; sorted by cell."""
+    rows = index.filter(
+        (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
+    )
+    rows = _licensed(rows)
+    rows = rows.with_columns(cell=_cells(rows["lat"], rows["lon"]))
+    sample = balanced(rows, per_cell, seed)
+    if authors is None:
+        authors = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, "author": pl.String})
+    sample = sample.join(authors, on=KEYS, how="left")
+    lines = [attribution.credit(p, a) for p, a in zip(sample["platform"], sample["author"], strict=True)]
+    pages = [
+        attribution.source_page(p, i) for p, i in zip(sample["platform"], sample["photo_id"], strict=True)
+    ]
+    return (
+        sample.with_columns(credit=pl.Series(lines, dtype=pl.String), page=pl.Series(pages, dtype=pl.String))
+        .drop("license", "status", "author")
+        .sort("cell", "platform", "photo_id")
+    )
+
+
+def thumbnail(data: bytes) -> bytes | None:
+    """A WebP copy whose longest side is at most THUMB_SIDE pixels, or None when the image does not open."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            small = image.convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        return None
+    small.thumbnail((THUMB_SIDE, THUMB_SIDE))
+    out = io.BytesIO()
+    small.save(out, "WEBP", quality=THUMB_QUALITY, method=6)
+    return out.getvalue()
+
+
+def vectors(keys: pl.DataFrame, table: pl.DataFrame) -> np.ndarray:
+    """The embeddings of `table`, one row per row of `keys`, in that order, as float16."""
+    joined = keys.join(table.select(*KEYS, "embedding"), on=KEYS, how="left", maintain_order="left")
+    missing = joined["embedding"].null_count()
+    if missing:
+        raise ValueError(f"{missing} of {keys.height} photos have no embedding")
+    return np.asarray(joined["embedding"].to_list(), dtype=np.float16)
+
+
+# Reading the dataset at one revision. These functions are the only ones that know where a table of a shard
+# sits on the Hub, so a new layout of the derived tables changes them only.
+
+
+def derived_path(folder: str, shard: str, model: str | None = None) -> str:
+    """The file of `folder` (captions, caption_embeddings, scores) that matches an image shard."""
+    return f"{folder}/{model}/{shard}" if model else f"{folder}/{shard}"
+
+
+def read(fs: HubFs, path: str, columns: list[str], revision: str) -> pl.DataFrame:
+    """Some columns of one Parquet file of the dataset at `revision`."""
+    return pl.from_arrow(hub.read_columns(fs, path, columns, revision=revision))  # ty: ignore[invalid-return-type]
+
+
+def read_index(fs: HubFs, paths: list[str], revision: str) -> pl.DataFrame:
+    """The columns of the index this module needs, from every part."""
+    tables = hub.read_each(fs, paths, INDEX_COLUMNS, revision=revision)
+    return pl.concat([pl.from_arrow(t) for t in tables], how="vertical_relaxed")  # ty: ignore[invalid-argument-type]
+
+
+def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
+    """The thumbnails of the `wanted` photos of one image shard (platform, photo_id, thumb)."""
+    photos = read(fs, f"data/{shard}", [*KEYS, "image"], revision).join(wanted.select(KEYS), on=KEYS)
+    thumbs = [thumbnail(image["bytes"]) for image in photos["image"].to_list()]
+    return photos.select(KEYS).with_columns(thumb=pl.Series(thumbs, dtype=pl.Binary)).drop_nulls("thumb")
+
+
+def shard_extras(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
+    """Captions, caption embeddings and landscape score of the `wanted` photos of one image shard."""
+    rows = wanted.select(KEYS)
+    for short, model in MODELS.items():
+        caption = read(fs, derived_path("captions", shard, model), [*KEYS, "caption"], revision)
+        vector = read(fs, derived_path("caption_embeddings", shard, model), [*KEYS, "embedding"], revision)
+        rows = rows.join(caption.rename({"caption": f"caption_{short}"}), on=KEYS, how="left")
+        rows = rows.join(vector.rename({"embedding": f"embedding_{short}"}), on=KEYS, how="left")
+    score = read(fs, derived_path("scores", shard), [*KEYS, "score_landscape"], revision)
+    return rows.join(score, on=KEYS, how="left")
+
+
+def _write(frame: pl.DataFrame, path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame.write_parquet(path, compression="zstd")
+    return path
+
+
+def run_thumbs(
+    fs: HubFs, plan_frame: pl.DataFrame, part: tuple[int, int], revision: str, out: Path
+) -> Path | None:
+    """The thumbnails and extras of the planned photos of the shards in `part`, as one Parquet file.
+
+    A part without planned photos writes nothing and returns None.
+    """
+    parts = []
+    for shard in sorted(plan_frame["shard"].unique().to_list()):
+        if not shards.in_part(shard.rsplit("/", 1)[-1], part):
+            continue
+        wanted = plan_frame.filter(pl.col("shard") == shard)
+        thumbs = shard_thumbs(fs, shard, wanted, revision)
+        parts.append(thumbs.join(shard_extras(fs, shard, wanted, revision), on=KEYS, how="left"))
+    if not parts:
+        return None
+    return _write(pl.concat(parts), out / "thumbs" / f"part-{part[0]:05d}.parquet")
+
+
+def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out: Path) -> dict[str, int]:
+    """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json."""
+    photos = plan_frame.join(thumbs, on=KEYS, how="inner", maintain_order="left")
+    complete = pl.all_horizontal(pl.col(c).is_not_null() for c in thumbs.columns if c not in KEYS)
+    photos = photos.filter(complete)
+    _write(photos.select(*KEYS, "thumb"), out / "thumbs.parquet")
+    for short in MODELS:
+        np.save(
+            out / f"vectors-{short}.npy",
+            vectors(photos.select(KEYS), photos.rename({f"embedding_{short}": "embedding"})),
+        )
+    embeddings = [f"embedding_{short}" for short in MODELS]
+    _write(photos.drop("thumb", "shard", *embeddings), out / "photos.parquet")
+    counts = {"planned": plan_frame.height, "photos": photos.height}
+    platforms = dict(photos.group_by("platform").len().sort("platform").iter_rows())
+    meta = {"dataset": hub.REPO, "revision": revision, **counts, "platforms": platforms}
+    (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    return counts
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m recovery explorer", description=__doc__)
+    parser.add_argument("step", choices=("plan", "thumbs", "assemble"))
+    parser.add_argument("--revision", required=True, help="commit of the dataset to read")
+    parser.add_argument("--out", type=Path, required=True, help="work folder shared by the steps")
+    parser.add_argument("--per-cell", type=int, default=PER_CELL)
+    parser.add_argument(
+        "--part", type=shards.parse_part, default=(0, 1), help="i/n: this job's part of the shards"
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    args = _parser().parse_args(argv)
+    api, fs = hub.connect()
+    plan_path = args.out / "plan.parquet"
+    if args.step == "plan":
+        files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
+        index = read_index(fs, sorted(p for p in files if p.startswith("index/")), args.revision)
+        _write(plan(index, args.per_cell), plan_path)
+    elif args.step == "thumbs":
+        run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out)
+    else:
+        thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
+        counts = assemble(pl.read_parquet(plan_path), thumbs, args.revision, args.out / "space")
+        print(json.dumps(counts), flush=True)

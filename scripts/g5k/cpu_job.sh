@@ -17,8 +17,11 @@ curl -LsSf https://astral.sh/uv/0.11.32/install.sh | env UV_INSTALL_DIR="$BASE/b
 export UV_CACHE_DIR="$BASE/uv-cache" UV_PROJECT_ENVIRONMENT="$BASE/venv" UV_LINK_MODE=copy
 export UV_PYTHON_PREFERENCE=only-system HF_HOME="$BASE/hf" HF_HUB_DISABLE_PROGRESS_BARS=1
 export HF_TOKEN="$(cat "$HOME/.hf_token")" RECOVERY_ROOT="$BASE/work" PYTHONPATH="$ROOT/src"
-# The card needs numpy and pillow only: the other commands also need torch and matplotlib.
-if [ "$1" = card ]; then SYNC_GROUPS=(--group card); else SYNC_GROUPS=(--group embed --group maps); fi
+# The card and the explorer sample need no torch: the other commands need torch and matplotlib.
+case "$1" in
+    card | explorer) SYNC_GROUPS=(--group "$1") ;;
+    *) SYNC_GROUPS=(--group embed --group maps) ;;
+esac
 "$BASE/bin/uv" sync --project "$ROOT" --frozen --no-default-groups "${SYNC_GROUPS[@]}" -q
 cd "$ROOT"
 "$BASE/venv/bin/python" -m recovery "$@"
