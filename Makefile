@@ -13,7 +13,7 @@ test:
 	PYTHONPATH=src uv run pytest -q --cov --cov-report=term-missing:skip-covered --cov-report=json:coverage.json --cov-fail-under=100
 
 crap: test
-	PYTHONPATH=src uv run python -m tools.crap coverage.json 6
+	PYTHONPATH=src uv run python -m tools.crap coverage.json 7
 
 mutate:
 	PYTHONPATH=src uv run mutmut run --max-children 4
