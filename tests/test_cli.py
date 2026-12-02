@@ -33,7 +33,9 @@ def test_options_are_passed_to_a_command_that_takes_them(monkeypatch):
 
 def test_a_command_without_options_runs_without_arguments(monkeypatch):
     called = []
-    monkeypatch.setattr(importlib.import_module("georeset_photos.verify"), "main", lambda: called.append(True))
+    monkeypatch.setattr(
+        importlib.import_module("georeset_photos.verify"), "main", lambda: called.append(True)
+    )
     cli.main(["verify"])
     assert called == [True]
 

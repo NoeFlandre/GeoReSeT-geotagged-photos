@@ -1,11 +1,11 @@
 """Mark the recovered Mapillary photos as stored and embedded in the photo index on the Hub, without a full
 rebuild.
 
-A full rebuild (`python -m georeset_photos index`) needs the audit folder (scene ids, cluster samples), which is not
-on the Hub. So this changes only the index rows of Mapillary photos that now have a stored image (status
-no_public_link_mapillary_key -> ok, with bytes and shard as in the shards, after `mapillary-fetch`), sets
-`embedded` for the photos with an embedding (after `embed`), and leaves every other row as it is.
-One commit, same part names. With --expected N, nothing is committed unless exactly N rows become stored.
+A full rebuild (`python -m georeset_photos index`) needs the audit folder (scene ids, cluster samples), which
+is not on the Hub. So this changes only the index rows of Mapillary photos that now have a stored image
+(status no_public_link_mapillary_key -> ok, with bytes and shard as in the shards, after `mapillary-fetch`),
+sets `embedded` for the photos with an embedding (after `embed`), and leaves every other row as it is. One
+commit, same part names. With --expected N, nothing is committed unless exactly N rows become stored.
 
   HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos index-recovered --expected 2000
 """

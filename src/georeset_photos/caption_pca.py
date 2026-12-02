@@ -10,7 +10,8 @@ Writes the map and its report (the variance per axis and the captions at each en
 assets/captions_gemma_pca_<source>.png and .json for the Gemma captions,
 and assets/captions_lfm_pca_<source>.png and .json for the LFM captions.
 
-Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos caption-pca --source mapillary [--model LFM3-VL-2B]
+Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos caption-pca --source mapillary
+      [--model LFM3-VL-2B]
 """
 
 from __future__ import annotations

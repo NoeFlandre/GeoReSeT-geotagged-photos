@@ -215,7 +215,9 @@ def queue_main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
     from georeset_photos.config import hf_token
 
-    parser = argparse.ArgumentParser(prog="python -m georeset_photos caption-embed-queue", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="python -m georeset_photos caption-embed-queue", description=__doc__
+    )
     parser.add_argument("--work-dir", type=Path, required=True, help="the work folder of the site")
     parser.add_argument("--job", required=True, help="the OAR job id of this worker")
     parser.add_argument("--model", required=True, choices=layout.CAPTION_MODELS, help="the captions to embed")

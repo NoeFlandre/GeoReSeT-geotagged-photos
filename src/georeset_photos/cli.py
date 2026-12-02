@@ -1,6 +1,7 @@
 """The command line of the recovery pipeline: `python -m georeset_photos <command> [options]`.
 
-`python -m georeset_photos` lists the commands. `python -m georeset_photos <command> --help` shows the options of one.
+`python -m georeset_photos` lists the commands. `python -m georeset_photos <command> --help` shows the options
+of one.
 The commands run in the order of the pipeline in README.md.
 """
 
@@ -23,8 +24,12 @@ class Command:
 
 
 COMMANDS: dict[str, Command] = {
-    "manifest": Command("georeset_photos.manifest", "every photo with a public https link", takes_options=False),
-    "landscape": Command("georeset_photos.landscape", "the iNaturalist landscape subset", takes_options=False),
+    "manifest": Command(
+        "georeset_photos.manifest", "every photo with a public https link", takes_options=False
+    ),
+    "landscape": Command(
+        "georeset_photos.landscape", "the iNaturalist landscape subset", takes_options=False
+    ),
     "fetch": Command(
         "georeset_photos.fetch", "download the photos of one source as Parquet shards", takes_options=True
     ),
@@ -84,10 +89,14 @@ COMMANDS: dict[str, Command] = {
         takes_options=True,
     ),
     "dispatch": Command(
-        "georeset_photos.g5k.dispatch", "keep caption workers running on Grid'5000 until done", takes_options=True
+        "georeset_photos.g5k.dispatch",
+        "keep caption workers running on Grid'5000 until done",
+        takes_options=True,
     ),
     "landscape-embeddings": Command(
-        "georeset_photos.landscape_embeddings", "copy the embeddings of the landscape subset", takes_options=False
+        "georeset_photos.landscape_embeddings",
+        "copy the embeddings of the landscape subset",
+        takes_options=False,
     ),
     "reshard": Command(
         "georeset_photos.reshard", "split the Parquet files above the size limit", takes_options=True
@@ -101,10 +110,14 @@ COMMANDS: dict[str, Command] = {
         takes_options=False,
         attr="gap_main",
     ),
-    "index": Command("georeset_photos.index", "status of every photo of the source table", takes_options=False),
+    "index": Command(
+        "georeset_photos.index", "status of every photo of the source table", takes_options=False
+    ),
     "shape": Command("georeset_photos.shape", "2:1 shape check of the stored images", takes_options=True),
     "mapillary-fetch": Command(
-        "georeset_photos.mapillary_fetch", "capped fetch of the mapillary:// photos (Graph API)", takes_options=True
+        "georeset_photos.mapillary_fetch",
+        "capped fetch of the mapillary:// photos (Graph API)",
+        takes_options=True,
     ),
     "index-recovered": Command(
         "georeset_photos.index_recovered",
@@ -112,14 +125,25 @@ COMMANDS: dict[str, Command] = {
         takes_options=True,
     ),
     "landscape-score": Command(
-        "georeset_photos.landscape_score", "landscape score of the embedded photos (one prompt)", takes_options=True
+        "georeset_photos.landscape_score",
+        "landscape score of the embedded photos (one prompt)",
+        takes_options=True,
     ),
     "landscape-mosaic": Command(
-        "georeset_photos.landscape_mosaic", "mosaics of the landscape score bands, for the card", takes_options=True
+        "georeset_photos.landscape_mosaic",
+        "mosaics of the landscape score bands,
+        for the card",
+        takes_options=True,
     ),
-    "maps": Command("georeset_photos.maps", "the maps of each subset (or of one with --source)", takes_options=True),
-    "card": Command("georeset_photos.card", "the dataset card, with statistics from the index", takes_options=True),
-    "verify": Command("georeset_photos.verify", "file sizes and duplicate photos on the Hub", takes_options=False),
+    "maps": Command(
+        "georeset_photos.maps", "the maps of each subset (or of one with --source)", takes_options=True
+    ),
+    "card": Command(
+        "georeset_photos.card", "the dataset card, with statistics from the index", takes_options=True
+    ),
+    "verify": Command(
+        "georeset_photos.verify", "file sizes and duplicate photos on the Hub", takes_options=False
+    ),
     "inat-dedupe": Command(
         "georeset_photos.inat_dedupe",
         "keep one row per iNaturalist photo in the embeddings and scores (rewrites the parts)",
@@ -138,7 +162,9 @@ COMMANDS: dict[str, Command] = {
         "keep one copy of each inaturalist photo stored in several shards",
         takes_options=False,
     ),
-    "drop": Command("georeset_photos.drop", "delete one platform: index rows, files and images", takes_options=True),
+    "drop": Command(
+        "georeset_photos.drop", "delete one platform: index rows, files and images", takes_options=True
+    ),
     "purge": Command(
         "georeset_photos.purge", "drop the photos whose index row names a missing shard", takes_options=False
     ),

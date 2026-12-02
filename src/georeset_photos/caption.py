@@ -12,10 +12,11 @@ Each photo shard data/<source>/shard-NNNNN.parquet gets a caption shard captions
 with one row per photo that has an image.
 
 This module is the GPU worker of Grid'5000 (scripts/g5k/caption_worker.sh). It takes shards from the work
-queue of its site (georeset_photos.g5k.worksite), reads them from the Hub, and writes their captions to the site's
-outbox; the dispatcher (georeset_photos.g5k.dispatch) commits them. The next batch is claimed and decoded while the
-GPU works on the current one. vLLM is sized to the GPU's memory (`tuning`): bigger GPUs run more sequences
-at once, and each call gets whole shards up to a number of photos that keeps every sequence slot busy.
+queue of its site (georeset_photos.g5k.worksite), reads them from the Hub, and writes their captions to the
+site's outbox; the dispatcher (georeset_photos.g5k.dispatch) commits them. The next batch is claimed and
+decoded while the GPU works on the current one. vLLM is sized to the GPU's memory (`tuning`): bigger GPUs run
+more sequences at once, and each call gets whole shards up to a number of photos that keeps every sequence
+slot busy.
 
   python -m georeset_photos caption --work-dir ~/georeset-work --job $OAR_JOB_ID --model-dir /dev/shm/model \\
       --gpu-memory-gb 48 --budget-minutes 220 --code-commit <sha>

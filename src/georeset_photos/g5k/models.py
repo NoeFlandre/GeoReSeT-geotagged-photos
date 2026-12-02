@@ -1,6 +1,7 @@
 """The captioners the Grid'5000 workers can run, and where each keeps its files on a site and on the Hub.
 
-Run:  python -m georeset_photos.g5k.models NAME   (prints the venv, model, project and model file of a captioner)
+Run:  python -m georeset_photos.g5k.models NAME
+      (prints the venv, model, project and model file of a captioner)
 """
 
 from __future__ import annotations

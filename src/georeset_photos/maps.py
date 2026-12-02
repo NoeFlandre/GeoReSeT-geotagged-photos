@@ -6,8 +6,8 @@ Two maps per subset, written to dataset/assets/ as photos_counts_<subset>.png an
           components of all cells, weighted by their photos (up to FULL_COUNT), as red, green, blue; cells
           with fewer photos are drawn fainter
 
-The landscape subset comes from georeset_photos.landscape and georeset_photos.landscape_embeddings; a platform's photos
-come from its data shards (lat, lon) and its embeddings.
+The landscape subset comes from georeset_photos.landscape and georeset_photos.landscape_embeddings; a
+platform's photos come from its data shards (lat, lon) and its embeddings.
 
 Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos maps   (then uploads the PNG files)
 """
