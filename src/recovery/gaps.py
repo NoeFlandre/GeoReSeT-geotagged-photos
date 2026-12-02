@@ -16,10 +16,11 @@ from recovery.index import INDEX_PREFIX
 
 def _read(fs: HubFs, paths: list[str], columns: list[str]) -> pl.DataFrame:
     """The columns of the Parquet files at `paths`, stacked into one frame."""
-    tables = []
+    tables: list[pl.DataFrame] = []
     for start in range(0, len(paths), 256):
-        tables += hub.read_each(fs, paths[start : start + 256], columns, workers=hub.READ_WORKERS)
-    return pl.concat([pl.from_arrow(table) for table in tables])
+        batch = hub.read_each(fs, paths[start : start + 256], columns, workers=hub.READ_WORKERS)
+        tables += [pl.DataFrame(t) for t in batch]
+    return pl.concat(tables) if tables else pl.DataFrame()
 
 
 def missing_captions(api: HubApi, fs: HubFs, model: str = layout.GEMMA) -> pl.DataFrame:

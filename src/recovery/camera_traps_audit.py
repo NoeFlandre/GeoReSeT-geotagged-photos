@@ -81,7 +81,8 @@ def duplicates(photos: Iterable[Photo]) -> dict[tuple[str, str], int]:
         for i, first in enumerate(members):
             for second in members[i + 1 :]:
                 if first.source != second.source:
-                    pairs[tuple(sorted((first.source, second.source)))] += 1
+                    low, high = sorted((first.source, second.source))
+                    pairs[(low, high)] += 1
     return dict(pairs)
 
 

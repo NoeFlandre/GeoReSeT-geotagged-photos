@@ -432,7 +432,7 @@ class VllmCaptioner:  # pragma: no cover
     """
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
-        from transformers import AutoProcessor
+        from transformers import AutoProcessor  # ty: ignore[import-not-found]
 
         self._processor = AutoProcessor.from_pretrained(str(model_dir))
         self._llm = load_engine(model_dir, sizes)
@@ -494,7 +494,7 @@ class LfmCaptioner:  # pragma: no cover
     """
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
-        from transformers import AutoProcessor
+        from transformers import AutoProcessor  # ty: ignore[import-not-found]
 
         self._processor = AutoProcessor.from_pretrained(str(model_dir), trust_remote_code=True)
         self._llm = load_engine(model_dir, sizes)

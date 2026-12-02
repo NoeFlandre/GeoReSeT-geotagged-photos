@@ -49,7 +49,7 @@ def summarise(scores: pl.DataFrame, embedded: pl.DataFrame, indexed: pl.DataFram
         "score_photos": per_photo.height,
         "score_photos_listed_twice": int((per_photo["rows"] > 1).sum()),
         "score_photos_with_different_scores": int((per_photo["values"] > 1).sum()),
-        "score_gap_max": float(per_photo["gap"].max() or 0.0),
+        "score_gap_max": float(per_photo["gap"].max() or 0.0),  # ty: ignore[invalid-argument-type]
         "score_photos_gap_over_1e-6": int((per_photo["gap"] > 1e-6).sum()),
         "listed_twice_stored": listed_twice.join(stored, on="photo_id", how="semi").height,
         "embedding_rows": embedded.height,

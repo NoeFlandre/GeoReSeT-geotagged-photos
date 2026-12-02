@@ -104,25 +104,21 @@ def test_the_queue_worker_embeds_each_claimed_caption_shard_into_its_outbox(tmp_
     assert out.schema.field("embedding").type == caption_embed.SCHEMA.field("embedding").type
 
 
-class _Site:
-    def __init__(self, claims=()):
-        self.claims = list(claims)
-        self.completed = []
+def test_work_queue_waits_while_the_queue_is_empty_and_stops_after_idle_s(tmp_path, hub_root):
+    from recovery.g5k.worksite import WorkSite
 
-    def claim(self, job):
-        return self.claims.pop(0) if self.claims else None
-
-    def complete(self, job, item, write):
-        self.completed.append(item)
-
-
-def test_work_queue_waits_while_the_queue_is_empty_and_stops_after_idle_s():
     waits = []
-    done = caption_embed.work_queue(_Site(), "job", None, None, sleep=waits.append, poll_s=1, idle_s=2)
+    site = WorkSite(tmp_path / "work")
+    done = caption_embed.work_queue(
+        site, "7", FakeEncoder(), FakeHub(hub_root), idle_s=2, poll_s=1, sleep=waits.append
+    )
     assert done == 0 and waits == [1, 1]
 
 
-def test_work_queue_stops_at_the_deadline_without_claiming():
-    site = _Site(["shard-00000.parquet"])
-    assert caption_embed.work_queue(site, "job", None, None, deadline=0.0) == 0
-    assert site.completed == [] and site.claims == ["shard-00000.parquet"]
+def test_work_queue_stops_at_the_deadline_without_claiming(tmp_path, hub_root):
+    from recovery.g5k.worksite import WorkSite
+
+    site = WorkSite(tmp_path / "work")
+    site.enqueue(["flickr/shard-00000.parquet"])
+    assert caption_embed.work_queue(site, "7", FakeEncoder(), FakeHub(hub_root), deadline=0.0) == 0
+    assert site.outbox_file("flickr/shard-00000.parquet").exists() is False

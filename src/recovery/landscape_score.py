@@ -170,8 +170,8 @@ def score_shard(
 
 def load_prompts(name: str = embed.MODEL) -> Prompts:  # pragma: no cover
     """The text embeddings of PROMPTS and the scale and bias of the model, as SigLIP computes its logits."""
-    import torch
-    from transformers import AutoModel, AutoProcessor
+    import torch  # ty: ignore[import-not-found]
+    from transformers import AutoModel, AutoProcessor  # ty: ignore[import-not-found]
 
     processor = AutoProcessor.from_pretrained(name)
     model = AutoModel.from_pretrained(name).eval()
@@ -250,7 +250,7 @@ def load_thresholds(path: Path = THRESHOLDS_PATH) -> dict[str, tuple[float, ...]
     for source, values in data["thresholds"].items():
         if len(values) != THRESHOLDS_PER_SOURCE:
             raise ValueError(f"{source}: expected {THRESHOLDS_PER_SOURCE} thresholds, got {len(values)}")
-        thresholds[source] = tuple(sorted(float(v) for v in values))
+        thresholds[source] = tuple(sorted(values))
     return thresholds
 
 

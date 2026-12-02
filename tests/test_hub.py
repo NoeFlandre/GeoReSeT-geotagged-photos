@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -7,7 +8,7 @@ from fakes import FakeHub
 from huggingface_hub.errors import EntryNotFoundError
 
 from recovery import hub
-from recovery.hub import REPO
+from recovery.hub import REPO, HubApi
 
 
 def _seed(hub_root, names):
@@ -381,4 +382,4 @@ def test_list_paths_leaves_out_the_folders_of_the_tree():
                 SimpleNamespace(path="audits/camera_traps/report.json", blob_id="b"),
             ]
 
-    assert hub.list_paths(TreeApi(), "audits/") == ["audits/camera_traps/report.json"]
+    assert hub.list_paths(cast(HubApi, TreeApi()), "audits/") == ["audits/camera_traps/report.json"]

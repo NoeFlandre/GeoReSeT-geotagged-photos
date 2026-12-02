@@ -55,8 +55,8 @@ class HarrierEncoder:  # pragma: no cover
     """Harrier with transformers: left-padded batches, last-token pooling, bfloat16 on a GPU when possible."""
 
     def __init__(self, name: str = MODEL) -> None:
-        import torch
-        from transformers import AutoModel, AutoTokenizer
+        import torch  # ty: ignore[import-not-found]
+        from transformers import AutoModel, AutoTokenizer  # ty: ignore[import-not-found]
 
         self.torch = torch
         self.tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left")
