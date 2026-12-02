@@ -248,28 +248,37 @@ def stage(table: pa.Table, work: Path, folder: str, name: str) -> Path:
     return write_parquet(table, work / folder / name)
 
 
-def read_columns(fs: HubFs, path: str, columns: list[str]) -> pa.Table:
-    """Read some columns of one Parquet file on the Hub."""
-    with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
+def read_columns(fs: HubFs, path: str, columns: list[str], revision: str | None = None) -> pa.Table:
+    """Read some columns of one Parquet file on the Hub, at `revision` (a commit, a tag) or on main."""
+    repo = f"{REPO}@{revision}" if revision else REPO
+    with fs.open(f"datasets/{repo}/{path}", "rb") as handle:
         return pq.read_table(handle, columns=columns)
 
 
 def read_each(
-    fs: HubFs, paths: list[str], columns: list[str] | None = None, workers: int = READ_WORKERS
+    fs: HubFs,
+    paths: list[str],
+    columns: list[str] | None = None,
+    workers: int = READ_WORKERS,
+    revision: str | None = None,
 ) -> list[pa.Table]:
     """Read many files at once, in the order of `paths`: only `columns` of each, or whole files when None.
 
     Use it for small reads. For whole files, pass a few paths at a time: each table is held in memory.
+    Column reads are at `revision` (a commit, a tag) or on main.
     """
 
     def read(path: str) -> pa.Table:
-        return read_table(fs, path) if columns is None else read_columns(fs, path, columns)
+        return read_table(fs, path) if columns is None else read_columns(fs, path, columns, revision)
 
-    return _each(paths, read, workers)
+    return each(paths, read, workers)
 
 
-def _each[T](paths: list[str], one: Callable[[str], T], workers: int) -> list[T]:
-    """`one` of every path at once, in the order of `paths`, each with the rate-limit retries of a read."""
+def each[T](paths: list[str], one: Callable[[str], T], workers: int = READ_WORKERS) -> list[T]:
+    """`one` of every path at once, in the order of `paths`, each with the rate-limit retries of a read.
+
+    `one` may read several files of the Hub for its path: a rate limit on any of them runs it again.
+    """
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(lambda path: _retried(lambda: one(path), READ_ATTEMPTS, READ_RETRY_S), paths))
 
@@ -316,7 +325,7 @@ def parse_each[T](
     def one(path: str) -> T:
         return parse(fetch(path))
 
-    return _each(paths, one, workers)
+    return each(paths, one, workers)
 
 
 def file_size(fs: HubFs, path: str) -> int:

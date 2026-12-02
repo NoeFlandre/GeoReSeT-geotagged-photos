@@ -1,0 +1,295 @@
+import io
+import json
+
+import numpy as np
+import polars as pl
+import pytest
+from fakes import FakeHub
+from photos_explorer.catalog import Catalog
+from PIL import Image
+
+from georeset_photos import explorer
+from georeset_photos.hub import REPO
+
+
+def index_rows(**columns) -> pl.DataFrame:
+    n = len(next(iter(columns.values())))
+    base = {
+        "platform": ["flickr"] * n,
+        "photo_id": [str(i) for i in range(n)],
+        "lat": [48.85] * n,
+        "lon": [2.35] * n,
+        "license": ["CC BY 2.0"] * n,
+        "status": ["ok"] * n,
+        "shard": ["flickr/shard-00000.parquet"] * n,
+    }
+    return pl.DataFrame(base | columns)
+
+
+def test_balanced_keeps_at_most_per_cell_photos_in_each_cell():
+    frame = pl.DataFrame(
+        {"cell": ["a"] * 10 + ["b"] * 2, "platform": ["flickr"] * 12, "photo_id": list("0123456789xy")}
+    )
+    sample = explorer.balanced(frame, per_cell=3, seed=0)
+    assert sample.group_by("cell").len().sort("cell")["len"].to_list() == [3, 2]
+
+
+def test_balanced_takes_one_photo_of_each_platform_before_a_second_of_any():
+    frame = pl.DataFrame(
+        {
+            "cell": ["a"] * 6,
+            "platform": ["flickr"] * 4 + ["mapillary", "inaturalist"],
+            "photo_id": list("012345"),
+        }
+    )
+    sample = explorer.balanced(frame, per_cell=3, seed=1)
+    assert sorted(sample["platform"].to_list()) == ["flickr", "inaturalist", "mapillary"]
+
+
+def test_balanced_is_the_same_for_the_same_seed_and_changes_with_it():
+    frame = pl.DataFrame(
+        {"cell": ["a"] * 50, "platform": ["flickr"] * 50, "photo_id": [str(i) for i in range(50)]}
+    )
+    first = explorer.balanced(frame, per_cell=5, seed=3)["photo_id"].to_list()
+    assert explorer.balanced(frame, per_cell=5, seed=3)["photo_id"].to_list() == first
+    assert explorer.balanced(frame, per_cell=5, seed=4)["photo_id"].to_list() != first
+
+
+def test_plan_keeps_stored_openly_licensed_photos_with_their_credit():
+    rows = index_rows(
+        license=["CC BY 2.0", "All Rights Reserved", "CC-BY-NC"],
+        status=["ok", "ok", "http_404"],
+    )
+    plan = explorer.plan(rows, per_cell=10, seed=0)
+    assert plan.select("photo_id", "license_name", "license_url", "credit", "page").to_dicts() == [
+        {
+            "photo_id": "0",
+            "license_name": "CC BY 2.0",
+            "license_url": "https://creativecommons.org/licenses/by/2.0/",
+            "credit": "Author on Flickr",
+            "page": "https://www.flickr.com/photo.gne?id=0",
+        }
+    ]
+
+
+def test_plan_gives_each_photo_its_h3_cell_and_sorts_by_cell():
+    rows = index_rows(lat=[48.85, -33.86, 48.85], lon=[2.35, 151.2, 2.35])
+    plan = explorer.plan(rows, per_cell=10, seed=0)
+    assert plan["cell"].to_list() == sorted(plan["cell"].to_list())
+    assert plan["cell"].n_unique() == 2
+    assert all(len(cell) == 15 for cell in plan["cell"].to_list())
+
+
+def test_plan_credits_known_authors_and_links_their_pages():
+    rows = index_rows(platform=["wikimedia", "flickr"], photo_id=["abc", "7"])
+    sources = pl.DataFrame(
+        {
+            "platform": ["wikimedia"],
+            "photo_id": ["abc"],
+            "author": ["Jane Doe"],
+            "page": ["https://c.org/File:A"],
+        }
+    )
+    plan = explorer.plan(rows, per_cell=10, seed=0, sources=sources).sort("platform")
+    assert plan.select("credit", "page").rows() == [
+        ("Author on Flickr", "https://www.flickr.com/photo.gne?id=7"),
+        ("Jane Doe, via Wikimedia Commons", "https://c.org/File:A"),
+    ]
+
+
+def test_wikimedia_sources_come_from_the_landmarks_attribution_file(tmp_path):
+    csv = tmp_path / "train_attribution.csv"
+    csv.write_text(
+        "id,url,author,license,title\n"
+        'abc,http://commons.wikimedia.org/wiki/File:A.jpg,"Doe, Jane",CC BY 2.0(x),File:A.jpg\n'
+        "def,http://commons.wikimedia.org/wiki/File:B.jpg,,CC BY 2.0(x),File:B.jpg\n"
+    )
+    assert explorer.wikimedia_sources(csv).rows() == [
+        ("wikimedia", "abc", "Doe, Jane", "https://commons.wikimedia.org/wiki/File:A.jpg"),
+        ("wikimedia", "def", None, "https://commons.wikimedia.org/wiki/File:B.jpg"),
+    ]
+
+
+def test_plan_drops_photos_without_coordinates():
+    rows = index_rows(lat=[None, 10.0], lon=[1.0, 10.0])
+    assert explorer.plan(rows, per_cell=10, seed=0)["photo_id"].to_list() == ["1"]
+
+
+def jpeg(width: int, height: int) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (40, 120, 200)).save(out, "JPEG")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"), [((1200, 800), (384, 256)), ((300, 600), (192, 384)), ((100, 50), (100, 50))]
+)
+def test_thumbnail_fits_the_longest_side_and_never_enlarges(size, expected):
+    thumb = explorer.thumbnail(jpeg(*size))
+    assert thumb is not None
+    with Image.open(io.BytesIO(thumb)) as image:
+        assert image.format == "WEBP"
+        assert image.size == expected
+
+
+def test_thumbnail_handles_greyscale_and_alpha():
+    for mode in ("L", "RGBA", "P"):
+        out = io.BytesIO()
+        Image.new(mode, (50, 50)).save(out, "PNG")
+        thumb = explorer.thumbnail(out.getvalue())
+        assert thumb is not None
+        with Image.open(io.BytesIO(thumb)) as image:
+            assert image.mode == "RGB"
+
+
+def test_thumbnail_of_a_broken_image_is_none():
+    assert explorer.thumbnail(b"not an image") is None
+
+
+def test_vectors_stack_in_float16_in_the_order_asked():
+    table = pl.DataFrame(
+        {"platform": ["a", "a"], "photo_id": ["2", "1"], "embedding": [[0.0, 1.0], [1.0, 0.0]]}
+    )
+    keys = pl.DataFrame({"platform": ["a", "a"], "photo_id": ["1", "2"]})
+    out = explorer.vectors(keys, table)
+    assert out.dtype == np.float16
+    assert out.tolist() == [[1.0, 0.0], [0.0, 1.0]]
+
+
+def test_vectors_fail_when_a_photo_has_none():
+    table = pl.DataFrame({"platform": ["a"], "photo_id": ["1"], "embedding": [[1.0]]})
+    keys = pl.DataFrame({"platform": ["a", "a"], "photo_id": ["1", "2"]})
+    with pytest.raises(ValueError, match="1 of 2"):
+        explorer.vectors(keys, table)
+
+
+# Reading the dataset: a small repo in the fake hub.
+
+REV = "abc123"
+
+
+def image_struct(data: bytes) -> dict:
+    return {"bytes": data, "path": None}
+
+
+@pytest.fixture
+def repo(hub_root, write_table):
+    shard = "flickr/shard-00000.parquet"
+    keys = {"platform": ["flickr", "flickr"], "photo_id": ["1", "2"]}
+    write_table(
+        hub_root / "data" / shard, keys | {"image": [image_struct(jpeg(800, 400)), image_struct(b"bad")]}
+    )
+    for model in explorer.MODELS.values():
+        write_table(
+            hub_root / "captions" / model / shard, keys | {"caption": [f"{model} one", f"{model} two"]}
+        )
+        write_table(
+            hub_root / "caption_embeddings" / model / shard, keys | {"embedding": [[1.0, 0.0], [0.0, 1.0]]}
+        )
+    write_table(
+        hub_root / "scores" / "flickr" / "part-00009.parquet", keys | {"score_landscape": [0.5, 0.25]}
+    )
+    write_table(
+        hub_root / "index" / "part-00000.parquet",
+        {
+            "platform": ["flickr"] * 3,
+            "photo_id": ["1", "2", "3"],
+            "lat": [1.0, 1.0, 1.0],
+            "lon": [2.0, 2.0, 2.0],
+            "license": ["CC BY 2.0", "CC0", "All Rights Reserved"],
+            "status": ["ok"] * 3,
+            "shard": [shard] * 3,
+            "url": ["x"] * 3,
+        },
+    )
+    return FakeHub(hub_root)
+
+
+def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    plan = explorer.build_plan(repo, files, REV)
+    assert plan.select("photo_id", "score_landscape").rows() == [("1", 0.5), ("2", 0.25)]
+    assert set(repo.revisions) == {REV}
+
+
+def test_the_derived_tables_of_a_shard_sit_next_to_it():
+    path = explorer.derived_path("captions", "flickr/shard-00007.parquet", "m")
+    assert path == "captions/m/flickr/shard-00007.parquet"
+
+
+def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
+    plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
+    explorer.run_thumbs(repo, plan, (0, 1), REV, tmp_path)
+    explorer.run_thumbs(repo, plan, (1, 2), REV, tmp_path)
+    thumbs = pl.read_parquet(tmp_path / "thumbs" / "*.parquet")
+    counts = explorer.assemble(plan, thumbs, REV, tmp_path / "space")
+    assert counts == {"planned": 2, "photos": 1}
+    photos = pl.read_parquet(tmp_path / "space" / "photos.parquet")
+    assert photos.select("photo_id", "caption_gemma", "caption_lfm", "score_landscape", "credit").row(0) == (
+        "1",
+        "gemma-4-E4B-it one",
+        "LFM3-VL-2B one",
+        0.5,
+        "Author on Flickr",
+    )
+    assert pl.read_parquet(tmp_path / "space" / "thumbs.parquet")["photo_id"].to_list() == ["1"]
+    assert np.load(tmp_path / "space" / "vectors-lfm.npy").tolist() == [[1.0, 0.0]]
+    meta = json.loads((tmp_path / "space" / "meta.json").read_text())
+    assert meta == {"dataset": REPO, "revision": REV, "planned": 2, "photos": 1, "platforms": {"flickr": 1}}
+    # The Space reads what assemble writes.
+    photo = Catalog(tmp_path / "space").photo(0)
+    assert (photo.photo_id, photo.captions["lfm"], photo.score) == ("1", "LFM3-VL-2B one", 0.5)
+
+
+def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
+    plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
+    assert explorer.run_thumbs(repo, plan, (1, 2), REV, tmp_path) is None
+    assert not (tmp_path / "thumbs").exists()
+
+
+def test_the_command_line_names_the_step_the_revision_and_the_part():
+    args = explorer._parser().parse_args(["thumbs", "--revision", REV, "--out", "w", "--part", "3/8"])
+    assert (args.step, args.revision, args.part, args.per_cell) == ("thumbs", REV, (3, 8), explorer.PER_CELL)
+
+
+def test_the_work_folder_defaults_to_the_run_folder(monkeypatch):
+    monkeypatch.setenv("RECOVERY_ROOT", "run")
+    args = explorer._parser().parse_args(["all", "--revision", REV])
+    assert (str(args.out), args.parts, args.space) == ("run/explorer", 8, explorer.SPACE)
+
+
+class FakeSpaceApi:
+    def __init__(self):
+        self.uploads, self.created, self.hardware = [], [], []
+
+    def create_repo(self, repo_id, **kwargs):
+        self.created.append((repo_id, kwargs))
+
+    def request_space_hardware(self, repo_id, hardware):
+        self.hardware.append((repo_id, hardware))
+
+    def upload_folder(self, **kwargs):
+        self.uploads.append(kwargs)
+
+
+def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
+    api = FakeSpaceApi()
+    explorer.publish(api, tmp_path / "code", tmp_path / "sample", "me/space", REV)
+    code, data = api.uploads
+    assert api.created == [("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})]
+    assert api.hardware == [("me/space", "zero-a10g")]
+    assert (code["repo_id"], code["repo_type"], code["folder_path"]) == (
+        "me/space",
+        "space",
+        tmp_path / "code",
+    )
+    assert code["allow_patterns"] == explorer.SPACE_FILES
+    assert code["delete_patterns"] == explorer.SPACE_FILES
+    assert (data["folder_path"], data["path_in_repo"]) == (tmp_path / "sample", "data")
+    assert REV in data["commit_message"]
+
+
+def test_publish_without_a_sample_sends_only_the_code(tmp_path):
+    api = FakeSpaceApi()
+    explorer.publish(api, tmp_path / "code", None, "me/space", REV)
+    assert len(api.uploads) == 1

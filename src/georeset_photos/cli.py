@@ -143,6 +143,11 @@ COMMANDS: dict[str, Command] = {
     "verify": Command(
         "georeset_photos.verify", "file sizes and duplicate photos on the Hub", takes_options=False
     ),
+    "explorer": Command(
+        "georeset_photos.explorer",
+        "the sample of the explorer Space: plan, thumbs, assemble",
+        takes_options=True,
+    ),
     "inat-dedupe": Command(
         "georeset_photos.inat_dedupe",
         "keep one row per iNaturalist photo in the embeddings and scores (rewrites the parts)",

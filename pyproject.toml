@@ -37,8 +37,14 @@ card = [
     "numpy>=2.0.0",
     "pillow>=11.0.0",
 ]
+explorer = [
+    "h3>=4.1.0",
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+]
 dev = [
     {include-group = "maps"},
+    {include-group = "explorer"},
     "hypothesis>=6.170.15",
     "mutmut>=3.8.0",
     "pylint>=4.1.4",
@@ -62,6 +68,9 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S311"]
 
+[tool.ty.environment]
+extra-paths = ["space"]  # the Space reads what `georeset_photos explorer` writes; tests check both ends
+
 # --- Dead code (YAGNI) and duplicate code (DRY) ---------------------------------
 
 [tool.vulture]
@@ -78,7 +87,7 @@ ignore-imports = true
 ignore-signatures = true
 
 [tool.pytest.ini_options]
-pythonpath = [".", "src", "tests"]
+pythonpath = [".", "src", "tests", "space"]
 testpaths = ["tests"]
 norecursedirs = [".*", "__pycache__"]
 

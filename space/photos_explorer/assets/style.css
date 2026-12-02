@@ -1,0 +1,26 @@
+/* The page. Colours come from the --gp-* variables that theme.py defines from its constants. */
+.gp-hero h1 { font-size: 2rem; margin-bottom: 0.2rem; }
+.gp-hero p { color: var(--gp-muted); max-width: 70rem; }
+.gp-chip button { border-radius: 999px !important; }
+.gp-empty { color: var(--gp-muted); padding: 2rem 1rem; text-align: center; }
+.gp-detail { font-size: 0.95rem; }
+.gp-photo { display: flex; gap: 1rem; align-items: flex-start; }
+.gp-photo img { max-width: 384px; width: 40%; border-radius: 10px; border: 1px solid var(--gp-border); }
+.gp-credit, .gp-where { margin: 0.2rem 0; color: var(--gp-muted); }
+.gp-chips span {
+  display: inline-block; margin: 0.3rem 0.4rem 0.3rem 0; padding: 0.1rem 0.6rem;
+  border: 1px solid var(--gp-border); border-radius: 999px;
+  font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+}
+.gp-chips span:last-child { border-color: var(--gp-match); }
+.gp-captions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.6rem; }
+.gp-caption {
+  background: var(--gp-background); border: 1px solid var(--gp-border); border-radius: 10px;
+  padding: 0.8rem 1rem;
+}
+.gp-caption h4 { margin: 0; color: var(--gp-accent); }
+.gp-stats {
+  margin: 0.1rem 0 0.5rem; color: var(--gp-muted);
+  font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+}
+@media (max-width: 800px) { .gp-captions { grid-template-columns: 1fr; } }

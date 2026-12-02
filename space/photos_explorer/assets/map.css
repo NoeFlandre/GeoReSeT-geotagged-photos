@@ -1,0 +1,3 @@
+.gp-map { height: 560px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color-primary); }
+.maplibregl-ctrl-attrib { background: rgba(11, 14, 20, 0.7) !important; color: #8b93a4; }
+.maplibregl-ctrl-attrib a { color: #8b93a4 !important; }
