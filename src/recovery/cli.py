@@ -77,6 +77,11 @@ COMMANDS: dict[str, Command] = {
     "reshard": Command(
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
+    "index-renumber": Command(
+        "recovery.index_renumber",
+        "renumber the index parts to part-00000..part-00535 (dry run unless --commit)",
+        takes_options=True,
+    ),
     "rename-assets": Command(
         "recovery.assets_rename",
         "the asset files under one name pattern, and caption reports with metadata (dry run by default)",

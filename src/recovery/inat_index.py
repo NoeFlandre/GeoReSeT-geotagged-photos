@@ -24,7 +24,7 @@ from recovery.index import INDEX_ROWS_PER_PART
 from recovery.schema import LANDSCAPE, part_name
 
 ROWS_PER_PART = INDEX_ROWS_PER_PART
-FIRST_PART = 1000  # the existing index parts are part-00000 to part-00062
+FIRST_PART = 63  # the platform index parts are part-00000 to part-00062; the iNaturalist parts follow
 OLD_AND_NEW = ("inat_landscape", "inaturalist")
 SOURCE = "NoeFlandre/inat-landscape-filtering"
 SOURCE_FILE = "data/all/part-00000.parquet"
@@ -176,7 +176,7 @@ def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
         hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id", "status"]), stored
     )
     print({"index_status": statuses}, flush=True)
-    new_parts = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= 1000]
+    new_parts = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= FIRST_PART]
     print(
         {
             "index_rows_new_parts": row_counts(
