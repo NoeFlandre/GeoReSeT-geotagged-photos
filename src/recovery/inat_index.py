@@ -129,42 +129,6 @@ def keep_first_of_each_photo(table: pa.Table, seen: set[tuple[str, str]] | None 
     return table.filter(pa.array(keep, pa.bool_()))
 
 
-def dedupe_main(argv: list[str] | None = None) -> None:  # pragma: no cover
-    """Run as `python -m recovery inat-dedupe`.
-
-    Keeps each photo once across the new index parts, in part order: rewrites the parts that repeat a photo,
-    deletes the ones left empty, and prints how many rows were removed.
-    """
-
-    from recovery import hub
-    from recovery.config import job_work
-    from recovery.index import INDEX_PREFIX
-
-    api, fs = hub.connect()
-    paths = [p for p in hub.list_files(api, INDEX_PREFIX) if shards.number(p) >= FIRST_PART]
-    work = job_work("inat_dedupe")
-    adds: list[tuple[Path, str]] = []
-    deletes: list[str] = []
-    removed = 0
-    seen: set[tuple[str, str]] = set()
-    for path in paths:
-        table = hub.read_table(fs, path)
-        kept = keep_first_of_each_photo(table, seen)
-        if kept.num_rows == table.num_rows:
-            continue
-        removed += table.num_rows - kept.num_rows
-        if kept.num_rows == 0:
-            deletes.append(path)
-        else:
-            folder, name = path.rsplit("/", 1)
-            adds.append((hub.stage(kept, work, folder, name), path))
-        if len(adds) + len(deletes) >= 500:
-            hub.commit(api, adds, deletes, "iNaturalist index: keep each photo once")
-            adds, deletes = [], []
-    hub.commit(api, adds, deletes, "iNaturalist index: keep each photo once")
-    print({"parts": len(paths), "rows_removed": removed}, flush=True)
-
-
 def differences(index_ids: set[str], other_ids: set[str]) -> dict[str, object]:
     """The ids of `other_ids` missing from the index, and the ids of the index missing from `other_ids`."""
     missing_from_index = sorted(other_ids - index_ids)

@@ -20,12 +20,10 @@ from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
 from recovery.progress import Progress
-from recovery.schema import EXTRA_SOURCES, SOURCES
 
 PHOTO_FOLDERS = ("data", "captions", "caption_embeddings", "embeddings", "scores", "shape360")
 PURGE_WORKERS = 16  # parallel reads of the Hub; rate limits are retried by the hub helpers
 SCAN_BATCH = 512
-ALL_SOURCES = (*SOURCES, *EXTRA_SOURCES)
 
 
 def without_photos(table: pa.Table, photo_ids: set[str]) -> pa.Table:

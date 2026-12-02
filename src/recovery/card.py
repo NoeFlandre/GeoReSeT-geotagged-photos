@@ -462,11 +462,6 @@ def _paths(folder: Path, pattern: str) -> list[str]:
     return [str(path) for path in sorted(folder.glob(pattern))]
 
 
-def _at_depth(paths: list[str], slashes: int) -> list[str]:
-    """The paths with `slashes` slashes: captions/<model>/<source>/<shard>.parquet has 3."""
-    return [path for path in paths if path.count("/") == slashes]
-
-
 def write_card(
     index_folder: Path, card_dir: Path, captioned: set[str] | frozenset[str] = frozenset()
 ) -> Path:
