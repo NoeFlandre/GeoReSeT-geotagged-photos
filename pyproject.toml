@@ -3,6 +3,8 @@ name = "georeset-geotagged-photos"
 version = "1.0.0"
 description = "Recover the photos behind the GeoReSeT geotagged photo table and store them as Parquet on the Hub."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "huggingface-hub>=2.3.0",
