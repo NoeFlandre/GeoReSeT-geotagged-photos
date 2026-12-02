@@ -7,8 +7,8 @@ cells with fewer than 100 captions are drawn fainter. The photo maps use the sam
 The captions at both ends of each axis are kept for naming it.
 
 Writes the map and its report (the variance per axis and the captions at each end) on the Hub, as
-assets/caption_pca_<source>.png and .json for the Gemma captions, and assets/caption_pca_lfm_<source>.png and
-.json for the LFM captions.
+assets/captions_gemma_pca_<source>.png and .json for the Gemma captions,
+and assets/captions_lfm_pca_<source>.png and .json for the LFM captions.
 
 Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m recovery caption-pca --source mapillary [--model LFM3-VL-2B]
 """
@@ -34,7 +34,18 @@ LOW, HIGH = 2, 98
 EXTREMES = 5
 AXES = 3
 MODEL_NAMES = {layout.GEMMA: "Gemma 4 E4B", layout.LFM: "LFM3-VL-2B"}
-ASSET_STEMS = {layout.GEMMA: "caption_pca_{source}", layout.LFM: "caption_pca_lfm_{source}"}
+ASSET_STEMS = {layout.GEMMA: "captions_gemma_pca_{source}", layout.LFM: "captions_lfm_pca_{source}"}
+
+
+def with_metadata(report: dict, source: str, model: str) -> dict:
+    """The caption report with its source, model, cell resolution and full count."""
+    return {
+        **report,
+        "source": source,
+        "model": model,
+        "cell_resolution": maps.CELL_RESOLUTION,
+        "full_count": maps.FULL_COUNT,
+    }
 
 
 def asset_stem(source: str, model: str) -> str:
@@ -126,7 +137,9 @@ def run(
             vectors = maps.float_rows(embedded["embedding"], list(range(len(ids))), DIM)
             tracker.update(ids, [text[i] for i in ids], (vectors - mean) @ axes)
     report = work / f"{stem}.json"
-    report.write_text(json.dumps(tracker.report(shares), indent=2) + "\n", encoding="utf-8")
+    report.write_text(
+        json.dumps(with_metadata(tracker.report(shares), source, model), indent=2) + "\n", encoding="utf-8"
+    )
     hub.commit(
         api,
         [(png, f"assets/{png.name}"), (report, f"assets/{report.name}")],

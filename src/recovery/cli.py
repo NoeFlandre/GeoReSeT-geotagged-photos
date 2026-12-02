@@ -77,6 +77,11 @@ COMMANDS: dict[str, Command] = {
     "reshard": Command(
         "recovery.reshard", "split the Parquet files above the size limit", takes_options=True
     ),
+    "rename-assets": Command(
+        "recovery.assets_rename",
+        "the asset files under one name pattern, and caption reports with metadata (dry run by default)",
+        takes_options=True,
+    ),
     "rename-inat": Command(
         "recovery.rename",
         "the iNaturalist platform renamed to inaturalist: copy, delete, index",

@@ -1,6 +1,6 @@
 """Maps of each subset (the landscape subset and each platform), drawn as the maps of the inat card are drawn.
 
-Two maps per subset, written to dataset/assets/ as <subset>_counts.png and <subset>_pca.png:
+Two maps per subset, written to dataset/assets/ as photos_counts_<subset>.png and photos_pca_<subset>.png:
   counts  photos per H3 cell (resolution 4)
   pca     the mean SigLIP2 embedding of each H3 cell (resolution 4), projected on the 3 first principal
           components of all cells, weighted by their photos (up to FULL_COUNT), as red, green, blue; cells
@@ -277,11 +277,13 @@ def subset_maps(
     counts = counts_map(
         per_cell["h3_cell"].to_numpy(),
         per_cell["len"].to_numpy().astype(float),
-        ASSETS / f"{name}_counts.png",
+        ASSETS / f"photos_counts_{name}.png",
         label,
     )
     cells, means = cell_means(api, fs, photos, prefix)
-    pca = pca_map(cells, means, ASSETS / f"{name}_pca.png", label, per_cell["len"].to_numpy().astype(float))
+    pca = pca_map(
+        cells, means, ASSETS / f"photos_pca_{name}.png", label, per_cell["len"].to_numpy().astype(float)
+    )
     return [(counts, f"assets/{counts.name}"), (pca, f"assets/{pca.name}")]
 
 

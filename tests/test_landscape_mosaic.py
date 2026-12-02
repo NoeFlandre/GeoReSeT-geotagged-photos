@@ -233,7 +233,7 @@ def test_publish_writes_one_mosaic_per_source_with_its_repo_path(
     }
     hub = FakeHub(hub_root, files)
     written = mosaic.publish(hub, hub, tmp_path / "out", {"flickr": (0.1, 0.2, 0.3)})
-    assert [repo for _, repo in written] == ["assets/landscape_score_flickr.jpg"]
+    assert [repo for _, repo in written] == ["assets/scores_landscape_flickr.jpg"]
     local, _ = written[0]
     assert Image.open(local).format == "JPEG"
 

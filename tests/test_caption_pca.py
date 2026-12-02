@@ -57,8 +57,8 @@ def test_caption_map_is_written_as_a_png(tmp_path):
 
 
 def test_each_caption_model_has_its_own_map_name():
-    assert caption_pca.asset_stem("flickr", layout.GEMMA) == "caption_pca_flickr"
-    assert caption_pca.asset_stem("flickr", layout.LFM) == "caption_pca_lfm_flickr"
+    assert caption_pca.asset_stem("flickr", layout.GEMMA) == "captions_gemma_pca_flickr"
+    assert caption_pca.asset_stem("flickr", layout.LFM) == "captions_lfm_pca_flickr"
 
 
 def test_float_rows_reads_the_rows_of_a_float16_fixed_size_list():

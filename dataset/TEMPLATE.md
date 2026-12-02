@@ -170,22 +170,22 @@ Six thresholds per platform are the 25th, 50th, 75th, 90th, 95th and 99th percen
 Each picture below shows six random photos per score band, the highest band on top. The two bottom rows are what
 the lowest threshold removes.
 
-![Landscape score, flickr](assets/landscape_score_flickr.jpg)
+![Landscape score, flickr](assets/scores_landscape_flickr.jpg)
 
-![Landscape score, mapillary](assets/landscape_score_mapillary.jpg)
+![Landscape score, mapillary](assets/scores_landscape_mapillary.jpg)
 
 
-![Landscape score, wikimedia](assets/landscape_score_wikimedia.jpg)
+![Landscape score, wikimedia](assets/scores_landscape_wikimedia.jpg)
 
-![Landscape score, wildobs](assets/landscape_score_wildobs.jpg)
+![Landscape score, wildobs](assets/scores_landscape_wildobs.jpg)
 
-![Landscape score, wildlife_insights](assets/landscape_score_wildlife_insights.jpg)
+![Landscape score, wildlife_insights](assets/scores_landscape_wildlife_insights.jpg)
 
-![Landscape score, iwildcam](assets/landscape_score_iwildcam.jpg)
+![Landscape score, iwildcam](assets/scores_landscape_iwildcam.jpg)
 
-![Landscape score, snapshotusa](assets/landscape_score_snapshotusa.jpg)
+![Landscape score, snapshotusa](assets/scores_landscape_snapshotusa.jpg)
 
-![Landscape score, inaturalist](assets/landscape_score_inaturalist.jpg)
+![Landscape score, inaturalist](assets/scores_landscape_inaturalist.jpg)
 
 For iNaturalist only the stored photos can be drawn, since the others have no image.
 
@@ -201,13 +201,13 @@ other platforms. The source lists some photos twice, once per observation: `embe
 row of each photo, so every photo has one row in each, and the thresholds and counts above count each photo once.
 The four maps use only the stored photos of this selection. Each one is explained under "Maps by platform" below.
 
-![Photos per H3 cell, iNaturalist landscape subset](assets/inaturalist_counts.png)
+![Photos per H3 cell, iNaturalist landscape subset](assets/photos_counts_inaturalist.png)
 
-![Photos, PCA of their SigLIP2 embeddings, iNaturalist landscape subset](assets/inaturalist_pca.png)
+![Photos, PCA of their SigLIP2 embeddings, iNaturalist landscape subset](assets/photos_pca_inaturalist.png)
 
-![Gemma captions, PCA, iNaturalist landscape subset](assets/caption_pca_inaturalist.png)
+![Gemma captions, PCA, iNaturalist landscape subset](assets/captions_gemma_pca_inaturalist.png)
 
-![LFM captions, PCA, iNaturalist landscape subset](assets/caption_pca_lfm_inaturalist.png)
+![LFM captions, PCA, iNaturalist landscape subset](assets/captions_lfm_pca_inaturalist.png)
 
 ## Maps by platform
 
@@ -222,73 +222,73 @@ The caption under each picture names what it shows.
 
 ### Flickr
 
-![Photos per H3 cell, flickr](assets/flickr_counts.png)
+![Photos per H3 cell, flickr](assets/photos_counts_flickr.png)
 
-![Photos, PCA, flickr](assets/flickr_pca.png)
+![Photos, PCA, flickr](assets/photos_pca_flickr.png)
 
-![Gemma captions, PCA, flickr](assets/caption_pca_flickr.png)
+![Gemma captions, PCA, flickr](assets/captions_gemma_pca_flickr.png)
 
-![LFM captions, PCA, flickr](assets/caption_pca_lfm_flickr.png)
+![LFM captions, PCA, flickr](assets/captions_lfm_pca_flickr.png)
 
 ### Mapillary
 
-![Photos per H3 cell, mapillary](assets/mapillary_counts.png)
+![Photos per H3 cell, mapillary](assets/photos_counts_mapillary.png)
 
-![Photos, PCA, mapillary](assets/mapillary_pca.png)
+![Photos, PCA, mapillary](assets/photos_pca_mapillary.png)
 
-![Gemma captions, PCA, mapillary](assets/caption_pca_mapillary.png)
+![Gemma captions, PCA, mapillary](assets/captions_gemma_pca_mapillary.png)
 
-![LFM captions, PCA, mapillary](assets/caption_pca_lfm_mapillary.png)
+![LFM captions, PCA, mapillary](assets/captions_lfm_pca_mapillary.png)
 
 ### Wikimedia
 
-![Photos per H3 cell, wikimedia](assets/wikimedia_counts.png)
+![Photos per H3 cell, wikimedia](assets/photos_counts_wikimedia.png)
 
-![Photos, PCA, wikimedia](assets/wikimedia_pca.png)
+![Photos, PCA, wikimedia](assets/photos_pca_wikimedia.png)
 
-![Gemma captions, PCA, wikimedia](assets/caption_pca_wikimedia.png)
+![Gemma captions, PCA, wikimedia](assets/captions_gemma_pca_wikimedia.png)
 
-![LFM captions, PCA, wikimedia](assets/caption_pca_lfm_wikimedia.png)
+![LFM captions, PCA, wikimedia](assets/captions_lfm_pca_wikimedia.png)
 
 ### wildobs
 
-![Photos per H3 cell, wildobs](assets/wildobs_counts.png)
+![Photos per H3 cell, wildobs](assets/photos_counts_wildobs.png)
 
-![Photos, PCA, wildobs](assets/wildobs_pca.png)
+![Photos, PCA, wildobs](assets/photos_pca_wildobs.png)
 
-![Gemma captions, PCA, wildobs](assets/caption_pca_wildobs.png)
+![Gemma captions, PCA, wildobs](assets/captions_gemma_pca_wildobs.png)
 
-![LFM captions, PCA, wildobs](assets/caption_pca_lfm_wildobs.png)
+![LFM captions, PCA, wildobs](assets/captions_lfm_pca_wildobs.png)
 
 ### wildlife_insights
 
-![Photos per H3 cell, wildlife_insights](assets/wildlife_insights_counts.png)
+![Photos per H3 cell, wildlife_insights](assets/photos_counts_wildlife_insights.png)
 
-![Photos, PCA, wildlife_insights](assets/wildlife_insights_pca.png)
+![Photos, PCA, wildlife_insights](assets/photos_pca_wildlife_insights.png)
 
-![Gemma captions, PCA, wildlife_insights](assets/caption_pca_wildlife_insights.png)
+![Gemma captions, PCA, wildlife_insights](assets/captions_gemma_pca_wildlife_insights.png)
 
-![LFM captions, PCA, wildlife_insights](assets/caption_pca_lfm_wildlife_insights.png)
+![LFM captions, PCA, wildlife_insights](assets/captions_lfm_pca_wildlife_insights.png)
 
 ### iWildCam
 
-![Photos per H3 cell, iwildcam](assets/iwildcam_counts.png)
+![Photos per H3 cell, iwildcam](assets/photos_counts_iwildcam.png)
 
-![Photos, PCA, iwildcam](assets/iwildcam_pca.png)
+![Photos, PCA, iwildcam](assets/photos_pca_iwildcam.png)
 
-![Gemma captions, PCA, iwildcam](assets/caption_pca_iwildcam.png)
+![Gemma captions, PCA, iwildcam](assets/captions_gemma_pca_iwildcam.png)
 
-![LFM captions, PCA, iwildcam](assets/caption_pca_lfm_iwildcam.png)
+![LFM captions, PCA, iwildcam](assets/captions_lfm_pca_iwildcam.png)
 
 ### snapshotusa
 
-![Photos per H3 cell, snapshotusa](assets/snapshotusa_counts.png)
+![Photos per H3 cell, snapshotusa](assets/photos_counts_snapshotusa.png)
 
-![Photos, PCA, snapshotusa](assets/snapshotusa_pca.png)
+![Photos, PCA, snapshotusa](assets/photos_pca_snapshotusa.png)
 
-![Gemma captions, PCA, snapshotusa](assets/caption_pca_snapshotusa.png)
+![Gemma captions, PCA, snapshotusa](assets/captions_gemma_pca_snapshotusa.png)
 
-![LFM captions, PCA, snapshotusa](assets/caption_pca_lfm_snapshotusa.png)
+![LFM captions, PCA, snapshotusa](assets/captions_lfm_pca_snapshotusa.png)
 
 ## 360° panoramas
 

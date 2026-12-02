@@ -34,7 +34,7 @@ from recovery.schema import EXTRA_SOURCES, SOURCES
 
 PUBLISHED: tuple[str, ...] = (*SOURCES, *EXTRA_SOURCES)
 INDEX_BATCH = 256  # index parts read at the same time
-ASSET = "assets/landscape_score_{source}.jpg"
+ASSET = "assets/scores_landscape_{source}.jpg"
 SAMPLE = 6  # photos per row
 SEED = 0
 BELOW = 2  # bands below the lowest threshold
@@ -330,7 +330,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         return
     sources = [args.source] if args.source else None
     files = publish(api, fs, work_root() / "mosaics", load_thresholds(), sources)
-    names = ", ".join(repo.removeprefix("assets/landscape_score_").removesuffix(".jpg") for _, repo in files)
+    names = ", ".join(repo.removeprefix("assets/scores_landscape_").removesuffix(".jpg") for _, repo in files)
     hub.commit(api, files, [], f"Add the landscape score mosaics of {names}")
 
 
