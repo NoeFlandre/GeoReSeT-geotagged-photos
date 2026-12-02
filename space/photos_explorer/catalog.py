@@ -70,9 +70,13 @@ class Catalog:
             score=row["score_landscape"],
         )
 
+    def thumb(self, index: int) -> bytes:
+        """The WebP thumbnail of a photo (its longest side is at most 384 pixels)."""
+        return self.thumbs[index].as_py()
+
     def image(self, index: int) -> Image.Image:
-        """The thumbnail of a photo (its longest side is at most 384 pixels)."""
-        with Image.open(io.BytesIO(self.thumbs[index].as_py())) as image:
+        """The thumbnail of a photo, opened."""
+        with Image.open(io.BytesIO(self.thumb(index))) as image:
             image.load()
             return image
 

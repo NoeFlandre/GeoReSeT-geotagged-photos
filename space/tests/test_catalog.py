@@ -28,6 +28,10 @@ def test_a_photo_without_a_score_has_none(sample):
     assert Catalog(sample).photo(3).score is None
 
 
+def test_a_thumbnail_is_webp_bytes(sample):
+    assert Catalog(sample).thumb(0)[8:12] == b"WEBP"
+
+
 def test_a_thumbnail_opens_as_an_image(sample):
     image = Catalog(sample).image(1)
     assert isinstance(image, Image.Image)

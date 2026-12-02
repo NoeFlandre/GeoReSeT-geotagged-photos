@@ -43,7 +43,8 @@ class Explorer:
         self.k = k
 
     def _detail(self, index: int, match: float | None = None) -> str:
-        return views.detail(self.catalog.photo(index), float(self.catalog.agreement[index]), match)
+        agreement = float(self.catalog.agreement[index])
+        return views.detail(self.catalog.photo(index), self.catalog.thumb(index), agreement, match)
 
     def _view(self, indices: list[int], focus: bool, match: float | None = None) -> View:
         first = self.catalog.photo(indices[0])

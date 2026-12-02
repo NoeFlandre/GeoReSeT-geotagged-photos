@@ -23,7 +23,7 @@ def test_a_credit_links_the_source_page_and_the_license(sample):
 def test_text_from_the_data_is_escaped(sample):
     photo = Catalog(sample).photo(3)
     assert "A &lt;b&gt;, via X" in views.credit(photo)
-    html = views.detail(photo, agreement=1.0)
+    html = views.detail(photo, b"x", agreement=1.0)
     assert "<script>" not in html
     assert "&lt;script&gt;" in html
 
@@ -37,7 +37,7 @@ def test_only_web_links_are_kept():
 
 
 def test_a_detail_shows_both_captions_side_by_side_with_their_stats(sample):
-    html = views.detail(Catalog(sample).photo(0), agreement=0.82)
+    html = views.detail(Catalog(sample).photo(0), b"x", agreement=0.82)
     assert html.index("Gemma 4 E4B") < html.index("LFM3-VL 2B")
     assert "A river. Trees." in html
     assert "Water and trees on the banks." in html
@@ -48,11 +48,11 @@ def test_a_detail_shows_both_captions_side_by_side_with_their_stats(sample):
 
 
 def test_a_detail_without_a_landscape_score_says_so(sample):
-    assert "no landscape score" in views.detail(Catalog(sample).photo(3), agreement=0.0)
+    assert "no landscape score" in views.detail(Catalog(sample).photo(3), b"x", agreement=0.0)
 
 
 def test_a_detail_can_show_the_match_with_a_query(sample):
-    assert "match 0.71" in views.detail(Catalog(sample).photo(0), agreement=0.5, match=0.71)
+    assert "match 0.71" in views.detail(Catalog(sample).photo(0), b"x", agreement=0.5, match=0.71)
 
 
 def test_gallery_items_pair_each_thumbnail_with_its_credit(sample):
@@ -66,3 +66,7 @@ def test_gallery_items_pair_each_thumbnail_with_its_credit(sample):
 
 def test_the_empty_detail_invites_a_click():
     assert "Click" in views.EMPTY
+
+
+def test_a_detail_shows_the_thumbnail_inline(sample):
+    assert "src='data:image/webp;base64,eA=='" in views.detail(Catalog(sample).photo(0), b"x", agreement=0.0)

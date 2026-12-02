@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from html import escape
 
@@ -46,15 +47,17 @@ def _caption(model: str, text: str) -> str:
     )
 
 
-def detail(photo: Photo, agreement: float, match: float | None = None) -> str:
-    """One photo's credit, scores and its two captions side by side."""
+def detail(photo: Photo, thumb: bytes, agreement: float, match: float | None = None) -> str:
+    """One photo: its thumbnail, credit and scores, then its two captions side by side."""
     score = "no landscape score" if photo.score is None else f"landscape score {photo.score:.2g}"
     chips = [score, f"captions agree {agreement:.2f}"] + ([f"match {match:.2f}"] if match is not None else [])
     where = f"{escape(photo.platform)} · {photo.lat:.4f}, {photo.lon:.4f}"
+    image = f"data:image/webp;base64,{base64.b64encode(thumb).decode()}"
+    alt = f"A photo from {escape(photo.platform)}"
     return (
-        f"<div class='gp-detail'><p class='gp-credit'>{credit(photo)}</p>"
-        f"<p class='gp-where'>{where}</p>"
-        f"<p class='gp-chips'>{''.join(f'<span>{c}</span>' for c in chips)}</p>"
+        f"<div class='gp-detail'><div class='gp-photo'><img src='{image}' alt='{alt}'>"
+        f"<div><p class='gp-credit'>{credit(photo)}</p><p class='gp-where'>{where}</p>"
+        f"<p class='gp-chips'>{''.join(f'<span>{c}</span>' for c in chips)}</p></div></div>"
         f"<div class='gp-captions'>{''.join(_caption(m, t) for m, t in photo.captions.items())}</div></div>"
     )
 

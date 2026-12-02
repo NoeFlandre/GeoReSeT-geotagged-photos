@@ -8,7 +8,6 @@ const map = new maplibregl.Map({
   zoom: 1.3,
   attributionControl: {compact: true},
 });
-map.addControl(new maplibregl.NavigationControl({showCompass: false}), 'top-right');
 
 // Density: the log of a cell's photo count picks its colour on the ramp.
 const ramp = props.ramp;
@@ -20,7 +19,9 @@ map.addControl(overlay);
 const draw = () => overlay.setProps({layers: [
   new deck.H3HexagonLayer({
     id: 'density', data: props.cells, getHexagon: c => c[0], getFillColor: c => colour(c[1]),
-    extruded: false, stroked: false, opacity: 0.85,
+    // Dimmed once zoomed in, so the points and the basemap show through.
+    extruded: false, stroked: false, opacity: map.getZoom() > 4 ? 0.3 : 0.85,
+    updateTriggers: {opacity: map.getZoom() > 4},
     parameters: {
       depthCompare: 'always', blend: true, blendColorOperation: 'add',
       blendColorSrcFactor: 'src-alpha', blendColorDstFactor: 'one',
@@ -33,6 +34,7 @@ const draw = () => overlay.setProps({layers: [
   }),
 ]});
 map.on('load', draw);
+map.on('zoomend', draw);
 
 // A click sends its position to Python; Python answers with new points and, sometimes, a place to fly to.
 map.on('click', e => {
