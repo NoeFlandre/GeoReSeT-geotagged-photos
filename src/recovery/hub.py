@@ -171,8 +171,8 @@ def _entries(api: HubApi, prefix: str) -> list[Any]:
 
 
 def list_paths(api: HubApi, prefix: str) -> list[str]:
-    """Every file of the dataset repo whose path starts with `prefix`, Parquet or not."""
-    return sorted(e.path for e in _entries(api, prefix))
+    """Every file of the dataset repo whose path starts with `prefix`, Parquet or not (no folders)."""
+    return sorted(e.path for e in _entries(api, prefix) if getattr(e, "blob_id", None))
 
 
 def list_files(api: HubApi, prefix: str) -> list[str]:

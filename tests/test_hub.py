@@ -369,3 +369,16 @@ def test_parse_each_waits_and_retries_a_rate_limited_download(monkeypatch, tmp_p
         len(real(api, "data/x/shard-00000.parquet"))
     ]
     assert len(calls) == 2 and waits == [hub.READ_RETRY_S]
+
+
+def test_list_paths_leaves_out_the_folders_of_the_tree():
+    from types import SimpleNamespace
+
+    class TreeApi:
+        def list_repo_tree(self, repo, *, path_in_repo=None, recursive=False, repo_type=None):
+            return [
+                SimpleNamespace(path="audits/camera_traps", tree_id="t"),
+                SimpleNamespace(path="audits/camera_traps/report.json", blob_id="b"),
+            ]
+
+    assert hub.list_paths(TreeApi(), "audits/") == ["audits/camera_traps/report.json"]
