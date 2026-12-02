@@ -303,7 +303,7 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m georeset_photos explorer", description=__doc__)
-    parser.add_argument("step", choices=("plan", "thumbs", "captions", "assemble", "publish", "all"))
+    parser.add_argument("step", choices=(*STEPS, "all"))
     parser.add_argument("--revision", required=True, help="commit of the dataset to read")
     parser.add_argument(
         "--out", type=Path, default=work_root() / "explorer", help="work folder shared by the steps"
@@ -319,27 +319,58 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _files(api: Any, args: argparse.Namespace) -> list[str]:  # pragma: no cover
+    return api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
+
+
+def _plan(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
+    sample = build_plan(
+        fs,
+        _files(api, args),
+        args.revision,
+        args.per_cell,
+        wikimedia_sources(LANDMARKS_ATTRIBUTION),
+        args.workers,
+    )
+    _write(sample, args.out / "plan.parquet")
+
+
+def _thumbs(
+    _api: Any, fs: HubFs, args: argparse.Namespace, part: tuple[int, int]
+) -> None:  # pragma: no cover
+    run_thumbs(fs, pl.read_parquet(args.out / "plan.parquet"), part, args.revision, args.out, args.workers)
+
+
+def _captions(
+    api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    keys = pl.read_parquet(args.out / "plan.parquet").select(KEYS)
+    captions = read_captions(fs, _files(api, args), keys, args.revision, args.workers)
+    _write(captions, args.out / "captions.parquet")
+
+
+def _assemble(
+    _api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    plan_frame = pl.read_parquet(args.out / "plan.parquet")
+    thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
+    captions = pl.read_parquet(args.out / "captions.parquet")
+    print(json.dumps(assemble(plan_frame, thumbs, captions, args.revision, args.out / "space")), flush=True)
+
+
+def _publish(
+    api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+
+
+STEPS = {"plan": _plan, "thumbs": _thumbs, "captions": _captions, "assemble": _assemble, "publish": _publish}
+
+
 def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -> None:  # pragma: no cover
     """Run one step with the options of the command line, `part` for the thumbnails."""
     api, fs = hub.connect()
-    plan_path = args.out / "plan.parquet"
-    if step == "plan":
-        files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
-        sources = wikimedia_sources(LANDMARKS_ATTRIBUTION)
-        _write(build_plan(fs, files, args.revision, args.per_cell, sources, args.workers), plan_path)
-    elif step == "thumbs":
-        run_thumbs(fs, pl.read_parquet(plan_path), part, args.revision, args.out, args.workers)
-    elif step == "captions":
-        files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
-        keys = pl.read_parquet(plan_path).select(KEYS)
-        _write(read_captions(fs, files, keys, args.revision, args.workers), args.out / "captions.parquet")
-    elif step == "assemble":
-        thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
-        captions = pl.read_parquet(args.out / "captions.parquet")
-        counts = assemble(pl.read_parquet(plan_path), thumbs, captions, args.revision, args.out / "space")
-        print(json.dumps(counts), flush=True)
-    else:
-        publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+    STEPS[step](api, fs, args, part)
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
