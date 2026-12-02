@@ -135,20 +135,40 @@ def vectors(keys: pl.DataFrame, table: pl.DataFrame) -> np.ndarray:
 # sits on the Hub, so a new layout of the derived tables changes them only.
 
 
-def derived_path(folder: str, shard: str, model: str | None = None) -> str:
-    """The file of `folder` (captions, caption_embeddings, scores) that matches an image shard."""
-    return f"{folder}/{model}/{shard}" if model else f"{folder}/{shard}"
+def derived_path(folder: str, shard: str, model: str) -> str:
+    """The file of `folder` (captions, caption_embeddings) that matches an image shard."""
+    return f"{folder}/{model}/{shard}"
 
 
 def read(fs: HubFs, path: str, columns: list[str], revision: str) -> pl.DataFrame:
     """Some columns of one Parquet file of the dataset at `revision`."""
-    return pl.from_arrow(hub.read_columns(fs, path, columns, revision=revision))  # ty: ignore[invalid-return-type]
+    return pl.DataFrame(hub.read_columns(fs, path, columns, revision=revision))
 
 
-def read_index(fs: HubFs, paths: list[str], revision: str) -> pl.DataFrame:
-    """The columns of the index this module needs, from every part."""
-    tables = hub.read_each(fs, paths, INDEX_COLUMNS, revision=revision)
-    return pl.concat([pl.from_arrow(t) for t in tables], how="vertical_relaxed")  # ty: ignore[invalid-argument-type]
+def read_matching(
+    fs: HubFs, paths: list[str], columns: list[str], keys: pl.DataFrame, revision: str
+) -> pl.DataFrame:
+    """The rows of `keys` found in the files: their KEYS and `columns`, whatever the files are named."""
+    found = [
+        pl.DataFrame(table).join(keys, on=KEYS, how="semi")
+        for table in hub.read_each(fs, paths, [*KEYS, *columns], revision=revision)
+    ]
+    return pl.concat(found, how="vertical_relaxed")
+
+
+def build_plan(
+    fs: HubFs, files: list[str], revision: str, per_cell: int = PER_CELL, sources: pl.DataFrame | None = None
+) -> pl.DataFrame:
+    """The plan of the dataset at `revision` (whose files are `files`), with each photo's landscape score."""
+    index_paths = sorted(p for p in files if p.startswith("index/"))
+    index = pl.concat(
+        [pl.DataFrame(t) for t in hub.read_each(fs, index_paths, INDEX_COLUMNS, revision=revision)],
+        how="vertical_relaxed",
+    )
+    sample = plan(index, per_cell, sources=sources)
+    score_paths = sorted(p for p in files if p.startswith("scores/"))
+    scores = read_matching(fs, score_paths, ["score_landscape"], sample.select(KEYS), revision)
+    return sample.join(scores.unique(KEYS), on=KEYS, how="left", maintain_order="left")
 
 
 def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
@@ -159,15 +179,14 @@ def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> 
 
 
 def shard_extras(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
-    """Captions, caption embeddings and landscape score of the `wanted` photos of one image shard."""
+    """Captions and caption embeddings of the `wanted` photos of one image shard."""
     rows = wanted.select(KEYS)
     for short, model in MODELS.items():
         caption = read(fs, derived_path("captions", shard, model), [*KEYS, "caption"], revision)
         vector = read(fs, derived_path("caption_embeddings", shard, model), [*KEYS, "embedding"], revision)
         rows = rows.join(caption.rename({"caption": f"caption_{short}"}), on=KEYS, how="left")
         rows = rows.join(vector.rename({"embedding": f"embedding_{short}"}), on=KEYS, how="left")
-    score = read(fs, derived_path("scores", shard), [*KEYS, "score_landscape"], revision)
-    return rows.join(score, on=KEYS, how="left")
+    return rows
 
 
 def _write(frame: pl.DataFrame, path: Path) -> Path:
@@ -233,8 +252,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     plan_path = args.out / "plan.parquet"
     if args.step == "plan":
         files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
-        index = read_index(fs, sorted(p for p in files if p.startswith("index/")), args.revision)
-        _write(plan(index, args.per_cell, sources=wikimedia_sources(LANDMARKS_ATTRIBUTION)), plan_path)
+        sources = wikimedia_sources(LANDMARKS_ATTRIBUTION)
+        _write(build_plan(fs, files, args.revision, args.per_cell, sources), plan_path)
     elif args.step == "thumbs":
         run_thumbs(fs, pl.read_parquet(plan_path), args.part, args.revision, args.out)
     else:

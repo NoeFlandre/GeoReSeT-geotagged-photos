@@ -185,7 +185,9 @@ def repo(hub_root, write_table):
         write_table(
             hub_root / "caption_embeddings" / model / shard, keys | {"embedding": [[1.0, 0.0], [0.0, 1.0]]}
         )
-    write_table(hub_root / "scores" / shard, keys | {"score_landscape": [0.5, 0.25]})
+    write_table(
+        hub_root / "scores" / "flickr" / "part-00009.parquet", keys | {"score_landscape": [0.5, 0.25]}
+    )
     write_table(
         hub_root / "index" / "part-00000.parquet",
         {
@@ -202,26 +204,20 @@ def repo(hub_root, write_table):
     return FakeHub(hub_root)
 
 
-def test_read_index_reads_the_index_columns_at_the_revision(repo):
-    index = explorer.read_index(repo, ["index/part-00000.parquet"], REV)
-    assert index.columns == explorer.INDEX_COLUMNS
-    assert index.height == 3
+def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    plan = explorer.build_plan(repo, files, REV)
+    assert plan.select("photo_id", "score_landscape").rows() == [("1", 0.5), ("2", 0.25)]
     assert set(repo.revisions) == {REV}
 
 
 def test_the_derived_tables_of_a_shard_sit_next_to_it():
-    assert (
-        explorer.derived_path("scores", "flickr/shard-00007.parquet") == "scores/flickr/shard-00007.parquet"
-    )
-    assert (
-        explorer.derived_path("captions", "flickr/shard-00007.parquet", "m")
-        == "captions/m/flickr/shard-00007.parquet"
-    )
+    path = explorer.derived_path("captions", "flickr/shard-00007.parquet", "m")
+    assert path == "captions/m/flickr/shard-00007.parquet"
 
 
 def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
-    plan = explorer.plan(explorer.read_index(repo, ["index/part-00000.parquet"], REV))
-    assert plan["photo_id"].to_list() == ["1", "2"]
+    plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
     explorer.run_thumbs(repo, plan, (0, 1), REV, tmp_path)
     explorer.run_thumbs(repo, plan, (1, 2), REV, tmp_path)
     thumbs = pl.read_parquet(tmp_path / "thumbs" / "*.parquet")
@@ -242,7 +238,7 @@ def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
 
 
 def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
-    plan = explorer.plan(explorer.read_index(repo, ["index/part-00000.parquet"], REV))
+    plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
     assert explorer.run_thumbs(repo, plan, (1, 2), REV, tmp_path) is None
     assert not (tmp_path / "thumbs").exists()
 
