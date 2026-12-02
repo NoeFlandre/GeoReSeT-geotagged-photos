@@ -52,6 +52,11 @@ COMMANDS: dict[str, Command] = {
         "H3 overlap and duplicate photos between the camera-trap sources (reads the Hub; writes the report)",
         takes_options=True,
     ),
+    "renumber": Command(
+        "recovery.renumber",
+        "renumber the shard files to 0..n-1 per platform, iNat parts as shards (server-side copies)",
+        takes_options=True,
+    ),
     "platform-density": Command(
         "recovery.platform_density",
         "photos per H3 cell of each platform against the cap of 1,000 (CPU)",

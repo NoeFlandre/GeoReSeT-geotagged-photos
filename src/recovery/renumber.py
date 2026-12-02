@@ -219,3 +219,11 @@ def verify(api, fs, moves: dict[str, str], now: set[str]) -> None:  # pragma: no
     )
     dangling = sum(f"data/{value}" not in now for table in tables for value in table["shard"].to_pylist())
     print({"missing_new": len(missing), "old_left": len(left), "dangling_index_values": dangling}, flush=True)
+
+
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Run one phase, or `all`: python -m recovery renumber <phase>."""
+    args = list(argv or [])
+    if not args:
+        raise SystemExit(f"usage: python -m recovery renumber <{'|'.join(PHASES)}>")
+    run_phase(args[0])
