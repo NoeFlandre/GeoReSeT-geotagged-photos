@@ -1,8 +1,8 @@
 """Text-to-photo search over the caption embeddings.
 
-The captions were embedded with microsoft/harrier-oss-v1-0.6b behind the GeoReSeT corpus instruction, then
-L2-normalised; a query is embedded the same way, so a dot product is a cosine similarity. Only the encoder needs
-a GPU (ZeroGPU on the Space): the ranking is a matrix-vector product on the CPU.
+The captions were embedded with microsoft/harrier-oss-v1-0.6b behind the GeoReSeT corpus instruction,
+then L2-normalised; a query is embedded the same way, so a dot product is a cosine similarity. Only the
+encoder needs a GPU (ZeroGPU on the Space): the ranking is a matrix-vector product on the CPU.
 """
 
 from __future__ import annotations
@@ -54,19 +54,25 @@ class Search:
         return list(zip(indices.tolist(), scores.tolist(), strict=True))
 
 
-class HarrierEncoder:  # pragma: no cover - needs the model and a GPU; the Space runs it under ZeroGPU
-    """Harrier on the GPU: last-token pooling, L2-normalised, as for the captions."""
+class HarrierEncoder:  # pragma: no cover - needs the model; the Space runs it under ZeroGPU
+    """Harrier, last-token pooling, L2-normalised, as for the captions: bfloat16 on a GPU, else float32.
+
+    On ZeroGPU, CUDA looks available when the module loads, so the model goes to the GPU there.
+    """
 
     def __init__(self) -> None:
-        import torch
-        from transformers import AutoModel, AutoTokenizer
+        import torch  # ty: ignore[import-not-found]
+        from transformers import AutoModel, AutoTokenizer  # ty: ignore[import-not-found]
 
         self.torch = torch
-        self.tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION, padding_side="left")
-        self.model = AutoModel.from_pretrained(MODEL, revision=REVISION, dtype=torch.bfloat16).eval().to("cuda")
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
+        self.tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
+        self.model = AutoModel.from_pretrained(MODEL, revision=REVISION, dtype=dtype).eval().to(self.device)
 
     def __call__(self, text: str) -> np.ndarray:
-        batch = self.tokenizer([text], max_length=MAX_TOKENS, truncation=True, return_tensors="pt").to("cuda")
+        batch = self.tokenizer([text], max_length=MAX_TOKENS, truncation=True, return_tensors="pt")
+        batch = batch.to(self.device)
         with self.torch.no_grad():
             vector = self.model(**batch).last_hidden_state[0, -1].float()
         return self.torch.nn.functional.normalize(vector, dim=0).cpu().numpy()

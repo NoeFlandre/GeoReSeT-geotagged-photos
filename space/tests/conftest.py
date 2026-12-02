@@ -35,7 +35,12 @@ def write_sample(folder: Path, n: int = 4) -> Path:
             "license_url": ["https://creativecommons.org/licenses/by/2.0/"] * n,
             "cell": CELLS[:n],
             "page": [f"https://example.org/{i}" for i in range(n)],
-            "credit": ["Author on Flickr", "© Mapillary contributors", "Author on iNaturalist", "A <b>, via X"][:n],
+            "credit": [
+                "Author on Flickr",
+                "© Mapillary contributors",
+                "Author on iNaturalist",
+                "A <b>, via X",
+            ][:n],
             "caption_gemma": ["A river. Trees.", "A street.", "A beach at dawn.", "A castle <script>."][:n],
             "caption_lfm": ["Water and trees on the banks.", "A road.", "Sand and sea.", "Stone walls."][:n],
             "score_landscape": [0.5, 0.01, 0.9, None][:n],
@@ -43,7 +48,9 @@ def write_sample(folder: Path, n: int = 4) -> Path:
     )
     photos.write_parquet(folder / "photos.parquet")
     thumbs = [webp((i * 60, 100, 200)) for i in range(n)]
-    photos.select("platform", "photo_id").with_columns(thumb=pl.Series(thumbs)).write_parquet(folder / "thumbs.parquet")
+    photos.select("platform", "photo_id").with_columns(thumb=pl.Series(thumbs)).write_parquet(
+        folder / "thumbs.parquet"
+    )
     eye = np.eye(n, 4, dtype=np.float16)
     np.save(folder / "vectors-gemma.npy", eye)
     np.save(folder / "vectors-lfm.npy", eye[[0, 2, 1, 3][:n]])

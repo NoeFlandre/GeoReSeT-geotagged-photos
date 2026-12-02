@@ -30,7 +30,10 @@ def test_text_from_the_data_is_escaped(sample):
 
 def test_only_web_links_are_kept():
     assert views.link("javascript:alert(1)", "x") == "x"
-    assert views.link('https://a.org/"onmouseover', "x") == '<a href="https://a.org/&quot;onmouseover" target="_blank" rel="noopener">x</a>'
+    assert (
+        views.link('https://a.org/"onmouseover', "x")
+        == '<a href="https://a.org/&quot;onmouseover" target="_blank" rel="noopener">x</a>'
+    )
 
 
 def test_a_detail_shows_both_captions_side_by_side_with_their_stats(sample):

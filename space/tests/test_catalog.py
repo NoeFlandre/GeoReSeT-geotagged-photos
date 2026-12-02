@@ -16,7 +16,11 @@ def test_a_photo_carries_its_captions_and_credit(sample):
     photo = Catalog(sample).photo(2)
     assert (photo.platform, photo.photo_id, photo.lat, photo.lon) == ("inaturalist", "2", -33.86, 151.2)
     assert photo.captions == {"gemma": "A beach at dawn.", "lfm": "Sand and sea."}
-    assert (photo.license_name, photo.credit, photo.page) == ("CC BY-NC", "Author on iNaturalist", "https://example.org/2")
+    assert (photo.license_name, photo.credit, photo.page) == (
+        "CC BY-NC",
+        "Author on iNaturalist",
+        "https://example.org/2",
+    )
     assert photo.score == 0.9
 
 
@@ -41,7 +45,11 @@ def test_near_wraps_around_the_date_line(sample):
 
 
 def test_density_counts_the_photos_of_each_cell(sample):
-    assert sorted(Catalog(sample).density()) == [("831fb4fffffffff", 2), ("835f84fffffffff", 1), ("83be0efffffffff", 1)]
+    assert sorted(Catalog(sample).density()) == [
+        ("831fb4fffffffff", 2),
+        ("835f84fffffffff", 1),
+        ("83be0efffffffff", 1),
+    ]
 
 
 def test_points_give_lon_lat_and_index(sample):
