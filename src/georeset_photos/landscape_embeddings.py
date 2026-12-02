@@ -149,6 +149,7 @@ def run(
 
 
 def main() -> None:  # pragma: no cover
+    """Command line: copy the embeddings of the landscape subset."""
     api, fs = hub.connect()
     subset = pl.read_parquet(work_root() / "landscape" / SUBSET_FILE, columns=["photo_id"])
     files = sorted(

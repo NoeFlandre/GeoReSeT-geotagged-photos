@@ -48,7 +48,8 @@ SCHEMA = pa.schema(
 class Encoder(Protocol):
     """Maps a list of RGB images to one row of DIM features per image."""
 
-    def __call__(self, images: list[Image.Image]) -> np.ndarray: ...
+    def __call__(self, images: list[Image.Image]) -> np.ndarray:
+        """One unit-length embedding per image, as rows of an array."""
 
 
 class SiglipEncoder:  # pragma: no cover
@@ -64,6 +65,7 @@ class SiglipEncoder:  # pragma: no cover
         self._model = AutoModel.from_pretrained(name, dtype=torch.bfloat16).eval().to(self._device)
 
     def __call__(self, images: list[Image.Image]) -> np.ndarray:
+        """One unit-length embedding per image, as rows of an array."""
         pixels = self._processor(images=images, return_tensors="pt")["pixel_values"]
         with self._torch.inference_mode():
             features = self._model.get_image_features(
@@ -197,6 +199,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: embed the photo shards that have no embedding yet."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     budget_s = None if args.budget_minutes is None else args.budget_minutes * 60

@@ -113,6 +113,7 @@ def build_manifest(raw: pl.DataFrame, samples: pl.DataFrame, ours: pl.DataFrame)
 
 
 def main() -> None:
+    """Command line: write the manifest of the photos to download."""
     audit = audit_root()
     raw = normalize_raw(pl.read_parquet(audit / "raw" / "geo_space_cleaned.parquet", columns=RAW_COLUMNS))
     text = (audit / "ananthu" / "cluster_samples_k_40000_data.js").read_text(encoding="utf-8")

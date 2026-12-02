@@ -90,6 +90,7 @@ class Extremes:
         self.low: list[list[tuple[float, str, str]]] = [[] for _ in range(axes)]
 
     def update(self, photo_ids: list[str], captions: list[str], scores: np.ndarray) -> None:
+        """Keep the captions at both ends of each axis, from one batch of scores."""
         for k in range(self.axes):
             column = scores[:, k]
             order = np.argsort(column)
@@ -99,6 +100,7 @@ class Extremes:
             self.low[k] = heapq.nsmallest(EXTREMES, self.low[k] + bottom)
 
     def report(self, shares: np.ndarray) -> dict:
+        """The variance share of each axis and the captions at both of its ends."""
         return {
             "variance": [round(float(v), 4) for v in shares],
             "high": _captions(self.high),
@@ -164,6 +166,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: draw the caption PCA map of one source."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     png = run(api, fs, args.source, work_root(), args.model)

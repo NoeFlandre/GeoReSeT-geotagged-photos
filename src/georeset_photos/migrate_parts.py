@@ -42,6 +42,7 @@ def is_split(path: str) -> bool:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: move the flags and card caches to the parts layout, in one commit."""
     from georeset_photos import hub
     from georeset_photos.config import work_root
 

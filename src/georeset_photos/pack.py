@@ -63,8 +63,11 @@ def listing(api: hub.HubApi, folder: str, revision: str) -> dict[str, int]:
 
 
 def pack_table(tables: Sequence[pa.Table], labels: Sequence[str], column: str) -> pa.Table:
-    """The tables of consecutive files as one, each row labelled with its file in `column` (a column of that
-    name is replaced). The Hugging Face feature description, when the files have one, gets the column too."""
+    """The tables of consecutive files as one, each row labelled with its file in `column`.
+
+    A column of that name is replaced. The Hugging Face feature description, when the files have one, gets
+    the column too.
+    """
     labelled = [
         _without(table, column).append_column(column, pa.array([label] * table.num_rows, pa.string()))
         for table, label in zip(tables, labels, strict=True)
@@ -97,6 +100,7 @@ class Family:
 
     @property
     def unit(self) -> str:
+        """The unit of the family's file names."""
         return packs.unit_of(self.folders[0])
 
 
@@ -115,8 +119,10 @@ def _single(listing_of: dict[str, int], unit: str, number: int) -> str:
 def _run_piece(
     fs: hub.HubFs, family: Family, run: list[int], listings: list[dict[str, int]], work: Path
 ) -> Piece:
-    """The pack of one run in every folder of the family (written under `work`), and the deletes of its
-    files."""
+    """The pack of one run in every folder of the family, and the deletes of its files.
+
+    Packs are written under `work`.
+    """
     pieces = [
         _folder_piece(fs, family, folder, run, lst, work)
         for folder, lst in zip(family.folders, listings, strict=True)
@@ -149,16 +155,21 @@ def _rename_pieces(family: Family, listings: list[dict[str, int]], packed: set[i
 def pieces(
     fs: hub.HubFs, family: Family, runs: list[list[int]], listings: list[dict[str, int]], work: Path
 ) -> Iterator[Piece]:
-    """The pieces of a family, one at a time (a pack is written only when its piece is asked for): each run,
-    then the renames of the single files that stay."""
+    """The pieces of a family, one at a time.
+
+    A pack is written only when its piece is asked for: each run, then the renames of the single files
+    that stay.
+    """
     for run in runs:
         yield _run_piece(fs, family, run, listings, work)
     yield from _rename_pieces(family, listings, {n for run in runs for n in run})
 
 
 class Committer:
-    """Sends pieces in as few commits as the limits allow, a piece never split, with a pause between
-    commits."""
+    """Sends pieces in as few commits as the limits allow, with a pause between commits.
+
+    A piece is never split.
+    """
 
     def __init__(
         self,
@@ -175,6 +186,7 @@ class Committer:
         self.sent = 0
 
     def add(self, piece: Piece) -> None:
+        """Add a piece to the batch, committing the batch first when the piece would not fit."""
         ops, size = piece
         if self._batch.full(len(ops), size):
             self.flush()
@@ -182,6 +194,7 @@ class Committer:
         self._batch.add_bytes += size
 
     def flush(self) -> None:
+        """Commit the batch, if any, after a pause when a commit was already sent."""
         operations = self._batch.operations
         if not operations:
             return
@@ -254,6 +267,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: pack the small per-shard files of the derived tables."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     run(

@@ -48,7 +48,8 @@ SCHEMA = pa.schema(
 class Encoder(Protocol):
     """Maps a list of texts to one row of DIM features per text."""
 
-    def __call__(self, texts: list[str]) -> np.ndarray: ...
+    def __call__(self, texts: list[str]) -> np.ndarray:
+        """One unit-length embedding per text, as rows of an array."""
 
 
 class HarrierEncoder:  # pragma: no cover
@@ -67,6 +68,7 @@ class HarrierEncoder:  # pragma: no cover
         self.model.to(self.device)
 
     def __call__(self, texts: list[str]) -> np.ndarray:
+        """One unit-length embedding per text, as rows of an array."""
         out = []
         for start in range(0, len(texts), BATCH):
             batch = self.tokenizer(
@@ -156,6 +158,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: embed the caption shards that have no embedding yet."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     budget_s = None if args.budget_minutes is None else args.budget_minutes * 60

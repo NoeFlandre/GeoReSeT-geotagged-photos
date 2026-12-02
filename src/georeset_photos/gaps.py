@@ -34,6 +34,7 @@ def missing_captions(api: HubApi, fs: HubFs, model: str = layout.GEMMA) -> pl.Da
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: count the stored photos without a caption, per platform."""
     api, fs = hub.connect()
     missing = missing_captions(api, fs)
     print(f"stored photos without a caption: {missing.height:,}", flush=True)

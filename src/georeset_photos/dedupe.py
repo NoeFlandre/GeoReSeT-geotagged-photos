@@ -126,6 +126,7 @@ def run(api: HubApi, fs: HubFs, work: Path) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: keep each photo of the source once."""
     api, fs = hub.connect()
     kept = run(api, fs, work_root())
     print(f"dedupe: {kept:,} {SOURCE} photos kept once", flush=True)

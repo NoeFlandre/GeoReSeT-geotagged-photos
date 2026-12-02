@@ -16,6 +16,8 @@ EXTREMES = 0.01  # "most different" and "most similar" draw from this share of p
 
 @dataclass(frozen=True)
 class View:
+    """What the page shows after an action: the gallery, the detail of its first photo and the map points."""
+
     indices: list[int]  # the photos in the gallery, the one in detail first
     gallery: list  # (thumbnail, caption) pairs
     detail: str  # HTML of the first photo
@@ -57,6 +59,7 @@ class Explorer:
         )
 
     def density(self) -> list[tuple[str, int]]:
+        """How many photos each H3 cell holds, for the map."""
         return self.catalog.density()
 
     def at_click(self, value: str) -> View | None:

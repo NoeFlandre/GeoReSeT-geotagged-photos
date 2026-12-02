@@ -54,8 +54,10 @@ Row = tuple[str, np.ndarray]  # a label and the indices of its photos
 
 
 def score_bands(thresholds: Sequence[float]) -> list[Band]:
-    """The bands, lowest first: from zero to the lowest threshold, in BELOW + 1 equal parts, then one band per
-    threshold, and one band above the highest.
+    """The bands, lowest first.
+
+    From zero to the lowest threshold in BELOW + 1 equal parts, then one band per threshold, and one band
+    above the highest.
 
     The scores are sigmoids, never negative: the bottom edge is zero. Equal parts below the lowest threshold
     keep every band non-empty (the gap of the two lowest thresholds can go below zero).
@@ -284,8 +286,10 @@ def publish(
     thresholds: dict[str, tuple[float, ...]],
     sources: Sequence[str] | None = None,
 ) -> list[tuple[Path, str]]:
-    """One mosaic per source (all of PUBLISHED by default) at its thresholds, the highest band on top.
-    Returns each file and repo path."""
+    """One mosaic per source (all of PUBLISHED by default) at its thresholds, highest band on top.
+
+    Returns each file and repo path.
+    """
     sources = PUBLISHED if sources is None else tuple(sources)
     _check_thresholds(sources, thresholds)
     return [_mosaic(api, fs, work, source, thresholds[source]) for source in sources]
@@ -327,6 +331,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: draw the landscape mosaic, or a preview of it."""
     args = _parser().parse_args(argv)
     api, fs = hub.connect()
     if args.mode == "preview":

@@ -20,6 +20,7 @@ encoder = HarrierEncoder()
 
 @spaces.GPU(duration=15)
 def embed(text: str) -> np.ndarray:
+    """The query encoder's embedding of `text`, on ZeroGPU."""
     return encoder(text)
 
 

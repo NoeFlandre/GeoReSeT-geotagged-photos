@@ -87,6 +87,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: drop a source from the index, the flags and the Hub."""
     source = _parser().parse_args(argv).source
     api, fs = hub.connect()
     rows, files = drop(api, fs, source, work_root())

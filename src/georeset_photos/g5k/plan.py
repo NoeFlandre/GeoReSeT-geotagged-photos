@@ -38,29 +38,37 @@ class SiteView:
     snapshot: dict[str, Any] | None
 
     def workers(self) -> list[Job]:
+        """The site's worker jobs."""
         return [job for job in self.jobs if job.role == "worker"]
 
     def running(self) -> int:
+        """How many of the site's workers are running."""
         return sum(not job.waiting for job in self.workers())
 
     def _part(self, name: str) -> Any:
         return (self.snapshot or {}).get(name) or ({} if name == "claimed" else [])
 
     def queue(self) -> list[str]:
+        """The items in the site's queue."""
         return self._part("queue")
 
     def outbox(self) -> list[str]:
+        """The items in the site's outbox."""
         return self._part("outbox")
 
     def claims(self) -> dict[str, list[str]]:
+        """The items each job has claimed."""
         return self._part("claimed")
 
     def claimed(self) -> set[str]:
+        """Every claimed item."""
         return {item for items in self.claims().values() for item in items}
 
 
 @dataclass
 class Plan:
+    """What one dispatcher cycle does on each site: claims to take back, queue changes and jobs to cancel."""
+
     done: bool
     reclaim: dict[str, set[str]] = field(default_factory=dict)
     dequeue: dict[str, list[str]] = field(default_factory=dict)
@@ -213,8 +221,10 @@ def _site_queues(name: str, pools: Sequence[Pool]) -> set[str]:
 
 
 def _prepare_queue(name: str, pools: Sequence[Pool], now: datetime) -> str | None:
-    """The queue of a preparation job on a site: Abaca when it has Abaca pools, else default at night and
-    besteffort in restricted time; None for a site without pools."""
+    """The queue of a preparation job on a site, or None for a site without pools.
+
+    Abaca when the site has Abaca pools, else default at night and besteffort in restricted time.
+    """
     kinds = _site_queues(name, pools)
     if not kinds:
         return None
@@ -250,8 +260,11 @@ def plan(
     limits: Limits,
     pools: Sequence[Pool] = POOLS,
 ) -> Plan:
-    """The actions of one step. `items` are all photo shards, in the order they should be captioned;
-    `finished` those with a caption on the Hub; `blocked` holds "site/cluster" and "site/prepare" keys."""
+    """The actions of one step.
+
+    `items` are all photo shards, in the order they should be captioned; `finished` those with a caption
+    on the Hub; `blocked` holds "site/cluster" and "site/prepare" keys.
+    """
     live = _reachable(sites)
     work = _work(items, finished, live)
     if not work.left:

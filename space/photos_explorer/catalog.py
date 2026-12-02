@@ -22,6 +22,8 @@ MODELS = ("gemma", "lfm")
 
 @dataclass(frozen=True)
 class Photo:
+    """One photo of the sample, with what the views show of it."""
+
     index: int
     platform: str
     photo_id: str
@@ -55,6 +57,7 @@ class Catalog:
         return self.photos.height
 
     def photo(self, index: int) -> Photo:
+        """The photo at row `index` of the sample."""
         row = self.photos.row(index, named=True)
         return Photo(
             index=index,

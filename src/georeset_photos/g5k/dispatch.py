@@ -63,17 +63,25 @@ class GridError(Exception):
 
 
 class Grid(Protocol):
-    def snapshot(self, site: str) -> tuple[dict[str, Any], list[Job]]: ...
+    """What the dispatcher needs from Grid'5000: job state, the work queue, submission and file transfer."""
 
-    def worksite(self, site: str, command: str, payload: list[str]) -> Any: ...
+    def snapshot(self, site: str) -> tuple[dict[str, Any], list[Job]]:
+        """The site's queue snapshot and its jobs."""
 
-    def submit(self, site: str, argv: list[str]) -> str | None: ...
+    def worksite(self, site: str, command: str, payload: list[str]) -> Any:
+        """Run a work-site command on the site with a JSON payload; its JSON answer, if any."""
 
-    def cancel(self, site: str, ids: list[str]) -> None: ...
+    def submit(self, site: str, argv: list[str]) -> str | None:
+        """Submit a job; its id, or None when OAR refused it."""
 
-    def pull_outbox(self, site: str, dest: Path) -> None: ...
+    def cancel(self, site: str, ids: list[str]) -> None:
+        """Cancel jobs."""
 
-    def push_code(self, site: str, source: Path) -> None: ...
+    def pull_outbox(self, site: str, dest: Path) -> None:
+        """Copy the site's outbox to `dest`."""
+
+    def push_code(self, site: str, source: Path) -> None:
+        """Copy the code at `source` to the site."""
 
 
 Runner = Callable[[list[str], str], str]
@@ -99,6 +107,7 @@ class SshGrid:
         return self._run([*SSH, f"{site}.grid5000.fr", shlex.join(argv)], stdin)
 
     def snapshot(self, site: str) -> tuple[dict[str, Any], list[Job]]:
+        """The site's queue snapshot and its jobs."""
         script = f"python3 {WORKSITE} {ROOT} snapshot && echo {SEPARATOR} && oarstat -u -J"
         text = self._ssh(site, ["sh", "-c", script])
         snapshot, _, jobs = text.partition(f"\n{SEPARATOR}\n")
@@ -108,22 +117,27 @@ class SshGrid:
             raise GridError(f"{site}: unreadable snapshot") from error
 
     def worksite(self, site: str, command: str, payload: list[str]) -> Any:
+        """Run a work-site command on the site with a JSON payload; its JSON answer, if any."""
         out = self._ssh(site, ["python3", WORKSITE, ROOT, command], json.dumps(payload))
         return json.loads(out) if out.strip() else None
 
     def submit(self, site: str, argv: list[str]) -> str | None:
+        """Submit a job; its id, or None when OAR refused it."""
         return oar.submitted_id(self._ssh(site, argv))
 
     def cancel(self, site: str, ids: list[str]) -> None:
+        """Cancel jobs."""
         self._ssh(site, ["oardel", *ids])
 
     def _rsync(self, *args: str) -> None:
         self._run(["rsync", "-a", "-e", shlex.join(SSH), *args])
 
     def pull_outbox(self, site: str, dest: Path) -> None:
+        """Copy the site's outbox to `dest`."""
         self._rsync("--exclude=.*", f"{site}.grid5000.fr:{ROOT}/outbox/", f"{dest}/")
 
     def push_code(self, site: str, source: Path) -> None:
+        """Copy the code at `source` to the site."""
         excludes = [f"--exclude={name}" for name in (".git", ".venv", "__pycache__", "*.pyc")]
         self._rsync("--delete", *excludes, f"{source}/", f"{site}.grid5000.fr:georeset/")
         self._ssh(site, ["mkdir", "-p", f"{ROOT}/logs"])
@@ -131,12 +145,16 @@ class SshGrid:
 
 @dataclass
 class Tracked:
+    """A job the dispatcher submitted: where it runs, its role, and whether it has started."""
+
     key: str  # "site/cluster" of a worker, "site/prepare" of a preparation
     role: str
     started: bool = False
 
 
 class Dispatcher:
+    """Keeps workers running on Grid'5000 until every item is done."""
+
     def __init__(
         self,
         grid: Grid,
@@ -343,6 +361,7 @@ class Dispatcher:
         return any(j.role == "dispatcher" and not j.waiting and int(j.id) < int(own) for j in jobs)
 
     def push_code(self, source: Path, own: str) -> None:
+        """Copy the code at `source` to every site but `own`."""
         for site in self.sites:
             if site != own:
                 self._try(lambda site=site: self.grid.push_code(site, source))
@@ -375,8 +394,10 @@ def work_items(api: HubApi, profile: Profile) -> list[str]:
 
 
 def order(paths: Sequence[str], finished: set[str], prefix: str = "data/") -> list[str]:
-    """The items (`<source>/<shard>`) of the paths under `prefix` not finished yet; the sources with the
-    fewest left come first."""
+    """The items (`<source>/<shard>`) under `prefix` not finished yet.
+
+    The sources with the fewest left come first.
+    """
     items = [path.removeprefix(prefix) for path in paths]
     left = [item for item in items if item not in finished]
     count = Counter(item.split("/")[0] for item in left)
@@ -413,6 +434,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: dispatch the caption or embedding workers until done."""
     args = _parser().parse_args(argv)
     pools, limits = (ABACA_POOLS, ABACA_LIMITS) if args.abaca_only else (POOLS, LIMITS)
     api = HfApi(token=hf_token())

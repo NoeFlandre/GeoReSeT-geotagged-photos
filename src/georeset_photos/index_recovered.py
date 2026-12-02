@@ -1,5 +1,6 @@
-"""Mark the recovered Mapillary photos as stored and embedded in the photo index on the Hub, without a full
-rebuild.
+"""Mark the recovered Mapillary photos as stored and embedded in the photo index on the Hub.
+
+This avoids a full rebuild.
 
 A full rebuild (`python -m georeset_photos index`) needs the audit folder (scene ids, cluster samples), which
 is not on the Hub. So this changes only the index rows of Mapillary photos that now have a stored image
@@ -115,6 +116,7 @@ def run(api: HubApi, fs: HubFs, work: Path, *, expected: int | None = None) -> i
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    """Command line: mark the recovered photos in the index."""
     parser = argparse.ArgumentParser(prog="python -m georeset_photos index-recovered", description=__doc__)
     parser.add_argument("--expected", type=int, default=None, help="commit only if this many rows change")
     args = parser.parse_args(argv)

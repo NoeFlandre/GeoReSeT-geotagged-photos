@@ -331,6 +331,7 @@ def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: run one step of the explorer build, or all of them."""
     args = _parser().parse_args(argv)
     if args.step != "all":
         _step(args, args.step, args.part)

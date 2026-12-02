@@ -32,8 +32,11 @@ def parts_with_duplicates(parts: Sequence[tuple[int, int]]) -> int:
 
 
 def summarise(scores: pl.DataFrame, embedded: pl.DataFrame, indexed: pl.DataFrame) -> dict[str, float]:
-    """The rows and photos of the scores (photo_id, score_landscape), the embeddings (photo_id) and the index
-    (photo_id, one row per index row), and how the three photo sets differ."""
+    """The rows and photos of the scores, the embeddings and the index, and how they differ.
+
+    Scores are read as (photo_id, score_landscape), embeddings as photo_id, and the index as photo_id with
+    one row per index row.
+    """
     per_photo = scores.group_by("photo_id").agg(
         pl.len().alias("rows"),
         pl.col("score_landscape").n_unique().alias("values"),
@@ -75,6 +78,7 @@ def _tables(fs: HubFs, paths: list[str], columns: list[str]) -> Iterator[pl.Data
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: count the iNaturalist photos embedded or scored more than once."""
     del argv
     api, fs = hub.connect()
     embedding_paths = hub.list_files(api, EMBEDDINGS)

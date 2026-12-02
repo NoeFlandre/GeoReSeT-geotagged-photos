@@ -104,8 +104,10 @@ def license_table(index: pl.DataFrame) -> str:
 
 
 def landscape_stats(index: pl.DataFrame) -> dict[str, str]:
-    """The landscape subset: its photos (the rows with an attempt, not the photos left out), stored, refused
-    by the host (404), and embedded."""
+    """The landscape subset: its photos, stored, refused by the host (404), and embedded.
+
+    Its photos are the rows with an attempt, not the photos left out.
+    """
     landscape = index.filter((pl.col("platform") == LANDSCAPE) & (pl.col("status") != "not stored"))
     stored = landscape["status"] == "ok"
     refused = landscape["status"] == "http_404"
@@ -264,8 +266,11 @@ def render(
     lengths: pl.DataFrame = NO_LENGTHS,
     lfm_lengths: pl.DataFrame = NO_LENGTHS,
 ) -> str:
-    """The card: template text with every statistic filled from the index, the shape flags, the scores, the
-    captioned shards and the caption lengths."""
+    """The card: the template with every statistic filled in.
+
+    The statistics come from the index, the shape flags, the scores, the captioned shards and the caption
+    lengths.
+    """
     counts = totals(index)
     share = counts["stored"] / counts["photos"] if counts["photos"] else 0.0
     embedded = int((index["embedded"] & (index["status"] == "ok")).sum())
@@ -317,8 +322,10 @@ def read_scores(each: Each, paths: list[str]) -> pl.DataFrame:
 
 
 def read_lengths(each: Each, paths: list[str]) -> pl.DataFrame:
-    """The lengths of the captions of the paths (captions/<model>/<source>/*.parquet), measured file by file,
-    or none when there is no path."""
+    """The lengths of the captions of the paths, measured file by file.
+
+    The paths are captions/<model>/<source>/*.parquet; none when there is no path.
+    """
     if not paths:
         return NO_LENGTHS
     return pl.concat(each(paths, _measure_bytes), rechunk=False)
@@ -380,8 +387,11 @@ def _refresh_source(
     each: Each,
     parse: Callable[[bytes], Any],
 ) -> tuple[pl.DataFrame, bool]:
-    """The cache of one source made current for its shards (path -> blob id). Returns the table and whether it
-    changed: a shard is measured again only when its blob id is not in the cache."""
+    """The cache of one source made current for its shards (path -> blob id).
+
+    Returns the table and whether it changed: a shard is measured again only when its blob id is not in
+    the cache.
+    """
     cached = _read_cache(fs, target_dir, cached_files, keyed)
     current = pl.DataFrame(
         {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
@@ -418,8 +428,10 @@ def _stage_cache(
     deletes: list[str],
     cached_files: set[str],
 ) -> None:
-    """Write a changed cache as parts under `target_dir` and queue them. Parts left over from a
-    longer cache are queued for deletion."""
+    """Write a changed cache as parts under `target_dir` and queue them.
+
+    Parts left over from a longer cache are queued for deletion.
+    """
     parts = hub.table_parts(table.to_arrow(), target_dir, work)
     kept = {repo for _, repo in parts}
     deletes += [path for path in cached_files if path.startswith(f"{target_dir}/") and path not in kept]
@@ -438,8 +450,10 @@ def cached_shards(
     commits: list[tuple[Path, str]],
     deletes: list[str],
 ) -> pl.DataFrame:
-    """The rows of `parse` for the shards (path -> blob id), with a cache on the Hub: one folder per source,
-    `root`/<source>/, of parts holding a row per cached row with its shard and blob id.
+    """The rows of `parse` for the shards (path -> blob id), with a cache on the Hub.
+
+    The cache has one folder per source, `root`/<source>/, of parts holding a row per cached row with its
+    shard and blob id.
 
     A shard is parsed only when the cache holds no rows for its blob id: a blob id changes with the content of
     its file, so a cached row is never stale. Each cache that changes is written under `work` and appended to
@@ -514,9 +528,11 @@ def _paths(folder: Path, pattern: str) -> list[str]:
 def write_card(
     index_folder: Path, card_dir: Path, captioned: set[str] | frozenset[str] = frozenset()
 ) -> Path:
-    """Write dataset/README.md from local files laid out as on the Hub: the index parts in `index_folder`, and
-    the shape flags, scores and captions beside it (in the parent folder). `captioned` lists the captioned
-    shards (`<source>/<shard>`)."""
+    """Write dataset/README.md from local files laid out as on the Hub.
+
+    The index parts are in `index_folder`, and the shape flags, scores and captions beside it (in the
+    parent folder). `captioned` lists the captioned shards (`<source>/<shard>`).
+    """
     work = index_folder.parent
     return _write(
         card_dir,
@@ -535,6 +551,7 @@ def _at_depth_blobs(blobs: dict[str, str], slashes: int) -> dict[str, str]:
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Command line: write the dataset card and upload it, unless `--no-upload`."""
     parser = argparse.ArgumentParser(prog="python -m georeset_photos card", description=__doc__)
     parser.add_argument("--no-upload", action="store_true", help="write dataset/README.md only")
     args = parser.parse_args(argv)
