@@ -334,3 +334,38 @@ def test_connect_gives_the_api_and_the_file_system_with_the_token(monkeypatch):
     api, fs = hub.connect()
     assert api.token == "hf_example"  # noqa: S105 - a fake token
     assert fs.token == "hf_example"  # noqa: S105 - a fake token
+
+
+def test_parse_each_with_the_identity_gives_the_bytes_of_each_file_in_order(tmp_path, hub_root):
+    files = {}
+    for number in range(12):
+        local = tmp_path / f"f{number}.parquet"
+        pq.write_table(pa.table({"a": [number]}), local)
+        files[f"data/x/shard-{number:05d}.parquet"] = local
+    api = FakeHub(hub_root, files)
+    paths = sorted(files)
+    assert hub.parse_each(api, paths, lambda data: data) == [hub.read_bytes(api, path) for path in paths]
+
+
+def test_parse_each_waits_and_retries_a_rate_limited_download(monkeypatch, tmp_path, hub_root):
+    class RateLimited(Exception):
+        response = type("Response", (), {"status_code": 429})()
+
+    local = tmp_path / "f.parquet"
+    pq.write_table(pa.table({"a": [1]}), local)
+    api = FakeHub(hub_root, {"data/x/shard-00000.parquet": local})
+    calls, waits = [], []
+    real = hub.read_bytes
+
+    def flaky(fs, path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise RateLimited()
+        return real(fs, path)
+
+    monkeypatch.setattr(hub, "read_bytes", flaky)
+    monkeypatch.setattr(hub.time, "sleep", waits.append)
+    assert hub.parse_each(api, ["data/x/shard-00000.parquet"], len) == [
+        len(real(api, "data/x/shard-00000.parquet"))
+    ]
+    assert len(calls) == 2 and waits == [hub.READ_RETRY_S]

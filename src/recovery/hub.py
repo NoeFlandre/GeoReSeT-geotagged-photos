@@ -230,8 +230,7 @@ def read_each(
     def read(path: str) -> pa.Table:
         return read_table(fs, path) if columns is None else read_columns(fs, path, columns)
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(lambda path: _retry_reads(lambda: read(path)), paths))
+    return _each(paths, read, workers)
 
 
 def _retry_reads[T](read_once: Callable[[], T]) -> T:
@@ -247,6 +246,12 @@ def _retry_reads[T](read_once: Callable[[], T]) -> T:
             time.sleep(READ_RETRY_S)
 
 
+def _each[T](paths: list[str], one: Callable[[str], T], workers: int) -> list[T]:
+    """`one` of every path at once, in the order of `paths`, with the rate-limit retries of `_retry_reads`."""
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(lambda path: _retry_reads(lambda: one(path)), paths))
+
+
 def read_table(fs: HubFs, path: str) -> pa.Table:
     """Read a whole Parquet file on the Hub, metadata included."""
     with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
@@ -257,12 +262,6 @@ def read_bytes(fs: HubFs, path: str) -> bytes:
     """A whole file of the Hub as bytes, in one download (no ranged reads, which the Hub may refuse)."""
     with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
         return handle.read()
-
-
-def read_bytes_each(fs: HubFs, paths: list[str], workers: int = READ_WORKERS) -> list[bytes]:
-    """`read_bytes` of many files at once, in the order of `paths`, rate-limit retries included."""
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(lambda path: _retry_reads(lambda: read_bytes(fs, path)), paths))
 
 
 def fetch_bytes(path: str, token: str | None = None) -> bytes:
@@ -295,8 +294,7 @@ def parse_each[T](
     def one(path: str) -> T:
         return parse(fetch(path))
 
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        return list(pool.map(lambda path: _retry_reads(lambda: one(path)), paths))
+    return _each(paths, one, workers)
 
 
 def file_size(fs: HubFs, path: str) -> int:

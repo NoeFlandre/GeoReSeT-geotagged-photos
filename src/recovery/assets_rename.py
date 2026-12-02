@@ -62,7 +62,7 @@ def copy(api: HubApi, fs: HubFs, names: Sequence[str], work: Path) -> int:
     """Upload every asset under its new name, in one commit. Returns how many were uploaded."""
     pairs = plan(names)
     work.mkdir(parents=True, exist_ok=True)
-    data = hub.read_bytes_each(fs, [f"assets/{old}" for old, _ in pairs])
+    data = hub.parse_each(fs, [f"assets/{old}" for old, _ in pairs], lambda content: content)
     adds = []
     for (old, new), content in zip(pairs, data, strict=True):
         local = work / new

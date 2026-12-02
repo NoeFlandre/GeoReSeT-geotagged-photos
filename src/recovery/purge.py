@@ -60,7 +60,9 @@ def purge_index(
     dropped: set[tuple[str, str]] = set()
     for start in range(0, len(paths), SCAN_BATCH):
         batch = paths[start : start + SCAN_BATCH]
-        for path, blob in zip(batch, hub.read_bytes_each(fs, batch, PURGE_WORKERS), strict=True):
+        for path, blob in zip(
+            batch, hub.parse_each(fs, batch, lambda blob: blob, PURGE_WORKERS), strict=True
+        ):
             kept, gone = dropped_index_rows(pq.read_table(io.BytesIO(blob)), shards)
             if gone:
                 dropped |= gone
