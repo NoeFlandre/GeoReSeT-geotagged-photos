@@ -8,9 +8,9 @@ import pyarrow as pa
 import pytest
 from fakes import FakeHub
 from PIL import Image
+from tables import data_shard
 
 from georeset_photos import landscape_mosaic as mosaic
-from georeset_photos.schema import SCHEMA
 
 
 def _jpeg(color=(10, 20, 30), size=(8, 6)) -> bytes:
@@ -21,22 +21,6 @@ def _jpeg(color=(10, 20, 30), size=(8, 6)) -> bytes:
 
 def _tile(color) -> Image.Image:
     return Image.new("RGB", (mosaic.TILE, mosaic.TILE), color)
-
-
-def _data_shard(rows):
-    """A photo shard with the Hub schema. rows: (platform, photo_id, image bytes or None)."""
-    return pa.Table.from_pylist(
-        [
-            {
-                "image": None if data is None else {"bytes": data, "path": "x.jpg"},
-                "platform": platform,
-                "photo_id": photo_id,
-                "status": "ok" if data is not None else "http_404",
-            }
-            for platform, photo_id, data in rows
-        ],
-        schema=SCHEMA,
-    )
 
 
 def _index_part(rows):
@@ -151,7 +135,7 @@ def test_shard_of_maps_each_photo_to_its_shard_and_leaves_missing_ones_empty(hub
 def test_tiles_of_reads_the_images_of_the_photos_it_is_given(hub_root, write_table, tmp_path):
     shard = write_table(
         tmp_path / "shard.parquet",
-        _data_shard([("flickr", "1", _jpeg((1, 2, 3))), ("flickr", "2", _jpeg((4, 5, 6)))]),
+        data_shard([("flickr", "1", _jpeg((1, 2, 3))), ("flickr", "2", _jpeg((4, 5, 6)))]),
     )
     hub = FakeHub(hub_root, {"data/flickr/shard-00007.parquet": shard})
     located = pl.DataFrame(
@@ -163,7 +147,7 @@ def test_tiles_of_reads_the_images_of_the_photos_it_is_given(hub_root, write_tab
 
 
 def test_tiles_of_skips_photos_whose_bytes_are_no_image(hub_root, write_table, tmp_path):
-    shard = write_table(tmp_path / "shard.parquet", _data_shard([("flickr", "1", b"not an image")]))
+    shard = write_table(tmp_path / "shard.parquet", data_shard([("flickr", "1", b"not an image")]))
     hub = FakeHub(hub_root, {"data/flickr/shard-00007.parquet": shard})
     located = pl.DataFrame(
         {"platform": ["flickr"], "photo_id": ["1"], "shard": ["flickr/shard-00007.parquet"]}
@@ -202,7 +186,7 @@ def test_sampled_rows_show_images_of_the_sampled_photos(hub_root, write_table, t
         _index_part([("flickr", str(i), "flickr/shard-00000.parquet") for i in (1, 2, 3)]),
     )
     shard = write_table(
-        tmp_path / "shard.parquet", _data_shard([("flickr", str(i), _jpeg()) for i in (1, 2, 3)])
+        tmp_path / "shard.parquet", data_shard([("flickr", str(i), _jpeg()) for i in (1, 2, 3)])
     )
     hub = FakeHub(hub_root, {"index/part-00000.parquet": index, "data/flickr/shard-00000.parquet": shard})
     rows = [("high", np.array([2])), ("empty", np.array([], dtype=np.int64))]
@@ -228,7 +212,7 @@ def test_publish_writes_one_mosaic_per_source_with_its_repo_path(
             ),
         ),
         "data/flickr/shard-00000.parquet": write_table(
-            tmp_path / "d.parquet", _data_shard([("flickr", "1", _jpeg()), ("flickr", "2", _jpeg())])
+            tmp_path / "d.parquet", data_shard([("flickr", "1", _jpeg()), ("flickr", "2", _jpeg())])
         ),
     }
     hub = FakeHub(hub_root, files)
@@ -257,7 +241,7 @@ def test_preview_writes_one_file_per_source(hub_root, write_table, tmp_path, mon
             _index_part([("flickr", str(i), "flickr/shard-00000.parquet") for i in (1, 2, 3)]),
         ),
         "data/flickr/shard-00000.parquet": write_table(
-            tmp_path / "d.parquet", _data_shard([("flickr", str(i), _jpeg()) for i in (1, 2, 3)])
+            tmp_path / "d.parquet", data_shard([("flickr", str(i), _jpeg()) for i in (1, 2, 3)])
         ),
     }
     hub = FakeHub(hub_root, files)

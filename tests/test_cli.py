@@ -1,4 +1,6 @@
+import ast
 import importlib
+import importlib.util
 import runpy
 import sys
 
@@ -70,3 +72,14 @@ def test_the_maps_command_takes_options():
     from georeset_photos import cli
 
     assert cli.COMMANDS["maps"].takes_options
+
+
+@pytest.mark.parametrize("name", list(cli.COMMANDS))
+def test_every_command_names_a_function_of_its_module(name):
+    command = cli.COMMANDS[name]
+    spec = importlib.util.find_spec(command.module)
+    assert spec is not None and spec.origin is not None
+    with open(spec.origin, encoding="utf-8") as source:
+        tree = ast.parse(source.read())
+    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    assert command.attr in functions

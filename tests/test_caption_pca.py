@@ -4,10 +4,6 @@ import numpy as np
 from georeset_photos import caption_pca, layout, maps
 
 
-def _children(parent: int, n: int) -> list[int]:
-    return [int(c) for c in list(h3_int.cell_to_children(parent, maps.CELL_RESOLUTION))[:n]]
-
-
 def test_thin_cells_weigh_less_in_the_axes_and_are_drawn_fainter():
     counts = np.array([1.0, 10.0, 20.0, 500.0])
     assert maps.cell_weights(counts).tolist() == [1.0, 10.0, 20.0, float(maps.FULL_COUNT)]

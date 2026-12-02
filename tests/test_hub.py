@@ -383,3 +383,8 @@ def test_list_paths_leaves_out_the_folders_of_the_tree():
             ]
 
     assert hub.list_paths(cast(HubApi, TreeApi()), "audits/") == ["audits/camera_traps/report.json"]
+
+
+def test_keyed_statuses_pairs_each_photo_with_its_status():
+    table = pa.table({"platform": ["flickr", "mapillary"], "photo_id": ["1", "2"], "status": ["ok", "404"]})
+    assert list(hub.keyed_statuses(table)) == [(("flickr", "1"), "ok"), (("mapillary", "2"), "404")]
