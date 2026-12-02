@@ -1,0 +1,45 @@
+[project]
+name = "georeset-photos-explorer"
+version = "1.0.0"
+description = "A Hugging Face Space to explore the GeoReSeT geotagged photos on a map, by text and by caption model."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "gradio==6.33.0",
+    "huggingface-hub>=1.0.0",
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+    "polars>=1.30.0",
+    "pyarrow>=20.0.0",
+]
+
+[dependency-groups]
+# What the Space adds on ZeroGPU: the query encoder. Tests replace it with a fake.
+gpu = [
+    "spaces>=0.53.0",
+    "torch>=2.8.0",
+    "transformers>=4.57.0",
+]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-cov>=7.1.0",
+    "radon>=6.0.1",
+    "ruff>=0.17.2",
+    "ty>=0.0.91",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+
+[tool.pytest.ini_options]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["photos_explorer"]
