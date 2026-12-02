@@ -2,11 +2,12 @@
 
 The Space cannot read single photos from the Hub (an image shard is one 40 MB row group), so it ships its own
 sample: a few hundred thousand openly licensed photos spread evenly over the Earth, each with a small WebP
-thumbnail, both captions, both caption embeddings and its landscape score. Built in three steps from one
-pinned revision of the dataset, on Grid'5000 CPU jobs:
+thumbnail, both captions, both caption embeddings and its landscape score. Built in steps from one pinned
+revision of the dataset, on Grid'5000 CPU jobs:
 
     plan      the photos of the sample, at most --per-cell per H3 cell     -> <out>/plan.parquet
     thumbs    the thumbnails of the planned photos of a part of the shards  -> <out>/thumbs/part-NNNNN.parquet
+    captions  both captions and both caption embeddings of the planned photos -> <out>/captions.parquet
     assemble  the files the Space reads                                     -> <out>/space/
     publish   the code of space/ to the Space, and the sample into its data/ folder
 
@@ -14,7 +15,12 @@ pinned revision of the dataset, on Grid'5000 CPU jobs:
 `thumbs.parquet` (the thumbnails, same order), `vectors-<model>.npy` (the caption embeddings, float16, same
 order) and `meta.json` (the revision and the counts).
 
-`all` runs the four steps in one job (`--parts` thumbnail processes at once). On Grid'5000:
+Only the image shards are read by name (`data/<platform>/shard-NNNNN.parquet`, from the `shard` column of
+the index): the derived tables are read by folder and joined on platform and photo_id, whatever their files
+are called.
+
+`all` runs every step in one job (`--parts` thumbnail processes at once, and the captions beside them). On
+Grid'5000:
 
     bash scripts/g5k/cpu_job.sh explorer all --revision <dataset commit> --workers 16
 """
@@ -137,13 +143,8 @@ def vectors(keys: pl.DataFrame, table: pl.DataFrame) -> np.ndarray:
     return np.asarray(joined["embedding"].to_list(), dtype=np.float16)
 
 
-# Reading the dataset at one revision. These functions are the only ones that know where a table of a shard
-# sits on the Hub, so a new layout of the derived tables changes them only.
-
-
-def derived_path(folder: str, shard: str, model: str) -> str:
-    """The file of `folder` (captions, caption_embeddings) that matches an image shard."""
-    return f"{folder}/{model}/{shard}"
+# Reading the dataset at one revision. Derived tables (scores, captions, caption embeddings) are read whole
+# folders at a time and joined on platform and photo_id, so any file layout of theirs works.
 
 
 def read(fs: HubFs, path: str, columns: list[str], revision: str) -> pl.DataFrame:
@@ -197,14 +198,15 @@ def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> 
     return photos.select(KEYS).with_columns(thumb=pl.Series(thumbs, dtype=pl.Binary)).drop_nulls("thumb")
 
 
-def shard_extras(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
-    """Captions and caption embeddings of the `wanted` photos of one image shard."""
-    rows = wanted.select(KEYS)
+def read_captions(
+    fs: HubFs, files: list[str], keys: pl.DataFrame, revision: str, workers: int = hub.READ_WORKERS
+) -> pl.DataFrame:
+    """Both captions and both caption embeddings of the `keys` photos, from whole folders."""
+    rows = keys.select(KEYS)
     for short, model in MODELS.items():
-        caption = read(fs, derived_path("captions", shard, model), [*KEYS, "caption"], revision)
-        vector = read(fs, derived_path("caption_embeddings", shard, model), [*KEYS, "embedding"], revision)
-        rows = rows.join(caption.rename({"caption": f"caption_{short}"}), on=KEYS, how="left")
-        rows = rows.join(vector.rename({"embedding": f"embedding_{short}"}), on=KEYS, how="left")
+        for folder, column in (("captions", "caption"), ("caption_embeddings", "embedding")):
+            found = read_matching(fs, _under(files, f"{folder}/{model}/"), [column], keys, revision, workers)
+            rows = rows.join(found.unique(KEYS).rename({column: f"{column}_{short}"}), on=KEYS, how="left")
     return rows
 
 
@@ -222,7 +224,7 @@ def run_thumbs(
     out: Path,
     workers: int = hub.READ_WORKERS,
 ) -> Path | None:
-    """The thumbnails and extras of the planned photos of the shards in `part`, as one Parquet file.
+    """The thumbnails of the planned photos of the image shards in `part`, as one Parquet file.
 
     `workers` shards are read at once. A part without planned photos writes nothing and returns None.
     """
@@ -236,16 +238,21 @@ def run_thumbs(
 
     def one(shard: str) -> pl.DataFrame:
         wanted = plan_frame.filter(pl.col("shard") == shard)
-        thumbs = shard_thumbs(fs, shard, wanted, revision)
-        return thumbs.join(shard_extras(fs, shard, wanted, revision), on=KEYS, how="left")
+        return shard_thumbs(fs, shard, wanted, revision)
 
     return _write(pl.concat(hub.each(todo, one, workers)), out / "thumbs" / f"part-{part[0]:05d}.parquet")
 
 
-def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out: Path) -> dict[str, int]:
-    """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json."""
-    photos = plan_frame.join(thumbs, on=KEYS, how="inner", maintain_order="left")
-    complete = pl.all_horizontal(pl.col(c).is_not_null() for c in thumbs.columns if c not in KEYS)
+def assemble(
+    plan_frame: pl.DataFrame, thumbs: pl.DataFrame, captions: pl.DataFrame, revision: str, out: Path
+) -> dict[str, int]:
+    """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json.
+
+    A planned photo without its thumbnail, a caption or a caption embedding is left out.
+    """
+    extras = thumbs.join(captions, on=KEYS, how="inner")
+    photos = plan_frame.join(extras, on=KEYS, how="inner", maintain_order="left")
+    complete = pl.all_horizontal(pl.col(c).is_not_null() for c in extras.columns if c not in KEYS)
     photos = photos.filter(complete)
     _write(photos.select(*KEYS, "thumb"), out / "thumbs.parquet")
     for short in MODELS:
@@ -296,7 +303,7 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m georeset_photos explorer", description=__doc__)
-    parser.add_argument("step", choices=("plan", "thumbs", "assemble", "publish", "all"))
+    parser.add_argument("step", choices=("plan", "thumbs", "captions", "assemble", "publish", "all"))
     parser.add_argument("--revision", required=True, help="commit of the dataset to read")
     parser.add_argument(
         "--out", type=Path, default=work_root() / "explorer", help="work folder shared by the steps"
@@ -322,9 +329,14 @@ def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -
         _write(build_plan(fs, files, args.revision, args.per_cell, sources, args.workers), plan_path)
     elif step == "thumbs":
         run_thumbs(fs, pl.read_parquet(plan_path), part, args.revision, args.out, args.workers)
+    elif step == "captions":
+        files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
+        keys = pl.read_parquet(plan_path).select(KEYS)
+        _write(read_captions(fs, files, keys, args.revision, args.workers), args.out / "captions.parquet")
     elif step == "assemble":
         thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
-        counts = assemble(pl.read_parquet(plan_path), thumbs, args.revision, args.out / "space")
+        captions = pl.read_parquet(args.out / "captions.parquet")
+        counts = assemble(pl.read_parquet(plan_path), thumbs, captions, args.revision, args.out / "space")
         print(json.dumps(counts), flush=True)
     else:
         publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
@@ -336,14 +348,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         _step(args, args.step, args.part)
         return
     _step(args, "plan")
-    with ProcessPoolExecutor(args.parts) as pool:
-        list(
-            pool.map(
-                _step,
-                [args] * args.parts,
-                ["thumbs"] * args.parts,
-                [(i, args.parts) for i in range(args.parts)],
-            )
-        )
+    with ProcessPoolExecutor(args.parts + 1) as pool:
+        jobs = [pool.submit(_step, args, "thumbs", (i, args.parts)) for i in range(args.parts)]
+        jobs.append(pool.submit(_step, args, "captions"))
+        for job in jobs:
+            job.result()
     _step(args, "assemble")
     _step(args, "publish")

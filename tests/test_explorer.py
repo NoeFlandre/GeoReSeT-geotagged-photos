@@ -212,17 +212,14 @@ def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
     assert set(repo.revisions) == {REV}
 
 
-def test_the_derived_tables_of_a_shard_sit_next_to_it():
-    path = explorer.derived_path("captions", "flickr/shard-00007.parquet", "m")
-    assert path == "captions/m/flickr/shard-00007.parquet"
-
-
 def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
     plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
     explorer.run_thumbs(repo, plan, (0, 1), REV, tmp_path)
     explorer.run_thumbs(repo, plan, (1, 2), REV, tmp_path)
     thumbs = pl.read_parquet(tmp_path / "thumbs" / "*.parquet")
-    counts = explorer.assemble(plan, thumbs, REV, tmp_path / "space")
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    captions = explorer.read_captions(repo, files, plan.select(explorer.KEYS), REV)
+    counts = explorer.assemble(plan, thumbs, captions, REV, tmp_path / "space")
     assert counts == {"planned": 2, "photos": 1}
     photos = pl.read_parquet(tmp_path / "space" / "photos.parquet")
     assert photos.select("photo_id", "caption_gemma", "caption_lfm", "score_landscape", "credit").row(0) == (
