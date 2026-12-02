@@ -255,6 +255,14 @@ def run_phase(phase: str) -> None:  # pragma: no cover
     print(f"{phase}: {len(moves)} moves", flush=True)
 
 
+def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+    """Run one phase, or `all`: python -m georeset_photos renumber <phase>."""
+    args = list(argv or [])
+    if not args:
+        raise SystemExit(f"usage: python -m georeset_photos renumber <{'|'.join(PHASES)}>")
+    run_phase(args[0])
+
+
 def rewrite(api, fs, moves: dict[str, str], targets: list[str]) -> None:  # pragma: no cover
     """Point the shard values of the index parts, the shape360 flags and the card caches at their new paths.
 

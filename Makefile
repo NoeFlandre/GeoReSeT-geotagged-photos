@@ -1,20 +1,28 @@
-.PHONY: check lint type test crap mutate
+.PHONY: check lint dead-code duplicates type test crap mutate
 
-check: lint type test crap
+export PYTHONPATH := src
 
-lint:
-	PYTHONPATH=src uv run ruff format --check .
-	PYTHONPATH=src uv run ruff check .
+check: lint type crap
+
+lint: dead-code duplicates
+	uv run ruff format --check .
+	uv run ruff check .
+
+dead-code:
+	uv run vulture
+
+duplicates:
+	uv run pylint --disable=all --enable=duplicate-code src tests tools
 
 type:
-	PYTHONPATH=src uv run ty check src tools tests
+	uv run ty check src tools tests
 
 test:
-	PYTHONPATH=src uv run pytest -q --cov --cov-report=term-missing:skip-covered --cov-report=json:coverage.json --cov-fail-under=100
+	uv run pytest -q --cov --cov-report=term-missing:skip-covered --cov-report=json:coverage.json --cov-fail-under=100
 
 crap: test
-	PYTHONPATH=src uv run python -m tools.crap coverage.json 6
+	uv run python -m tools.crap coverage.json 6
 
 mutate:
-	PYTHONPATH=src uv run mutmut run --max-children 4
-	PYTHONPATH=src uv run mutmut results
+	uv run mutmut run --max-children 4
+	uv run mutmut results

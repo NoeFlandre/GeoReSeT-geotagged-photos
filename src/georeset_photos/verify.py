@@ -37,16 +37,7 @@ def _stored_counts(fs: HubFs, shards: list[str]) -> Counter[tuple[str, str]]:
     for start in range(0, len(shards), PROGRESS_EVERY):
         batch = shards[start : start + PROGRESS_EVERY]
         for table in hub.read_each(fs, batch, ["platform", "photo_id", "status"]):
-            counts.update(
-                (p, i)
-                for p, i, s in zip(
-                    table["platform"].to_pylist(),
-                    table["photo_id"].to_pylist(),
-                    table["status"].to_pylist(),
-                    strict=True,
-                )
-                if s == "ok"
-            )
+            counts.update(key for key, status in hub.keyed_statuses(table) if status == "ok")
         print(f"read {start + len(batch):,} of {len(shards):,} shards", flush=True)
     return counts
 

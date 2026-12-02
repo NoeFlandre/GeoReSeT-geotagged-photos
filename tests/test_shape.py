@@ -5,9 +5,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fakes import FakeHub
 from PIL import Image
+from tables import data_shard, put
 
 from georeset_photos import shape
-from georeset_photos.schema import SCHEMA
 
 
 def _png(pixels: np.ndarray) -> bytes:
@@ -30,24 +30,6 @@ def _noise() -> bytes:
 
 def _square() -> bytes:
     return _png(np.full((400, 400, 3), 90))
-
-
-def _shard(path, rows):
-    table = pa.Table.from_pylist(
-        [
-            {
-                "image": None if data is None else {"bytes": data, "path": "x.png"},
-                "platform": platform,
-                "photo_id": photo_id,
-                "status": "ok" if data is not None else "http_404",
-            }
-            for platform, photo_id, data in rows
-        ],
-        schema=SCHEMA,
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, path)
-    return path
 
 
 def test_dimensions_read_the_header_and_reject_bytes_that_are_not_images():
@@ -82,14 +64,16 @@ def test_check_flags_only_the_band_candidate_and_keeps_a_row_for_every_image(mon
     wrapping, noise = _wrapping(), _noise()
     monkeypatch.setattr(shape, "wrap_score", lambda data: 2.5 if data == wrapping else 1.0)
     table = pq.read_table(
-        _shard(
+        put(
             tmp_path / "s.parquet",
-            [
-                ("mapillary", "1", wrapping),
-                ("mapillary", "2", noise),
-                ("mapillary", "3", _square()),
-                ("mapillary", "4", None),
-            ],
+            data_shard(
+                [
+                    ("mapillary", "1", wrapping),
+                    ("mapillary", "2", noise),
+                    ("mapillary", "3", _square()),
+                    ("mapillary", "4", None),
+                ]
+            ),
         )
     )
     flags, subset = shape.check(table, "data/mapillary/s.parquet")
@@ -101,14 +85,15 @@ def test_check_flags_only_the_band_candidate_and_keeps_a_row_for_every_image(mon
 
 
 def test_check_without_a_flagged_photo_writes_no_subset(tmp_path):
-    table = pq.read_table(_shard(tmp_path / "s.parquet", [("flickr", "9", _square())]))
+    table = pq.read_table(put(tmp_path / "s.parquet", data_shard([("flickr", "9", _square())])))
     flags, subset = shape.check(table, "data/flickr/s.parquet")
     assert flags.height == 1 and subset is None
 
 
 def test_sweep_flags_each_shard_once_and_uploads_the_subset(tmp_path, hub_root):
-    source = _shard(
-        tmp_path / "src" / "a.parquet", [("mapillary", "1", _wrapping()), ("mapillary", "2", _square())]
+    source = put(
+        tmp_path / "src" / "a.parquet",
+        data_shard([("mapillary", "1", _wrapping()), ("mapillary", "2", _square())]),
     )
     api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
     flags = shape.sweep(api, api, tmp_path / "work")
@@ -121,7 +106,7 @@ def test_sweep_flags_each_shard_once_and_uploads_the_subset(tmp_path, hub_root):
 
 
 def test_sweep_of_a_shard_without_a_flagged_photo_uploads_only_the_flags(tmp_path, hub_root):
-    source = _shard(tmp_path / "src" / "a.parquet", [("mapillary", "1", _square())])
+    source = put(tmp_path / "src" / "a.parquet", data_shard([("mapillary", "1", _square())]))
     api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
     assert shape.sweep(api, api, tmp_path / "work").height == 1
     assert [path for path, _ in api.uploads] == [f"{shape.FLAGS_DIR}/part-00000.parquet"]

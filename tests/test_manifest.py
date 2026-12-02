@@ -37,17 +37,7 @@ RAW = pl.DataFrame(
 
 def test_normalize_raw_renames_and_keeps_the_manifest_columns():
     out = manifest.normalize_raw(RAW)
-    assert out.columns == [
-        "platform",
-        "photo_id",
-        "url",
-        "lat",
-        "lon",
-        "captured_at",
-        "license",
-        "country",
-        "continent",
-    ]
+    assert out.columns == manifest.PHOTO_COLUMNS[1:]  # all but origin, which normalize_raw does not set
     assert out["url"][0] == "https://live.example/1.jpg"
 
 
