@@ -225,6 +225,25 @@ def write_parquet(table: pa.Table, path: Path) -> Path:
     return path
 
 
+PART_BYTES = 40_000_000  # the size a file should stay under: the card promises 50 MB per Parquet file
+
+
+def table_parts(table: pa.Table, folder: str, work: Path) -> list[tuple[Path, str]]:
+    """Write `table` as parts of about PART_BYTES each under `folder` (part-NNNNN.parquet).
+
+    Returns (local file, repo path) of each part, in order. An empty table is one empty part.
+    """
+    bytes_per_row = max(1, table.nbytes // max(1, table.num_rows))
+    rows = max(1, PART_BYTES // bytes_per_row)
+    starts = range(0, max(1, table.num_rows), rows)
+    parts = []
+    for number, start in enumerate(starts):
+        name = f"part-{number:05d}.parquet"
+        local = write_parquet(table.slice(start, rows), work / folder / name)
+        parts.append((local, f"{folder}/{name}"))
+    return parts
+
+
 def stage(table: pa.Table, work: Path, folder: str, name: str) -> Path:
     """Write `table` as a zstd Parquet file under work/folder, ready to commit. Returns the file."""
     return write_parquet(table, work / folder / name)

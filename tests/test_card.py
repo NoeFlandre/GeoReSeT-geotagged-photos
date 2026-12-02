@@ -291,7 +291,7 @@ def test_the_card_fills_the_lfm_caption_statistics_from_its_own_captions():
 
 def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub_root):
     shard = "captions/gemma-4-E4B-it/flickr/shard-00000.parquet"
-    cache = "meta/card_cache/caption_lengths/gemma-4-E4B-it/flickr.parquet"
+    cache = "meta/card_cache/caption_lengths/gemma-4-E4B-it/flickr/part-00000.parquet"
     local = tmp_path / "shard.parquet"
     CAPTIONS.write_parquet(local)
     hub = FakeHub(hub_root, {shard: local})
@@ -300,9 +300,11 @@ def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub
     def each(paths, parse):
         return parse_each(hub, paths, parse)
 
+    deletes: list[str] = []
+
     def lengths(commits):
         shards = hub_module.list_blobs(hub, "captions/gemma-4-E4B-it/")
-        return card.cached_lengths(hub, hub, "gemma-4-E4B-it", shards, each, work, commits)
+        return card.cached_lengths(hub, hub, "gemma-4-E4B-it", shards, each, work, commits, deletes)
 
     commits: list[tuple[Path, str]] = []
     first = lengths(commits)
@@ -323,7 +325,7 @@ def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub
 
 def test_cached_scores_read_only_the_score_shards_whose_blob_changed(tmp_path, hub_root):
     shard = "scores/flickr/shard-00000.parquet"
-    cache = "meta/card_cache/scores/flickr.parquet"
+    cache = "meta/card_cache/scores/flickr/part-00000.parquet"
     local = tmp_path / "shard.parquet"
     frame = pl.DataFrame({"platform": ["flickr", "flickr"], "photo_id": ["1", "2"], card.SCORE: [0.1, 0.2]})
     frame.write_parquet(local)
@@ -333,9 +335,11 @@ def test_cached_scores_read_only_the_score_shards_whose_blob_changed(tmp_path, h
     def each(paths, parse):
         return parse_each(hub, paths, parse)
 
+    deletes: list[str] = []
+
     def scores(commits):
         shards = hub_module.list_blobs(hub, "scores/")
-        return card.cached_scores(hub, hub, shards, each, work, commits)
+        return card.cached_scores(hub, hub, shards, each, work, commits, deletes)
 
     commits: list[tuple[Path, str]] = []
     first = scores(commits)

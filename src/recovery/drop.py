@@ -18,7 +18,7 @@ from recovery import hub, layout
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
 from recovery.index import INDEX_PREFIX
-from recovery.schema import ALL_SOURCES, SHAPE_FLAGS_PATH
+from recovery.schema import ALL_SOURCES, SHAPE_FLAGS_DIR
 
 FOLDERS = ("data", "captions", "caption_embeddings", "embeddings", "scores", "shape360")
 DELETE_BATCH = 500  # files per commit, under the Hub's limit of 1,000 files per commit
@@ -52,7 +52,7 @@ def drop_index_rows(api: HubApi, fs: HubFs, source: str, work: Path) -> int:
 
 def drop_flag_rows(api: HubApi, fs: HubFs, source: str, work: Path) -> int:
     """Rewrite the 360 flags without the rows of `source`, in one commit. Returns the rows removed."""
-    return _drop_rows(api, fs, SHAPE_FLAGS_PATH, "360 flags", source, work)
+    return _drop_rows(api, fs, f"{SHAPE_FLAGS_DIR}/", "360 flags", source, work)
 
 
 def drop_files(api: HubApi, source: str) -> list[str]:

@@ -22,7 +22,7 @@ from recovery import hub, layout
 from recovery.config import hf_token, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.landscape_score import SCORE, load_thresholds
-from recovery.schema import LANDSCAPE
+from recovery.schema import LANDSCAPE, SHAPE_FLAGS_DIR
 from recovery.shape import in_band
 
 CARD_DIR = Path("dataset")
@@ -373,7 +373,7 @@ def _with_measured(kept: pl.DataFrame, measured: pl.DataFrame, keyed: pl.DataFra
 
 def _refresh_source(
     fs: HubFs,
-    target: str,
+    target_dir: str,
     cached_files: set[str],
     keyed: pl.DataFrame,
     mine: dict[str, str],
@@ -382,7 +382,12 @@ def _refresh_source(
 ) -> tuple[pl.DataFrame, bool]:
     """The cache of one source made current for its shards (path -> blob id). Returns the table and whether it
     changed: a shard is measured again only when its blob id is not in the cache."""
-    cached = pl.read_parquet(io.BytesIO(hub.read_bytes(fs, target))) if target in cached_files else keyed
+    parts = sorted(path for path in cached_files if path.startswith(f"{target_dir}/"))
+    cached = (
+        pl.concat([pl.DataFrame(table) for table in hub.read_each(fs, parts)], rechunk=False)
+        if parts
+        else keyed
+    )
     current = pl.DataFrame(
         {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
     )
@@ -402,12 +407,20 @@ def _by_source(shards: dict[str, str]) -> dict[str, dict[str, str]]:
     return grouped
 
 
-def _stage_cache(work: Path, target: str, table: pl.DataFrame, commits: list[tuple[Path, str]]) -> None:
-    """Write a changed cache under `work` and queue it for its commit."""
-    local = work / target
-    local.parent.mkdir(parents=True, exist_ok=True)
-    table.write_parquet(local, compression="zstd")
-    commits.append((local, target))
+def _stage_cache(
+    work: Path,
+    target_dir: str,
+    table: pl.DataFrame,
+    commits: list[tuple[Path, str]],
+    deletes: list[str],
+    cached_files: set[str],
+) -> None:
+    """Write a changed cache as parts under `target_dir` and queue them. Parts left over from a
+    longer cache are queued for deletion."""
+    parts = hub.table_parts(table.to_arrow(), target_dir, work)
+    kept = {repo for _, repo in parts}
+    deletes += [path for path in cached_files if path.startswith(f"{target_dir}/") and path not in kept]
+    commits.extend(parts)
 
 
 def cached_shards(
@@ -420,9 +433,10 @@ def cached_shards(
     rows: pl.DataFrame,
     work: Path,
     commits: list[tuple[Path, str]],
+    deletes: list[str],
 ) -> pl.DataFrame:
-    """The rows of `parse` for the shards (path -> blob id), with a cache on the Hub: one file per source, at
-    `root`/<source>.parquet, with a row per cached row and its shard and blob id.
+    """The rows of `parse` for the shards (path -> blob id), with a cache on the Hub: one folder per source,
+    `root`/<source>/, of parts holding a row per cached row with its shard and blob id.
 
     A shard is parsed only when the cache holds no rows for its blob id: a blob id changes with the content of
     its file, so a cached row is never stale. Each cache that changes is written under `work` and appended to
@@ -432,10 +446,10 @@ def cached_shards(
     cached_files = set(hub.list_files(api, f"{root}/"))
     frames = []
     for source, mine in _by_source(shards).items():
-        target = f"{root}/{source}.parquet"
-        table, changed = _refresh_source(fs, target, cached_files, keyed, mine, each, parse)
+        target_dir = f"{root}/{source}"
+        table, changed = _refresh_source(fs, target_dir, cached_files, keyed, mine, each, parse)
         if changed:
-            _stage_cache(work, target, table, commits)
+            _stage_cache(work, target_dir, table, commits, deletes, cached_files)
         frames.append(table.drop("shard", "blob"))
     return pl.concat(frames, rechunk=False) if frames else rows
 
@@ -448,10 +462,11 @@ def cached_lengths(
     each: Each,
     work: Path,
     commits: list[tuple[Path, str]],
+    deletes: list[str],
 ) -> pl.DataFrame:
     """The caption lengths of the shards of one caption model (path -> blob id), cached; see cached_shards."""
     root = f"{CACHE_FOLDER}/caption_lengths/{model}"
-    return cached_shards(api, fs, root, shards, each, _measure_bytes, NO_LENGTHS, work, commits)
+    return cached_shards(api, fs, root, shards, each, _measure_bytes, NO_LENGTHS, work, commits, deletes)
 
 
 def cached_scores(
@@ -461,10 +476,11 @@ def cached_scores(
     each: Each,
     work: Path,
     commits: list[tuple[Path, str]],
+    deletes: list[str],
 ) -> pl.DataFrame:
     """The landscape scores of the score shards (path -> blob id), cached; see cached_shards."""
     return cached_shards(
-        api, fs, f"{CACHE_FOLDER}/scores", shards, each, _score_bytes, SCORE_ROWS, work, commits
+        api, fs, f"{CACHE_FOLDER}/scores", shards, each, _score_bytes, SCORE_ROWS, work, commits, deletes
     )
 
 
@@ -529,11 +545,18 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     gemma_blobs = hub.list_blobs(api, gemma)
     lfm_blobs = hub.list_blobs(api, f"captions/{layout.LFM}/")
     caches: list[tuple[Path, str]] = []
+    deletes: list[str] = []
     work = work_root() / "card"
-    gemma_lengths = cached_lengths(api, fs, layout.GEMMA, _at_depth_blobs(gemma_blobs, 3), each, work, caches)
-    lfm_lengths = cached_lengths(api, fs, layout.LFM, _at_depth_blobs(lfm_blobs, 3), each, work, caches)
-    scores = cached_scores(api, fs, _at_depth_blobs(hub.list_blobs(api, "scores/"), 2), each, work, caches)
-    shape_files = [path for path in hub.list_files(api, "flags/") if Path(path).stem == "shape360"]
+    gemma_lengths = cached_lengths(
+        api, fs, layout.GEMMA, _at_depth_blobs(gemma_blobs, 3), each, work, caches, deletes
+    )
+    lfm_lengths = cached_lengths(
+        api, fs, layout.LFM, _at_depth_blobs(lfm_blobs, 3), each, work, caches, deletes
+    )
+    scores = cached_scores(
+        api, fs, _at_depth_blobs(hub.list_blobs(api, "scores/"), 2), each, work, caches, deletes
+    )
+    shape_files = hub.list_files(api, f"{SHAPE_FLAGS_DIR}/")
     card = _write(
         CARD_DIR,
         read_index(each, hub.list_files(api, "index/")),
@@ -548,6 +571,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         for local, repo_path in caches:
             buffer.add(local, repo_path)
         buffer.flush()
+        hub.commit(api, [], deletes, "Remove the stale parts of the card caches")
         hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
 
 

@@ -26,9 +26,9 @@ from PIL import Image
 from recovery import hub, scan
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
-from recovery.schema import part_name
+from recovery.schema import subset_name
 
-FLAGS_PATH = "meta/shape360_flags.parquet"
+FLAGS_DIR = "meta/shape360_flags"
 MIN_WIDTH = 400
 RATIO_TOLERANCE = 0.02
 SCORE_LOW = 1.5
@@ -179,7 +179,7 @@ def check(table: pa.Table, shard: str) -> tuple[pl.DataFrame, pa.Table | None]:
 
 
 SCAN = scan.Scan(
-    flags_path=FLAGS_PATH,
+    flags_dir=FLAGS_DIR,
     schema=FLAGS_SCHEMA,
     subset_prefix="shape360/",
     message="shape360",
@@ -229,7 +229,7 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     for source, files in sorted(by_source.items()):
         tables = hub.read_each(fs, files)
         for number, table in enumerate(_parts(tables)):
-            name = part_name(number)
+            name = subset_name(number)
             local = scan.write_parquet(table, work / "shape360_parts" / source / name)
             adds.append((local, f"shape360/{source}/{name}"))
     hub.commit(api, adds, paths, "shape360: consolidate the flagged photos into a few parts")

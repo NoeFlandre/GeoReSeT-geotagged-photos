@@ -157,7 +157,7 @@ def run_phase(phase: str) -> None:  # pragma: no cover
 
     from recovery import hub
     from recovery.index import INDEX_PREFIX
-    from recovery.schema import SHAPE_FLAGS_PATH
+    from recovery.schema import SHAPE_FLAGS_DIR
 
     if phase not in PHASES:
         raise SystemExit(f"unknown phase {phase!r}; the phases are: {', '.join(PHASES)}")
@@ -185,7 +185,7 @@ def run_phase(phase: str) -> None:  # pragma: no cover
     if phase == "rewrite" or every:
         targets = [
             *hub.list_files(api, INDEX_PREFIX),
-            SHAPE_FLAGS_PATH,
+            *hub.list_files(api, f"{SHAPE_FLAGS_DIR}/"),
             *hub.list_paths(api, "meta/card_cache/"),
         ]
         rewrite(api, fs, moves, targets)

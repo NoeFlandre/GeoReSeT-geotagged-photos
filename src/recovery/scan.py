@@ -28,7 +28,7 @@ Check = Callable[[pa.Table, str], tuple[pl.DataFrame, pa.Table | None]]
 class Scan:
     """What one sweep writes: its flags table, its viewer subset, and the check that fills both."""
 
-    flags_path: str
+    flags_dir: str
     schema: pl.Schema
     subset_prefix: str
     message: str
@@ -44,10 +44,11 @@ def with_features(table: pa.Table, extra: dict[str, dict[str, str]]) -> pa.Table
 
 
 def read_flags(api: HubApi, fs: HubFs, scan: Scan) -> pl.DataFrame:
-    """The flags table on the Hub (empty when there is none yet)."""
-    if scan.flags_path not in api.list_repo_files(hub.REPO, repo_type="dataset"):
+    """The flags table on the Hub, read from its parts (empty when there is none yet)."""
+    paths = hub.list_files(api, f"{scan.flags_dir}/")
+    if not paths:
         return pl.DataFrame(schema=scan.schema)
-    return pl.DataFrame(hub.read_table(fs, scan.flags_path))
+    return pl.concat([pl.DataFrame(table) for table in hub.read_each(fs, paths)], rechunk=False)
 
 
 def _pending(api: HubApi, flags: pl.DataFrame) -> list[str]:
@@ -74,12 +75,14 @@ def _checkpoint(
             frames.append(rows)
             if subset is not None:
                 source, name = shard.split("/")[1], Path(shard).name
-                local = write_parquet(subset, work / Path(scan.flags_path).stem / source / name)
+                local = write_parquet(subset, work / Path(scan.flags_dir).name / source / name)
                 publish.add(local, f"{scan.subset_prefix}{source}/{name}")
     merged = pl.concat([flags, *frames], how="vertical")
     publish.flush()
-    local_flags = write_parquet(merged.to_arrow(), work / Path(scan.flags_path).stem / "flags.parquet")
-    hub.commit(api, [(local_flags, scan.flags_path)], [], f"{scan.message}: flags")
+    parts = hub.table_parts(merged.to_arrow(), scan.flags_dir, work / "flags")
+    kept = {repo for _, repo in parts}
+    stale = [path for path in hub.list_files(api, f"{scan.flags_dir}/") if path not in kept]
+    hub.commit(api, parts, stale, f"{scan.message}: flags")
     return merged
 
 

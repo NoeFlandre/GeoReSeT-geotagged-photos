@@ -124,7 +124,7 @@ def test_sweep_of_a_shard_without_a_flagged_photo_uploads_only_the_flags(tmp_pat
     source = _shard(tmp_path / "src" / "a.parquet", [("mapillary", "1", _square())])
     api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
     assert shape.sweep(api, api, tmp_path / "work").height == 1
-    assert [path for path, _ in api.uploads] == [shape.FLAGS_PATH]
+    assert [path for path, _ in api.uploads] == [f"{shape.FLAGS_DIR}/part-00000.parquet"]
 
 
 def test_read_flags_is_empty_before_the_first_sweep(hub_root):
@@ -169,10 +169,10 @@ def test_consolidate_merges_the_shard_files_per_source_in_one_commit(tmp_path, h
     api = FakeHub(hub_root, files)
     assert shape.consolidate(api, api, tmp_path / "work") == 2
     assert sorted(path for path, _ in api.uploads) == [
-        "shape360/flickr/part-00000.parquet",
-        "shape360/mapillary/part-00000.parquet",
+        "shape360/flickr/subset-00000.parquet",
+        "shape360/mapillary/subset-00000.parquet",
     ]
     assert sorted(api.deletes) == sorted(files)
-    merged = pq.read_table(hub_root / "shape360/mapillary/part-00000.parquet")
+    merged = pq.read_table(hub_root / "shape360/mapillary/subset-00000.parquet")
     assert merged["photo_id"].to_pylist() == ["1", "2", "3"]
     assert {"width", "height", "score"} <= set(merged.column_names)

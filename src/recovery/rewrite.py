@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 
 from recovery import hub, layout
 from recovery.hub import HubApi, HubFs
-from recovery.schema import SHAPE_FLAGS_PATH
+from recovery.schema import SHAPE_FLAGS_DIR
 
 COMMIT_FILES = 1000
 FOLDERS: tuple[str, ...] = (
@@ -107,7 +107,7 @@ def _targets(api, args, drops) -> tuple[list[str], list[str]]:  # pragma: no cov
     from recovery.index import INDEX_PREFIX
 
     if args.only_index:
-        return [], [*hub.list_files(api, INDEX_PREFIX), SHAPE_FLAGS_PATH]
+        return [], [*hub.list_files(api, INDEX_PREFIX), *hub.list_files(api, f"{SHAPE_FLAGS_DIR}/")]
     mine = [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], args.part)]
     return mine, [path for shard in mine for path in shard_paths(shard)]
 
