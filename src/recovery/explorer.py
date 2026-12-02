@@ -262,14 +262,20 @@ def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out:
     return counts
 
 
-SPACE = "NoeFlandre/GeoReSeT-photos-explorer"
+SPACE = "NoeFlandre/GeoReSeT-Photos-Explorer"
+SPACE_HARDWARE = "zero-a10g"  # ZeroGPU
 SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
 # The files of the Space that come from space/ in this repository (its tests and tooling stay here).
 SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
 
 
 def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str) -> None:
-    """Send the Space its code (replacing the old one) and, if given, the sample into data/."""
+    """Send the Space its code (replacing the old one) and, if given, the sample into data/.
+
+    The Space is created on the first run, public, with the Gradio SDK, and asked to run on ZeroGPU.
+    """
+    api.create_repo(space, repo_type="space", space_sdk="gradio", exist_ok=True)
+    api.request_space_hardware(space, hardware=SPACE_HARDWARE)
     api.upload_folder(
         repo_id=space,
         repo_type="space",

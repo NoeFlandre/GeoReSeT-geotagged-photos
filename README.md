@@ -150,7 +150,7 @@ in `<token file>`, mode 600).
 
 ### The explorer Space
 
-The [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-photos-explorer) shows a sample of about
+The [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer) shows a sample of about
 219,000 openly licensed photos: at most 24 per H3 cell of resolution 3, one of each platform before a second of
 any, with a WebP thumbnail, both captions and both caption embeddings each. One CPU job builds it from one commit
 of the dataset (about 1 hour: it reads every image shard once) and sends it, with the code of `space/`, to the
@@ -194,7 +194,7 @@ PYTHONPATH=src uv run python -m recovery verify
 | `src/recovery/g5k/` | Grid'5000: pools and policy, OAR, site work folders, planning, the dispatcher, progress |
 | `src/recovery/maps.py`, `card.py`, `verify.py` | maps, dataset card, checks on the Hub |
 | `src/recovery/explorer.py`, `attribution.py` | the sample of the explorer Space; licenses and credits of the photos shown |
-| `space/` | the [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-photos-explorer): map, search, caption comparison (its own README) |
+| `space/` | the [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer): map, search, caption comparison (its own README) |
 | `src/recovery/shape.py`, `scan.py` | the 360° shape check; its flags in `meta/shape360_flags/` |
 | `src/recovery/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
 | `src/recovery/renumber.py`, `migrate_parts.py` | one-offs in progress (see STATUS.md) |

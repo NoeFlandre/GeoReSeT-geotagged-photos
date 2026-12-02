@@ -260,7 +260,13 @@ def test_the_work_folder_defaults_to_the_run_folder(monkeypatch):
 
 class FakeSpaceApi:
     def __init__(self):
-        self.uploads = []
+        self.uploads, self.created, self.hardware = [], [], []
+
+    def create_repo(self, repo_id, **kwargs):
+        self.created.append((repo_id, kwargs))
+
+    def request_space_hardware(self, repo_id, hardware):
+        self.hardware.append((repo_id, hardware))
 
     def upload_folder(self, **kwargs):
         self.uploads.append(kwargs)
@@ -270,6 +276,8 @@ def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     api = FakeSpaceApi()
     explorer.publish(api, tmp_path / "code", tmp_path / "sample", "me/space", REV)
     code, data = api.uploads
+    assert api.created == [("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})]
+    assert api.hardware == [("me/space", "zero-a10g")]
     assert (code["repo_id"], code["repo_type"], code["folder_path"]) == (
         "me/space",
         "space",
