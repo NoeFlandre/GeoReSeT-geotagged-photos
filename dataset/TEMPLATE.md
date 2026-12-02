@@ -52,8 +52,7 @@ configs:
 Geotagged outdoor photos from Flickr, Mapillary and the iNaturalist landscape subset, and from other platforms, each with its coordinates, its license,
 an image embedding and a written description.
 
-The photos come from the public links of the photo table behind
-[GeoReSeT-Corpus-Fused](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Fused). Statistics updated
+The photos come from public links in the source photo table. Statistics updated
 {generated}.
 
 | | |
@@ -330,8 +329,7 @@ Every photo keeps its own license, in `license`. Reuse a photo under its license
 </details>
 
 - Some photos show people.
-- Some coordinates are wrong, as in the source (see the
-  [audit](https://github.com/NoeFlandre/GeoReSeT-Corpus-Fused-audit)).
+- Some coordinates are wrong, as in the source.
 - Links rot: a stored photo stays here, a missing one may be gone at the source. Signed Mapillary links have expired.
 
 Code: [NoeFlandre/GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos)
