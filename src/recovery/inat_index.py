@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 from recovery import shards
 from recovery.inat_port import index_row
 from recovery.index import INDEX_ROWS_PER_PART
-from recovery.schema import LANDSCAPE
+from recovery.schema import LANDSCAPE, part_name
 
 ROWS_PER_PART = INDEX_ROWS_PER_PART
 FIRST_PART = 1000  # the existing index parts are part-00000 to part-00062
@@ -78,7 +78,7 @@ def write_parts(
 
 
 def _write(chunk: list[dict], schema: pa.Schema, folder: Path, number: int) -> tuple[Path, str]:
-    name = f"part-{number:05d}.parquet"
+    name = part_name(number)
     local = folder / name
     pq.write_table(pa.Table.from_pylist(chunk, schema=schema), local, compression="zstd")
     return local, f"index/{name}"

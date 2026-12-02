@@ -21,6 +21,7 @@ from recovery import hub
 from recovery.config import audit_root, work_root
 from recovery.hub import HubApi, HubFs
 from recovery.manifest import RAW_COLUMNS, normalize_raw, read_scene_ids
+from recovery.schema import part_name
 
 ATTEMPT_COLUMNS = ["platform", "photo_id", "status", "bytes"]
 INDEX_PREFIX = "index/part-"
@@ -125,7 +126,7 @@ def write_parts(index: pl.DataFrame, folder: Path) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     parts = []
     for number, start in enumerate(range(0, index.height, INDEX_ROWS_PER_PART)):
-        part = folder / f"part-{number:05d}.parquet"
+        part = folder / part_name(number)
         rows = index.slice(start, INDEX_ROWS_PER_PART)
         rows.with_columns(pl.selectors.categorical().cast(pl.String)).write_parquet(part, compression="zstd")
         parts.append(part)

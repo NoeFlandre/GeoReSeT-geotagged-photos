@@ -26,17 +26,12 @@ from recovery.config import work_root
 from recovery.embed import DIM, SCHEMA, normalise
 from recovery.hub import CommitBuffer, HubApi, HubFs
 from recovery.landscape import SOURCE_REPO, SUBSET_FILE
-from recovery.schema import LANDSCAPE
+from recovery.schema import LANDSCAPE, part_name
 
 SOURCE_PREFIX = "embeddings/siglip2-base-patch16-224/small/"
 OUT_PREFIX = f"embeddings/{LANDSCAPE}/"
 ROWS_PER_SHARD = 14_000
 COPY_COMMIT_BYTES = 500_000_000
-
-
-def part_name(number: int) -> str:
-    """File name of a part, e.g. 3 -> part-00003.parquet."""
-    return f"part-{number:05d}.parquet"
 
 
 def part_number(path: str) -> int:
@@ -93,7 +88,6 @@ class _Parts:
         self._publish.flush()
 
     def _write(self, rows: int) -> None:
-        self._folder.mkdir(parents=True, exist_ok=True)
         local = self._folder / part_name(self._number)
         embedding = pa.FixedSizeListArray.from_arrays(
             pa.array(self._matrix[:rows].ravel(), pa.float32()), DIM
@@ -102,7 +96,7 @@ class _Parts:
             {"platform": [LANDSCAPE] * rows, "photo_id": self._ids[:rows], "embedding": embedding},
             schema=SCHEMA,
         )
-        pq.write_table(table, local, compression="zstd")
+        hub.write_parquet(table, local)
         self._publish.add(local, f"{OUT_PREFIX}{part_name(self._number)}")
         self._ids, self._matrix = self._ids[rows:], self._matrix[rows:]
         self._number += 1

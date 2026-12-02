@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from recovery.embed import DIM, normalise
+from recovery.schema import part_name
 
 PLATFORM = "inaturalist"
 EMBEDDING_SCHEMA = pa.schema(
@@ -62,11 +63,6 @@ def index_row(source: dict[str, Any]) -> dict[str, Any]:
 def split(table: pa.Table, rows: int) -> list[pa.Table]:
     """The table in consecutive parts of at most `rows` rows."""
     return [table.slice(start, rows) for start in range(0, table.num_rows, rows)]
-
-
-def part_name(number: int) -> str:
-    """The file name of an embedding part, numbered like the existing ones (part-NNNNN.parquet)."""
-    return f"part-{number:05d}.parquet"
 
 
 def first_copies(photo_ids: Sequence[str], known: set[str]) -> list[bool]:
@@ -130,7 +126,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
             split(embedding_table(ids, rows.reshape(len(ids), DIM)), args.rows)
         ):
             local = work / staged_part_name(index, split_index).replace("/", "_")
-            pq.write_table(part, local, compression="zstd")
+            hub.write_parquet(part, local)
             adds.append((local, f"{args.folder}/{staged_part_name(index, split_index)}"))
     hub.commit(
         api, adds, [], f"iNaturalist embeddings, worker {args.worker}/{args.workers}: {len(adds)} parts"

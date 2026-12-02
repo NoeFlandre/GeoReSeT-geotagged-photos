@@ -21,12 +21,12 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pyarrow as pa
-import pyarrow.parquet as pq
 from PIL import Image
 
 from recovery import hub, scan
 from recovery.config import work_root
 from recovery.hub import HubApi, HubFs
+from recovery.schema import part_name
 
 FLAGS_PATH = "flags/shape360.parquet"
 MIN_WIDTH = 400
@@ -229,8 +229,8 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     for source, files in sorted(by_source.items()):
         tables = hub.read_each(fs, files)
         for number, table in enumerate(_parts(tables)):
-            name = f"part-{number:05d}.parquet"
-            local = scan.write_parquet(work / "shape360_parts" / source / name, table)
+            name = part_name(number)
+            local = scan.write_parquet(table, work / "shape360_parts" / source / name)
             adds.append((local, f"shape360/{source}/{name}"))
     hub.commit(api, adds, paths, "shape360: consolidate the flagged photos into a few parts")
     return len(adds)
@@ -265,8 +265,7 @@ def repair(api: HubApi, fs: HubFs, work: Path, missing: Sequence[str]) -> int:  
         _, subset = check(hub.read_table(fs, f"data/{item}"), item)
         if subset is not None:
             local = work / "shape360" / item.replace("/", "-")
-            local.parent.mkdir(parents=True, exist_ok=True)
-            pq.write_table(subset, local, compression="zstd")
+            hub.write_parquet(subset, local)
             adds.append((local, f"shape360/{item}"))
     hub.commit(api, adds, [], f"shape360: subsets of {len(adds)} shards that had none")
     return len(adds)

@@ -13,7 +13,6 @@ from pathlib import Path
 
 import polars as pl
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from recovery import hub
 from recovery.config import work_root
@@ -56,8 +55,7 @@ def repair(api: HubApi, fs: HubFs, lookup: pl.DataFrame, paths: list[str], work:
         batch = paths[start : start + hub.READ_BATCH]
         for table, path in zip(hub.read_each(fs, batch), batch, strict=True):
             local = folder / Path(path).name
-            local.parent.mkdir(parents=True, exist_ok=True)
-            pq.write_table(fill_origin(table, lookup), local, compression="zstd")
+            hub.write_parquet(fill_origin(table, lookup), local)
             publish.add(local, path)
     publish.flush()
     return len(paths)

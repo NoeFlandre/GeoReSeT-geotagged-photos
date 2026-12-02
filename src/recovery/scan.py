@@ -14,10 +14,9 @@ from pathlib import Path
 
 import polars as pl
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from recovery import hub
-from recovery.hub import CommitBuffer, HubApi, HubFs
+from recovery.hub import CommitBuffer, HubApi, HubFs, write_parquet
 from recovery.schema import FEATURES
 
 CHECKPOINT_SHARDS = 100
@@ -51,12 +50,6 @@ def read_flags(api: HubApi, fs: HubFs, scan: Scan) -> pl.DataFrame:
     return pl.DataFrame(hub.read_table(fs, scan.flags_path))
 
 
-def write_parquet(path: Path, table: pa.Table) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pq.write_table(table, path, compression="zstd")
-    return path
-
-
 def _pending(api: HubApi, flags: pl.DataFrame) -> list[str]:
     """Shards on the Hub that the flags table does not cover yet."""
     seen = set(flags["shard"].unique().to_list()) if flags.height else set()
@@ -81,11 +74,11 @@ def _checkpoint(
             frames.append(rows)
             if subset is not None:
                 source, name = shard.split("/")[1], Path(shard).name
-                local = write_parquet(work / Path(scan.flags_path).stem / source / name, subset)
+                local = write_parquet(subset, work / Path(scan.flags_path).stem / source / name)
                 publish.add(local, f"{scan.subset_prefix}{source}/{name}")
     merged = pl.concat([flags, *frames], how="vertical")
     publish.flush()
-    local_flags = write_parquet(work / Path(scan.flags_path).stem / "flags.parquet", merged.to_arrow())
+    local_flags = write_parquet(merged.to_arrow(), work / Path(scan.flags_path).stem / "flags.parquet")
     hub.commit(api, [(local_flags, scan.flags_path)], [], f"{scan.message}: flags")
     return merged
 

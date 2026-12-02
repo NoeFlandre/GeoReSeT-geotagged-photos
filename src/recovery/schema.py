@@ -72,6 +72,11 @@ def shard_name(number: int) -> str:
     return f"shard-{number:05d}.parquet"
 
 
+def part_name(number: int) -> str:
+    """File name of an index or embedding part, e.g. 3 -> part-00003.parquet."""
+    return f"part-{number:05d}.parquet"
+
+
 def shard_number(name: str) -> int:
     """Shard number of a file name, e.g. shard-00007.parquet -> 7."""
     return int(name.removeprefix("shard-").removesuffix(".parquet"))

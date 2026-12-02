@@ -211,12 +211,7 @@ def _store(api: HubApi, work: Path, rows: list[dict[str, Any]]) -> None:
     buffer = CommitBuffer(api, f"{SOURCE} photos, capped fetch", limit=hub.COMMIT_BYTES)
     for start in range(0, len(rows), PHOTOS_PER_SHARD):
         local = work / hub.repo_path(SOURCE, number)
-        local.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(
-            pa.Table.from_pylist(rows[start : start + PHOTOS_PER_SHARD], schema=SCHEMA),
-            local,
-            compression="zstd",
-        )
+        hub.write_parquet(pa.Table.from_pylist(rows[start : start + PHOTOS_PER_SHARD], schema=SCHEMA), local)
         buffer.add(local, hub.repo_path(SOURCE, number))
         number += 1
     buffer.flush()

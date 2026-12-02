@@ -29,7 +29,6 @@ from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from recovery import embed, hub, shards
 from recovery.config import work_root
@@ -230,9 +229,8 @@ def run(
         for path, table in zip(batch, tables, strict=True):
             name = Path(path).name
             local = work / SCORES_DIR / source / name
-            local.parent.mkdir(parents=True, exist_ok=True)
             scored, maxima = score_shard(_with_platform(table, source), prompts, calibration)
-            pq.write_table(scored, local, compression="zstd")
+            hub.write_parquet(scored, local)
             strongest += np.bincount(maxima, minlength=len(NEGATIVES))
             buffer.add(local, f"{SCORES_DIR}/{source}/{name}")
             count += 1
