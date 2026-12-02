@@ -131,8 +131,7 @@ COMMANDS: dict[str, Command] = {
     ),
     "landscape-mosaic": Command(
         "georeset_photos.landscape_mosaic",
-        "mosaics of the landscape score bands,
-        for the card",
+        "mosaics of the landscape score bands, for the card",
         takes_options=True,
     ),
     "maps": Command(
