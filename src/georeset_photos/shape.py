@@ -216,10 +216,15 @@ def _parts(tables: list[pa.Table]) -> list[pa.Table]:
     return groups
 
 
-def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
-    """Merge the per-shard viewer files of shape360 into a few parts per source, in one atomic commit.
+DELETE_BATCH = 900  # the Hub takes about 1,000 operations a commit
 
-    Returns the number of parts written. Run it once the sweep has finished.
+
+def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
+    """Merge the per-shard viewer files of shape360 into a few parts per source.
+
+    The parts are added first, in one commit. The files they replace are removed afterwards, in batches of
+    DELETE_BATCH, so every commit stays under the Hub's operation limit and the rows are never missing from the
+    Hub. Returns the number of parts written. Run it once the sweep has finished.
     """
     paths = hub.list_files(api, "shape360/")
     by_source: dict[str, list[str]] = {}
@@ -232,7 +237,12 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
             name = subset_name(number)
             local = scan.write_parquet(table, work / "shape360_parts" / source / name)
             adds.append((local, f"shape360/{source}/{name}"))
-    hub.commit(api, adds, paths, "shape360: consolidate the flagged photos into a few parts")
+    hub.commit(api, adds, [], "shape360: consolidate the flagged photos into a few parts")
+    added = {repo for _, repo in adds}
+    stale = [path for path in paths if path not in added]
+    for number, start in enumerate(range(0, len(stale), DELETE_BATCH), start=1):
+        batch = stale[start : start + DELETE_BATCH]
+        hub.commit(api, [], batch, f"shape360: remove the per-shard files merged into the parts ({number})")
     return len(adds)
 
 
