@@ -8,6 +8,7 @@ GeoReSeT-geotagged-photos as ``tools/abaca.py``: edit one, copy it to the others
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shlex
 import shutil
@@ -15,7 +16,7 @@ import subprocess
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -244,6 +245,50 @@ def launch(sites: Sequence[str], jobs: int, job: Job, min_mem_mb: int = 0) -> li
         shard = replace(job, name=f"{job.name}-{index}", env=env)
         ids.append(submit(placement.site, oarsub_line(placement, shard)))
     return ids
+
+
+def _is_stale(
+    entry: Mapping[str, Any],
+    prefix: str,
+    now: float,
+    max_wait_s: float,
+) -> bool:
+    waiting = entry["state"] == "Waiting"
+    own = str(entry["name"]).startswith(prefix)
+    return waiting and own and now - float(entry["submission_time"]) > max_wait_s
+
+
+def stale_job_ids(
+    entries: Iterable[Mapping[str, Any]],
+    prefix: str,
+    now: float,
+    max_wait_s: float,
+) -> list[int]:
+    """Return the ids of ``prefix`` jobs still waiting ``max_wait_s`` after submission.
+
+    ``entries`` are the job records of ``oarstat -u -J``. Only jobs whose name
+    starts with ``prefix`` count, so the jobs of other threads are never touched.
+    """
+    return [int(e["id"]) for e in entries if _is_stale(e, prefix, now, max_wait_s)]
+
+
+def cancel_stale(
+    site: str,
+    prefix: str,
+    max_wait_s: float,
+    now: float | None = None,
+) -> list[int]:
+    """Cancel this user's ``prefix`` jobs that waited over ``max_wait_s`` on ``site``.
+
+    Returns the cancelled job ids. The wait counts from submission.
+    """
+    listing = _ssh(site, "oarstat -u -J 2>/dev/null").stdout
+    entries = json.loads(listing or "{}").values()
+    clock = time.time() if now is None else now
+    stale = stale_job_ids(entries, prefix, clock, max_wait_s)
+    for job_id in stale:
+        _ssh(site, f"oardel {job_id}")
+    return stale
 
 
 def sha256_file(path: Path) -> str:
