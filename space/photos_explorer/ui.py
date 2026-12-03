@@ -83,7 +83,23 @@ def map_value(
     """
     resolution = corpus.resolution if resolution is None else resolution
     scope = corpus.pca_scope(platforms, licences)
-    state = {
+    state = _state(corpus, platforms, licences, scope, scores, selected, focus, similar, resolution)
+    return json.dumps({**state, "compare": compare or []})
+
+
+def _state(
+    corpus: Corpus,
+    platforms: Sequence[str],
+    licences: Sequence[str],
+    scope: str | None,
+    scores: Scores | None,
+    selected: str | None,
+    focus: bool,
+    similar: list | None,
+    resolution: int,
+) -> dict:
+    """The map's state without the comparison."""
+    return {
         "resolution": resolution,
         "cells": corpus.layers(platforms, licences, resolution),
         "pca_scope": scope,
@@ -93,7 +109,6 @@ def map_value(
         "focus": selected if focus else None,
         "similar": similar or [],
     }
-    return json.dumps({**state, "compare": compare or []})
 
 
 def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:

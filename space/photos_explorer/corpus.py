@@ -68,6 +68,14 @@ def _cell_means(vectors: dict[str, np.ndarray], cells: list[str]) -> dict[str, n
     return {cell: _unit(mean[rows].mean(axis=0, keepdims=True))[0] for cell, rows in groups.items()}
 
 
+_SIMILAR = {"cell": pl.String, "similarity": pl.Float32}
+
+
+def _no_places() -> pl.DataFrame:
+    """No place is alike: an empty table of the similar places' columns."""
+    return pl.DataFrame(schema=_SIMILAR)
+
+
 def _place_pca(places: dict[str, np.ndarray], cells: list[str]) -> dict[str, str]:
     """The PCA colour of each place, from its mean caption vector."""
     matrix = np.stack([places[c] for c in cells])
@@ -155,15 +163,16 @@ class Corpus:
         Returns ``cell`` and ``similarity``, closest first.
         """
         if cell not in self._places:
-            return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
-        kept = {row[0] for row in self.layers(platforms, licences)}
-        cells = [c for c in self._places_cells if c in kept and c != cell]
+            return _no_places()
+        cells = self._kept_places(cell, platforms, licences)
         scores = np.array([self._places[c] @ self._places[cell] for c in cells], dtype=np.float32)
         order = np.argsort(-scores, kind="stable")[:k]
-        return pl.DataFrame(
-            {"cell": [cells[i] for i in order], "similarity": scores[order]},
-            schema={"cell": pl.String, "similarity": pl.Float32},
-        )
+        return pl.DataFrame({"cell": [cells[i] for i in order], "similarity": scores[order]}, schema=_SIMILAR)
+
+    def _kept_places(self, cell: str, platforms: Sequence[str], licences: Sequence[str]) -> list[str]:
+        """The places the filters keep, other than ``cell``, in sorted order."""
+        kept = {row[0] for row in self.layers(platforms, licences)}
+        return [c for c in self._places_cells if c in kept and c != cell]
 
     def search(
         self,
