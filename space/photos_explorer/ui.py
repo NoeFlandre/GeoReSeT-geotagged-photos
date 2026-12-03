@@ -251,7 +251,8 @@ NO_SIMILAR_PLACES = '<p class="gx-empty">This cell has too few photos to compare
 def _about(corpus: Corpus) -> str:
     """What the page shows, where it comes from, and how to download and cite it."""
     m = corpus.manifest
-    return f"""**{corpus.relevant:,} openly licensed photos** from {len(views.PLATFORMS)} platforms, each with a
+    return f"""**{corpus.relevant:,} openly licensed photos** from {len(views.PLATFORMS)} platforms,
+each with a
 thumbnail, a licence, a credit and two descriptions by vision-language models. The map counts every one
 of them; search and reading use the sample of {m["photos"]:,}, spread over the Earth.
 

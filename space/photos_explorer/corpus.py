@@ -10,8 +10,8 @@ licence and its most frequent platform.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 from pathlib import Path
+from typing import Any
 
 import h3
 import numpy as np
