@@ -1,4 +1,5 @@
 import hashlib
+import json
 import shlex
 import subprocess
 from pathlib import Path
@@ -224,6 +225,32 @@ def test_gather_raises_when_a_site_cannot_be_pulled(
     monkeypatch.setattr(abaca, "_ssh", failing)
     with pytest.raises(RuntimeError, match="link down"):
         abaca.gather(["nancy"], "sophia", "out/run", "out/all")
+
+
+def job(job_id: int, name: str, state: str, submitted: int) -> dict[str, object]:
+    return {"id": job_id, "name": name, "state": state, "submission_time": submitted}
+
+
+def test_cancel_stale_cancels_only_old_waiting_jobs_with_the_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listing = json.dumps(
+        {
+            "1": job(1, "embed-0", "Waiting", 100),
+            "2": job(2, "embed-1", "Running", 100),
+            "3": job(3, "embed-2", "Waiting", 990),
+            "4": job(4, "other-team", "Waiting", 100),
+        }
+    )
+    commands: list[str] = []
+
+    def fake_ssh(_site: str, command: str) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return completed(stdout=listing)
+
+    monkeypatch.setattr(abaca, "_ssh", fake_ssh)
+    assert abaca.cancel_stale("nancy", "embed", max_wait_s=540.0, now=1000.0) == [1]
+    assert commands[1:] == ["oardel 1"]
 
 
 def test_pacer_allows_at_most_the_budget_per_window() -> None:
