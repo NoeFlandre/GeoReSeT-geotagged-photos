@@ -7,9 +7,13 @@ from fakes import FakeHub
 from huggingface_hub import CommitOperationAdd
 from huggingface_hub.utils import EntryNotFoundError
 
-from georeset_photos import layout, pack
+from georeset_photos import hub, layout, pack
 
 GEMMA = layout.GEMMA
+
+
+def _fetch(fake: FakeHub):
+    return lambda path: (fake.root / path).read_bytes()
 
 
 def _files(fake: FakeHub, folder: str) -> list[str]:
@@ -32,7 +36,9 @@ def flickr(hub_root, write_table):
 
 def test_run_packs_each_family_with_the_same_ranges_on_the_pull_request(flickr, tmp_path):
     sleeps = []
-    report = pack.run(flickr, flickr, ["flickr"], "refs/pr/7", tmp_path / "w", sleep=sleeps.append)
+    report = pack.run(
+        flickr, ["flickr"], "refs/pr/7", tmp_path / "w", fetch=_fetch(flickr), sleep=sleeps.append
+    )
 
     for folder in (f"captions/{GEMMA}/flickr", f"caption_embeddings/{GEMMA}/flickr"):
         assert _files(flickr, folder) == ["shard-00004.parquet", "shards-00000-00002.parquet"]
@@ -47,7 +53,7 @@ def test_run_packs_each_family_with_the_same_ranges_on_the_pull_request(flickr, 
 
 
 def test_run_with_only_plan_writes_nothing(flickr, tmp_path):
-    pack.run(flickr, flickr, ["flickr"], "refs/pr/7", tmp_path / "w", only_plan=True)
+    pack.run(flickr, ["flickr"], "refs/pr/7", tmp_path / "w", only_plan=True)
     assert flickr.revisions == []
 
 
@@ -59,7 +65,7 @@ def test_the_inaturalist_embeddings_get_part_names_and_parts_packs(hub_root, wri
             )
     fake = FakeHub(hub_root)
 
-    pack.run(fake, fake, ["inaturalist"], "refs/pr/1", tmp_path / "w")
+    pack.run(fake, ["inaturalist"], "refs/pr/1", tmp_path / "w", fetch=_fetch(fake))
 
     for folder in ("embeddings/inaturalist", "scores/inaturalist"):
         assert _files(fake, folder) == ["part-00003.parquet", "parts-00000-00001.parquet"]
@@ -119,3 +125,16 @@ def test_batch_is_full_on_bytes_only_when_it_holds_something(monkeypatch):
 def test_parser_needs_the_pull_request():
     args = pack._parser().parse_args(["--pr", "4", "--source", "flickr", "--plan"])
     assert (args.pr, args.source, args.plan) == (4, ["flickr"], True)
+
+
+def test_pacer_spaces_requests_at_the_rate_it_is_given():
+    now, slept = [0.0], []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    pacer = hub.Pacer(2.0, clock=lambda: now[0], sleep=sleep)
+    for _ in range(3):
+        pacer.wait()
+    assert slept == [0.5, 0.5]

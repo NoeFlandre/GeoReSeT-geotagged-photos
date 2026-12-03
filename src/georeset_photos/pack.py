@@ -6,24 +6,30 @@ Every commit goes to the Hub pull request N (`refs/pr/N`), so main never holds a
 it replaces at once: the merge of the pull request is the step that swaps them, after a check. A rerun lists
 the pull request and skips what it already holds. The iNaturalist embeddings and scores also get their
 `part-` names there (server-side copies, no upload).
+
+Reads of the Hub go through `hub.fetch_bytes`: one paced GET per file (`hub.PACER`), each file fetched once and
+packed from local memory. A pack is written under the job's work folder and deleted once its commit is sent.
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import time
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, CommitOperationCopy, CommitOperationDelete
 from huggingface_hub.utils import EntryNotFoundError
 
 from georeset_photos import hub, packs
-from georeset_photos.config import job_work
+from georeset_photos.config import hf_token, job_work
 from georeset_photos.schema import ALL_SOURCES
 
 OPS_PER_COMMIT = 900  # under the Hub's 1,000 operations per commit
@@ -32,6 +38,18 @@ PAUSE_S = 60.0  # between commits: about 60 an hour, half the Hub's hourly limit
 READ_WORKERS = 4
 
 Piece = tuple[list[Any], int]  # the operations that must share a commit, and the bytes they upload
+Fetch = Callable[[str], bytes]  # the bytes of one file of the dataset, by its repo path
+
+
+def hub_fetch(path: str) -> bytes:
+    """One file of the dataset from the Hub: paced and retried by hub.fetch_bytes."""
+    return hub.fetch_bytes(path, hf_token())
+
+
+def _read_all(fetch: Fetch, paths: list[str]) -> list[pa.Table]:
+    """The tables of some files, in order. Each file is fetched once, READ_WORKERS at a time."""
+    with ThreadPoolExecutor(max_workers=READ_WORKERS) as pool:
+        return list(pool.map(lambda path: pq.read_table(io.BytesIO(fetch(path))), paths))
 
 
 @dataclass
@@ -117,27 +135,27 @@ def _single(listing_of: dict[str, int], unit: str, number: int) -> str:
 
 
 def _run_piece(
-    fs: hub.HubFs, family: Family, run: list[int], listings: list[dict[str, int]], work: Path
+    fetch: Fetch, family: Family, run: list[int], listings: list[dict[str, int]], work: Path
 ) -> Piece:
     """The pack of one run in every folder of the family, and the deletes of its files.
 
     Packs are written under `work`.
     """
     pieces = [
-        _folder_piece(fs, family, folder, run, lst, work)
+        _folder_piece(fetch, family, folder, run, lst, work)
         for folder, lst in zip(family.folders, listings, strict=True)
     ]
     return [op for ops, _ in pieces for op in ops], sum(size for _, size in pieces)
 
 
 def _folder_piece(
-    fs: hub.HubFs, family: Family, folder: str, run: list[int], listing_of: dict[str, int], work: Path
+    fetch: Fetch, family: Family, folder: str, run: list[int], listing_of: dict[str, int], work: Path
 ) -> Piece:
     """The pack of one run in one folder, written under `work`, and the deletes of the files it replaces."""
     unit = family.unit
     names = [_single(listing_of, unit, n) for n in run]
     labels = [f"{family.source}/{packs.single_name(unit, n)}" for n in run]
-    tables = hub.read_each(fs, [f"{folder}/{n}" for n in names], None, READ_WORKERS)
+    tables = _read_all(fetch, [f"{folder}/{n}" for n in names])
     name = packs.pack_name(unit, run[0], run[-1])
     local = hub.write_parquet(pack_table(tables, labels, unit), work / folder / name)
     add = CommitOperationAdd(path_in_repo=f"{folder}/{name}", path_or_fileobj=str(local))
@@ -153,7 +171,7 @@ def _rename_pieces(family: Family, listings: list[dict[str, int]], packed: set[i
 
 
 def pieces(
-    fs: hub.HubFs, family: Family, runs: list[list[int]], listings: list[dict[str, int]], work: Path
+    fetch: Fetch, family: Family, runs: list[list[int]], listings: list[dict[str, int]], work: Path
 ) -> Iterator[Piece]:
     """The pieces of a family, one at a time.
 
@@ -161,7 +179,7 @@ def pieces(
     that stay.
     """
     for run in runs:
-        yield _run_piece(fs, family, run, listings, work)
+        yield _run_piece(fetch, family, run, listings, work)
     yield from _rename_pieces(family, listings, {n for run in runs for n in run})
 
 
@@ -231,11 +249,11 @@ def families(sources: Sequence[str]) -> list[Family]:
 
 def run(
     api: hub.HubApi,
-    fs: hub.HubFs,
     sources: Sequence[str],
     revision: str,
     work: Path,
     *,
+    fetch: Fetch = hub_fetch,
     only_plan: bool = False,
     pause_s: float = PAUSE_S,
     sleep: Callable[[float], None] = time.sleep,
@@ -250,7 +268,7 @@ def run(
         if only_plan:
             continue
         committer = Committer(api, revision, f"pack: {key}", pause_s=pause_s, sleep=sleep)
-        for piece in pieces(fs, family, runs, listings, work):
+        for piece in pieces(fetch, family, runs, listings, work):
             committer.add(piece)
         committer.flush()
     return report
@@ -269,10 +287,9 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     """Command line: pack the small per-shard files of the derived tables."""
     args = _parser().parse_args(argv)
-    api, fs = hub.connect()
+    api, _ = hub.connect()
     run(
         api,
-        fs,
         args.source or ALL_SOURCES,
         f"refs/pr/{args.pr}",
         job_work("pack"),

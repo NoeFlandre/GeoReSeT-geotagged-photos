@@ -6,6 +6,7 @@ write goes through `commit`, and `CommitBuffer` groups many files into one commi
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -23,7 +24,7 @@ from huggingface_hub import (
     hf_hub_url,
 )
 from huggingface_hub.errors import EntryNotFoundError
-from huggingface_hub.utils import build_hf_headers, hf_raise_for_status, http_backoff
+from huggingface_hub.utils import build_hf_headers, get_session, hf_raise_for_status
 
 from georeset_photos.config import hf_token
 from georeset_photos.download import FINAL_STATUSES
@@ -36,6 +37,9 @@ COMMIT_RETRY_S = 600
 READ_WORKERS = 8
 READ_ATTEMPTS = 12
 READ_RETRY_S = 30
+# The Hub limits the resolver to 12,000 requests per 5 minutes for the whole account, shared by every job.
+# One process stays under half of that, so the other jobs keep room.
+READ_PER_SECOND = 20.0
 READ_BATCH = 8
 
 
@@ -309,20 +313,52 @@ def read_bytes(fs: HubFs, path: str) -> bytes:
         return handle.read()
 
 
-def fetch_bytes(path: str, token: str | None = None) -> bytes:
-    """A whole file of the Hub in one GET request.
+class Pacer:
+    """Spaces the requests of one process so that it makes at most `per_second` of them, on average."""
 
-    The file system makes a HEAD request before each read too, so this makes half the requests, which
-    matters when the Hub rate-limits (429).
+    def __init__(
+        self,
+        per_second: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._gap = 1.0 / per_second
+        self._clock, self._sleep = clock, sleep
+        self._next = 0.0
+        self._lock = threading.Lock()
+
+    def wait(self) -> None:
+        """Block until the next request may start."""
+        with self._lock:
+            now = self._clock()
+            start = max(now, self._next)
+            self._next = start + self._gap
+        if start > now:
+            self._sleep(start - now)
+
+
+PACER = Pacer(READ_PER_SECOND)
+
+
+def fetch_bytes(path: str, token: str | None = None) -> bytes:
+    """A whole file of the Hub in one GET request, paced by PACER, and retried on 429 by _retried.
+
+    The file system makes a HEAD request before each read too, so this makes half the requests. The retries are
+    not left to huggingface_hub: each one would be a request the Hub counts against the limit.
     """
-    response = http_backoff(
-        "GET",
-        hf_hub_url(REPO, path, repo_type="dataset"),
-        headers=build_hf_headers(token=token),
-        timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT,
-    )
-    hf_raise_for_status(response)
-    return response.content
+
+    def attempt() -> bytes:
+        PACER.wait()
+        response = get_session().request(
+            "GET",
+            hf_hub_url(REPO, path, repo_type="dataset"),
+            headers=build_hf_headers(token=token),
+            timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT,
+        )
+        hf_raise_for_status(response)
+        return response.content
+
+    return _retried(attempt, READ_ATTEMPTS, READ_RETRY_S)
 
 
 def parse_each[T](
