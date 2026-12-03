@@ -103,7 +103,6 @@ def test_the_fallback_encoder_runs_when_the_gpu_fails():
     assert calls == ["a", "b"] and len(warned) == 2
 
 
-
 def test_a_pick_with_matches_puts_the_best_photo_first(explorer):
     _, _, scores = explorer.search("a", [], [])
     _, panel = explorer.pick(CELL_A, scores, [], [])
