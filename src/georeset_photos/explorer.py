@@ -29,6 +29,7 @@ Grid'5000:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -47,9 +48,9 @@ from georeset_photos import attribution, hub, layout, shards
 from georeset_photos.config import work_root
 from georeset_photos.hub import HubFs
 
-RESOLUTION = 3  # H3 cells of about 12,000 km2
-PER_CELL = 24
-SEED = 0
+CELL_RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes of the map: the sample has a cell column for each
+RESOLUTION = 4  # the cells of the sample and of the map's own detail (H3 4, as in the corpus explorer)
+SAMPLE = 219_000  # photos in the sample, the cap per (cell, platform) is solved to this total
 THUMB_SIDE = 384
 THUMB_QUALITY = 70
 INDEX_COLUMNS = ["platform", "photo_id", "lat", "lon", "license", "status", "shard"]
@@ -57,16 +58,32 @@ MODELS = {"gemma": layout.GEMMA, "lfm": layout.LFM}
 KEYS = ["platform", "photo_id"]
 
 
-def balanced(frame: pl.DataFrame, per_cell: int, seed: int) -> pl.DataFrame:
-    """At most `per_cell` rows of each cell, drawn at random, one of each platform before a second of any."""
-    shuffled = frame.with_columns(_draw=pl.Series(np.random.default_rng(seed).random(frame.height)))
-    ranked = shuffled.with_columns(_turn=pl.col("_draw").rank("ordinal").over("cell", "platform"))
-    ordered = ranked.sort("cell", "_turn", "_draw").with_columns(_rank=pl.int_range(pl.len()).over("cell"))
-    return ordered.filter(pl.col("_rank") < per_cell).drop("_draw", "_turn", "_rank")
+def cap(sizes: np.ndarray, target: int) -> int:
+    """The largest per-group number keeping the total of ``min(size, cap)`` within ``target`` (1 at least)."""
+    low, high = 1, int(sizes.max())
+    while low < high:
+        mid = (low + high + 1) // 2
+        if np.minimum(sizes, mid).sum() <= target:
+            low = mid
+        else:
+            high = mid - 1
+    return low
 
 
-def _cells(lat: pl.Series, lon: pl.Series) -> pl.Series:
-    return pl.Series([h3.latlng_to_cell(a, b, RESOLUTION) for a, b in zip(lat, lon, strict=True)])
+def photo_id(platform: str, photo_id: str) -> str:
+    """A photo's hash: the draw takes the smallest of these, an unbiased draw with no random seed."""
+    return hashlib.sha256(f"{platform}/{photo_id}".encode()).hexdigest()
+
+
+def solved(frame: pl.DataFrame, target: int) -> pl.DataFrame:
+    """At most ``cap`` photos per (cell, platform), the smallest hash ids, the cap solved to ``target``."""
+    keep = cap(frame.group_by("cell", "platform").len()["len"].to_numpy(), target)
+    ranked = frame.with_columns(rank=pl.col("id").rank("ordinal").over("cell", "platform"))
+    return ranked.filter(pl.col("rank") <= keep).drop("rank")
+
+
+def _cells(lat: pl.Series, lon: pl.Series, resolution: int = RESOLUTION) -> pl.Series:
+    return pl.Series([h3.latlng_to_cell(a, b, resolution) for a, b in zip(lat, lon, strict=True)])
 
 
 def _licensed(rows: pl.DataFrame) -> pl.DataFrame:
@@ -95,19 +112,22 @@ def wikimedia_sources(csv: Path | str) -> pl.DataFrame:
     )
 
 
-def plan(
-    index: pl.DataFrame, per_cell: int = PER_CELL, seed: int = SEED, sources: pl.DataFrame | None = None
-) -> pl.DataFrame:
-    """The photos of the sample: stored, openly licensed, located, balanced over H3 cells; sorted by cell.
+def plan(index: pl.DataFrame, target: int = SAMPLE, sources: pl.DataFrame | None = None) -> pl.DataFrame:
+    """The photos of the sample: stored, openly licensed and located, at most a cap per (H3 4 cell, platform),
+    the cap solved to ``target``; sorted by cell.
 
     `sources` gives the author and page of photos the index lacks: platform, photo_id, author, page.
     """
     rows = index.filter(
         (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
     )
-    rows = _licensed(rows)
+    rows = _licensed(rows).unique(KEYS)
     rows = rows.with_columns(cell=_cells(rows["lat"], rows["lon"]))
-    sample = balanced(rows, per_cell, seed)
+    rows = rows.with_columns(id=pl.Series([photo_id(p, i) for p, i in rows.select(KEYS).iter_rows()]))
+    sample = solved(rows, target).drop("id")
+    sample = sample.with_columns(
+        **{f"cell_r{r}": _cells(sample["lat"], sample["lon"], r) for r in CELL_RESOLUTIONS if r != RESOLUTION}
+    )
     known = pl.DataFrame(schema=SOURCES_SCHEMA) if sources is None else sources
     sample = sample.join(known, on=KEYS, how="left")
     keys = zip(sample["platform"], sample["photo_id"], sample["author"], strict=True)
@@ -190,13 +210,13 @@ def build_plan(
     fs: HubFs,
     files: list[str],
     revision: str,
-    per_cell: int = PER_CELL,
+    target: int = SAMPLE,
     sources: pl.DataFrame | None = None,
     workers: int = hub.READ_WORKERS,
 ) -> pl.DataFrame:
     """The plan of the dataset at `revision` (whose files are `files`), with each photo's landscape score."""
     tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, workers, revision)
-    sample = plan(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed"), per_cell, sources=sources)
+    sample = plan(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed"), target, sources=sources)
     keys = sample.select(KEYS)
     scores = read_matching(fs, _under(files, "scores/"), ["score_landscape"], keys, revision, workers)
     return sample.join(scores.unique(KEYS), on=KEYS, how="left", maintain_order="left")
@@ -303,7 +323,12 @@ def run_thumbs(
 
 
 def assemble(
-    plan_frame: pl.DataFrame, thumbs: pl.DataFrame, captions: pl.DataFrame, revision: str, out: Path
+    plan_frame: pl.DataFrame,
+    thumbs: pl.DataFrame,
+    captions: pl.DataFrame,
+    counts: pl.DataFrame,
+    revision: str,
+    out: Path,
 ) -> dict[str, int]:
     """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json.
 
@@ -314,6 +339,7 @@ def assemble(
     complete = pl.all_horizontal(pl.col(c).is_not_null() for c in extras.columns if c not in KEYS)
     photos = photos.filter(complete)
     _write(photos.select(*KEYS, "thumb"), out / "thumbs.parquet")
+    _write(counts, out / "counts.parquet")
     for short in MODELS:
         np.save(
             out / f"vectors-{short}.npy",
@@ -369,7 +395,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out", type=Path, default=work_root() / "explorer", help="work folder shared by the steps"
     )
-    parser.add_argument("--per-cell", type=int, default=PER_CELL)
+    parser.add_argument("--target", type=int, default=SAMPLE, help="plan: photos in the sample")
     parser.add_argument(
         "--part", type=shards.parse_part, default=(0, 1), help="i/n: this job's part of the shards"
     )
@@ -394,7 +420,7 @@ def _plan(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int])
         fs,
         _files(api, args),
         args.revision,
-        args.per_cell,
+        args.target,
         wikimedia_sources(LANDMARKS_ATTRIBUTION),
         args.workers,
     )
@@ -424,7 +450,8 @@ def _assemble(
     thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
     parts = sorted((args.out / "captions").glob("part-*.parquet"))
     captions = merge_captions([pl.read_parquet(p) for p in parts])
-    print(json.dumps(assemble(plan_frame, thumbs, captions, args.revision, args.out / "space")), flush=True)
+    counts = pl.read_parquet(args.out / "counts.parquet")
+    print(json.dumps(assemble(plan_frame, thumbs, captions, counts, args.revision, args.out / "space")), flush=True)
 
 
 def _publish(
