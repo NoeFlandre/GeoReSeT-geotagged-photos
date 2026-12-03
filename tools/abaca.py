@@ -22,8 +22,7 @@ QUEUE = "abaca"
 # Nodesets the abaca admission rule accepts for this account: the
 # ``nodeset in (...)`` property of a live abaca job (2026-12-03). Refresh
 # them with ``oarstat -f -j JOB`` when the rule changes.
-NODESETS = frozenset(
-    """
+_NODESET_NAMES = """
     abacus1 abacus11 abacus14 abacus16 abacus2 abacus25 abacus28
     abacus30-B abacus4 abacus8 abacus9 chartreuse2 chartreuse3
     chartreuse4 chartreuse7 esterel10 esterel19 esterel20 esterel27
@@ -33,8 +32,8 @@ NODESETS = frozenset(
     roazhon1 roazhon10 roazhon11 roazhon12 roazhon13 roazhon14 roazhon2
     roazhon3 roazhon4 roazhon5 roazhon6 roazhon7 roazhon8 roazhon9
     vercors16 vercors17
-    """.split(),
-)
+"""
+NODESETS = frozenset(_NODESET_NAMES.split())
 RATE_LIMITED = 429
 DIGEST_CHUNK = 1 << 20
 OAR_JOB_ID = re.compile(r"OAR_JOB_ID=(\d+)")

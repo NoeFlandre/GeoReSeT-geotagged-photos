@@ -100,13 +100,13 @@ def test_oarsub_line_submits_one_gpu_job_to_the_abaca_queue() -> None:
 def test_submit_returns_the_job_id_and_fails_without_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def accepted(_args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def accepted(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         return completed(stdout="OAR_JOB_ID=7120001\n")
 
     monkeypatch.setattr(abaca.subprocess, "run", accepted)
     assert abaca.submit("nancy", "oarsub ...") == 7120001
 
-    def refused(_args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def refused(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         return completed(stderr="refused")
 
     monkeypatch.setattr(abaca.subprocess, "run", refused)
@@ -172,7 +172,7 @@ def test_shard_ranges_cover_every_item_once_and_never_leave_a_shard_empty() -> N
         [4, 5, 6],
         [7, 8, 9],
     ]
-    assert abaca.shard_ranges(2, 5) == [range(0, 1), range(1, 2)]
+    assert abaca.shard_ranges(2, 5) == [range(1), range(1, 2)]
     assert abaca.shard_ranges(0, 3) == []
 
 
