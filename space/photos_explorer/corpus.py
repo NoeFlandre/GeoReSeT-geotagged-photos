@@ -33,14 +33,10 @@ PLATFORMS = (
 )
 
 
-def _filter(
-    frame: pl.DataFrame, platforms: Sequence[str] | None | None
-) -> pl.DataFrame:
+def _filter(frame: pl.DataFrame, platforms: Sequence[str] | None) -> pl.DataFrame:
     """``frame`` restricted to the platforms given; an empty or missing list keeps everything."""
     if platforms:
         frame = frame.filter(pl.col("platform").is_in(list(platforms)))
-    if licences:
-        frame = frame.filter(pl.col("license_name").is_in(list()))
     return frame
 
 
