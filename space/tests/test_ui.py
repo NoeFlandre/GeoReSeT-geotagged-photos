@@ -73,7 +73,7 @@ def test_surprise_with_nothing_to_show_says_so(explorer):
 
 
 def test_clear_drops_the_search_selection_and_boxes(explorer):
-    world, panel, scores, selected, query, other = explorer.clear([], [])
+    _world, panel, scores, selected, query, other = explorer.clear([], [])
     assert panel == ui.HINT and scores == {} and selected is None and query == "" and other == ""
 
 

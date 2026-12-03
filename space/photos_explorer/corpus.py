@@ -117,8 +117,8 @@ class Corpus:
     ) -> list[tuple]:
         """The map's layers for the photos the filters keep.
 
-        One row per cell: ``(cell, photos, PCA colour or None, most frequent licence, most frequent platform)``,
-        most photos first.
+        One row per cell: ``(cell, photos, PCA colour or None, most frequent licence, most frequent
+        platform)``, most photos first.
         """
         resolution = self.resolution if resolution is None else resolution
         rows = _filter(self.sentences, platforms, licences)
@@ -182,8 +182,9 @@ class Corpus:
         platforms: Sequence[str] | None = None,
         licences: Sequence[str] | None = None,
     ) -> pl.DataFrame:
-        """Per cell among the ``k`` best matches of either query: the best score there, and ``lean``, the
-        first's minus the second's; first-leaning first.
+        """Per cell among the ``k`` best matches of either query.
+
+        Each cell has its best score there, and ``lean``, the first's minus the second's; first-leaning first.
         """
 
         def best(vector: np.ndarray, name: str) -> tuple[pl.DataFrame, float]:

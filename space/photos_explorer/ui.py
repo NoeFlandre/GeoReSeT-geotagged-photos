@@ -71,8 +71,10 @@ def map_value(
     compare: list | None = None,
     resolution: int | None = None,
 ) -> str:
-    """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the matching cells of
-    matches; the selected cell and whether to fly to it; the places that read like it; and a comparison.
+    """The map's state.
+
+    The cells at ``resolution`` the filters keep, with their PCA; the matching cells of matches; the selected
+    cell and whether to fly to it; the places that read like it; and a comparison.
     """
     resolution = corpus.resolution if resolution is None else resolution
     matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
@@ -257,7 +259,7 @@ of them; search and reading use the sample of {m["photos"]:,}, spread over the E
 
 * **Data:** [GeoReSeT Geotagged Photos]({DATASET}) · the sample [GeoReSeT Photos Explorer data]({SAMPLE})
   at revision `{m["revision"][:7]}` · [code]({CODE})
-* **Licences:** each photo keeps its licence, linked on its card, with a link to the page that names its author.
+* **Licences:** each photo keeps its licence, linked on its card, with a link to the page naming its author.
   Photos marked "All Rights Reserved" are not shown.
 
 {CITATION}"""
