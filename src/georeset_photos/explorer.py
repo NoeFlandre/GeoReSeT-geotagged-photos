@@ -149,8 +149,8 @@ def vectors(keys: pl.DataFrame, table: pl.DataFrame) -> np.ndarray:
 # folders at a time and joined on platform and photo_id, so any file layout of theirs works.
 
 
-# Every open of a file on the Hub is two requests (a HEAD and a GET), and the Hub's quota is shared by every job
-# of the account: each process opens at most OPENS_PER_SECOND files a second.
+# Every open of a file on the Hub is two requests (a HEAD and a GET). The quota is shared by every job of the
+# account, so each process opens at most OPENS_PER_SECOND files a second.
 OPENS_PER_SECOND = float(os.environ.get("EXPLORER_OPENS_PER_SECOND", "5"))
 _PACER = hub.Pacer(OPENS_PER_SECOND)
 
