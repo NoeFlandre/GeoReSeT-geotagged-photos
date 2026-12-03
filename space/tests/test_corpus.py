@@ -82,7 +82,7 @@ def test_compare_leans_each_cell_to_the_query_that_matches_it(corpus):
 
 def test_cell_info_totals_the_photos_the_filters_keep(corpus):
     assert corpus.cell_info(CELL_A)["relevant"] == 2
-    assert corpus.cell_info(CELL_A, platforms=["mapillary"]) is None
+    assert corpus.cell_info(CELL_A, platforms=["wildobs"]) is None
     assert corpus.cell_info("8000000ffffffff") is None
 
 
