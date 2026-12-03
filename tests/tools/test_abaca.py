@@ -11,7 +11,16 @@ import pytest
 from tools import abaca
 from tools.abaca import Gpu, Job, Pacer, StagingError
 
-BASE_GPU = Gpu("nancy", "granite", 97887, "n1", False, True, 8, 0)
+BASE_GPU = Gpu(
+    site="nancy",
+    cluster="granite",
+    gpu_mem_mb=97887,
+    node="n1",
+    busy=False,
+    alive=True,
+    free_cores=8,
+    max_walltime_s=0,
+)
 
 
 def core(
@@ -66,19 +75,14 @@ def completed(stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess
 def test_parse_gpus_counts_gpus_not_core_records() -> None:
     records = gpu_cores("n1", "1", busy=True) + gpu_cores("n1", "2")
     gpus = abaca.parse_gpus("\n".join(records), "nancy", nodesets={"granite"})
-    assert gpus == [
-        Gpu("nancy", "granite", 97887, "n1", True, True, 8, 0),
-        Gpu("nancy", "granite", 97887, "n1", False, True, 8, 0),
-    ]
+    assert gpus == [replace(BASE_GPU, busy=True), BASE_GPU]
 
 
 def test_parse_gpus_skips_other_nodesets_and_marks_dead_gpus() -> None:
     dead = gpu_cores("n1", "1", state="Dead")
     other = gpu_cores("n2", "2", cluster="graphique")
     gpus = abaca.parse_gpus("\n".join(dead + other), "nancy", nodesets={"granite"})
-    assert gpus == [
-        Gpu("nancy", "granite", 97887, "n1", False, False, 0, 0),
-    ]
+    assert gpus == [replace(BASE_GPU, alive=False, free_cores=0)]
 
 
 def test_usable_needs_a_free_gpu_with_room_and_walltime() -> None:

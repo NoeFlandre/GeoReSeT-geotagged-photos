@@ -188,7 +188,7 @@ def walltime_seconds(walltime: str) -> int:
 
 
 def usable(gpu: Gpu, min_mem_mb: int, walltime_s: int) -> bool:
-    """True when ``gpu`` is free now and its node can run a ``walltime_s`` job."""
+    """Return True when ``gpu`` is free and its node fits a ``walltime_s`` job."""
     checks = (
         gpu.alive,
         not gpu.busy,
