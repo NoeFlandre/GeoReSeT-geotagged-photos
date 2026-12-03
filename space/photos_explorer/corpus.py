@@ -68,6 +68,12 @@ def _cell_means(vectors: dict[str, np.ndarray], cells: list[str]) -> dict[str, n
     return {cell: _unit(mean[rows].mean(axis=0, keepdims=True))[0] for cell, rows in groups.items()}
 
 
+def _place_pca(places: dict[str, np.ndarray], cells: list[str]) -> dict[str, str]:
+    """The PCA colour of each place, from its mean caption vector."""
+    matrix = np.stack([places[c] for c in cells])
+    return dict(zip(cells, _pca_colours(matrix), strict=True))
+
+
 class Corpus:
     """The sample of one revision, in memory: photos, both caption vectors, thumbnails and the cells."""
 
@@ -101,8 +107,7 @@ class Corpus:
         self.index = _unit(stacked).astype(np.float32)
         self._places = _cell_means(self.catalog.vectors, self.sentences["cell"].to_list())
         self._places_cells = sorted(self._places)
-        matrix = np.stack([self._places[c] for c in self._places_cells])
-        self._pca = dict(zip(self._places_cells, _pca_colours(matrix), strict=True))
+        self._pca = _place_pca(self._places, self._places_cells)
 
     def column(self, resolution: int | None = None) -> str:
         """The cell column of the sample at ``resolution``."""
@@ -152,10 +157,10 @@ class Corpus:
         if cell not in self._places:
             return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
         kept = {row[0] for row in self.layers(platforms, licences)}
-        cells = [c for c in self._places_cells if c != cell and c in kept]
-        scores = np.array([float(self._places[c] @ self._places[cell]) for c in cells], dtype=np.float32)
-        order = np.argsort(-scores)[:k]
-        return pl.DataFrame({"cell": [cells[i] for i in order], "similarity": scores[order]})
+        cells = [c for c in self._places_cells if c in kept and c != cell]
+        scores = np.array([self._places[c] @ self._places[cell] for c in cells], dtype=np.float32)
+        order = np.argsort(-scores, kind="stable")[:k]
+        return pl.DataFrame({"cell": [cells[i] for i in order], "similarity": scores[order]}, schema={"cell": pl.String, "similarity": pl.Float32})
 
     def search(
         self,

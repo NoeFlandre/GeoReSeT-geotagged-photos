@@ -60,6 +60,11 @@ Encode = Callable[[str], np.ndarray]
 Scores = dict[int, float]  # the last search: photo row → score
 
 
+def _matches(corpus: Corpus, scores: Scores | None, resolution: int) -> list:
+    """The cells of the search's matches at ``resolution``, most matches first."""
+    return corpus.per_cell(_hits(corpus, scores or {}), resolution).rows() if scores else []
+
+
 def map_value(
     corpus: Corpus,
     platforms: Sequence[str] = (),
@@ -77,17 +82,15 @@ def map_value(
     cell and whether to fly to it; the places that read like it; and a comparison.
     """
     resolution = corpus.resolution if resolution is None else resolution
-    matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
-    focused = selected if focus else None
     scope = corpus.pca_scope(platforms, licences)
     state = {
         "resolution": resolution,
         "cells": corpus.layers(platforms, licences, resolution),
         "pca_scope": scope,
         "pca_label": None if scope is None else "all photos",
-        "matches": matches,
+        "matches": _matches(corpus, scores, resolution),
         "selected": selected,
-        "focus": focused,
+        "focus": selected if focus else None,
         "similar": similar or [],
     }
     return json.dumps({**state, "compare": compare or []})
