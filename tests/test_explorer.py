@@ -299,3 +299,26 @@ def test_a_part_already_written_is_not_read_again(repo, tmp_path):
     broken = FakeHub(tmp_path / "nothing")
     assert explorer.run_thumbs(broken, plan, (0, 1), REV, tmp_path) == first
     assert pl.read_parquet(first)["photo_id"].to_list() == ["1"]
+
+
+def test_every_part_takes_its_share_of_the_files():
+    assert explorer._every(["d", "a", "c", "b"], (1, 2)) == ["b", "d"]
+    assert explorer._every(["a", "b"], (0, 3)) == ["a"]
+
+
+def test_the_parts_of_the_captions_merge_into_the_whole(repo):
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    plan = explorer.build_plan(repo, files, REV)
+    keys = plan.select(explorer.KEYS)
+    whole = explorer.read_captions(repo, files, keys, REV)
+    parts = [explorer.read_captions(repo, files, keys, REV, part=(i, 2)) for i in range(2)]
+    merged = explorer.merge_captions(parts).sort(explorer.KEYS)
+    assert merged.equals(whole.sort(explorer.KEYS))
+    assert merged["caption_gemma"].to_list() == ["gemma-4-E4B-it one", "gemma-4-E4B-it two"]
+
+
+def test_a_part_without_files_of_its_own_returns_no_photos(repo):
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    keys = pl.DataFrame({"platform": ["flickr"], "photo_id": ["1"]})
+    empty = explorer.read_captions(repo, files, keys, REV, part=(5, 8))
+    assert empty.columns == explorer.KEYS and empty.height == 0

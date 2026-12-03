@@ -7,7 +7,8 @@ revision of the dataset, on Grid'5000 CPU jobs:
 
     plan      the photos of the sample, at most --per-cell per H3 cell     -> <out>/plan.parquet
     thumbs    the thumbnails of the planned photos of a part of the shards  -> <out>/thumbs/part-NNNNN.parquet
-    captions  both captions and both caption embeddings of the planned photos -> <out>/captions.parquet
+    captions  both captions and both caption embeddings of the planned photos
+              -> <out>/captions/part-NNNNN.parquet, one part per job
     assemble  the files the Space reads                                     -> <out>/space/
     publish   the code of space/ to the Space, and the sample into its data/ folder
 
@@ -198,16 +199,37 @@ def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> 
     return photos.select(KEYS).with_columns(thumb=pl.Series(thumbs, dtype=pl.Binary)).drop_nulls("thumb")
 
 
+def _every(paths: list[str], part: tuple[int, int]) -> list[str]:
+    """The files of one part: every n-th file of the sorted list, so the parts read each file once."""
+    number, parts = part
+    return [p for k, p in enumerate(sorted(paths)) if k % parts == number]
+
+
+def merge_captions(frames: list[pl.DataFrame]) -> pl.DataFrame:
+    """One row per photo from the parts of the captions: the first value that is not null, of each column."""
+    return pl.concat(frames, how="diagonal").group_by(KEYS).agg(pl.all().drop_nulls().first())
+
+
 def read_captions(
-    fs: HubFs, files: list[str], keys: pl.DataFrame, revision: str, workers: int = hub.READ_WORKERS
+    fs: HubFs,
+    files: list[str],
+    keys: pl.DataFrame,
+    revision: str,
+    part: tuple[int, int] = (0, 1),
+    workers: int = hub.READ_WORKERS,
 ) -> pl.DataFrame:
-    """Both captions and both caption embeddings of the `keys` photos, from whole folders."""
-    rows = keys.select(KEYS)
+    """The captions and caption embeddings of the `keys` photos held by the files of `part`, one row a photo.
+
+    Each caption folder is split between the parts, so `merge_captions` of all the parts is the whole set.
+    """
+    found = []
     for short, model in MODELS.items():
         for folder, column in (("captions", "caption"), ("caption_embeddings", "embedding")):
-            found = read_matching(fs, _under(files, f"{folder}/{model}/"), [column], keys, revision, workers)
-            rows = rows.join(found.unique(KEYS).rename({column: f"{column}_{short}"}), on=KEYS, how="left")
-    return rows
+            paths = _every(_under(files, f"{folder}/{model}/"), part)
+            if paths:
+                table = read_matching(fs, paths, [column], keys, revision, workers)
+                found.append(table.rename({column: f"{column}_{short}"}))
+    return merge_captions(found) if found else keys.head(0).select(KEYS)
 
 
 def _write(frame: pl.DataFrame, path: Path) -> Path:
@@ -346,13 +368,13 @@ def _thumbs(
 
 
 def _captions(
-    api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+    api: Any, fs: HubFs, args: argparse.Namespace, part: tuple[int, int]
 ) -> None:  # pragma: no cover
-    target = args.out / "captions.parquet"
+    target = args.out / "captions" / f"part-{part[0]:05d}.parquet"
     if target.exists():  # done by an earlier run of the job
         return
     keys = pl.read_parquet(args.out / "plan.parquet").select(KEYS)
-    _write(read_captions(fs, _files(api, args), keys, args.revision, args.workers), target)
+    _write(read_captions(fs, _files(api, args), keys, args.revision, part, args.workers), target)
 
 
 def _assemble(
@@ -360,7 +382,8 @@ def _assemble(
 ) -> None:  # pragma: no cover
     plan_frame = pl.read_parquet(args.out / "plan.parquet")
     thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
-    captions = pl.read_parquet(args.out / "captions.parquet")
+    parts = sorted((args.out / "captions").glob("part-*.parquet"))
+    captions = merge_captions([pl.read_parquet(p) for p in parts])
     print(json.dumps(assemble(plan_frame, thumbs, captions, args.revision, args.out / "space")), flush=True)
 
 
