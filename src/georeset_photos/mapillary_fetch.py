@@ -30,10 +30,9 @@ from typing import Any
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from georeset_photos import hub
-from georeset_photos.config import hf_token, work_root
+from georeset_photos.config import work_root
 from georeset_photos.hub import CommitBuffer, HubApi, HubFs
 from georeset_photos.schema import SCHEMA
 
@@ -245,8 +244,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
     token_path = Path(os.environ.get("MLY_TOKEN_FILE", TOKEN_FILE)).expanduser()
     token = token_path.read_text(encoding="utf-8").strip()
-    hub_token = hf_token()
-    api, fs = HfApi(token=hub_token), HfFileSystem(token=hub_token)
+    api, fs = hub.connect()
     table = read_source(fs)
     print(json.dumps(run(api, fs, token, args.limit, work_root(), table)), flush=True)
 

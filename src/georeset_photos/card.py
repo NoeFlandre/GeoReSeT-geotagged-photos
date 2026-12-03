@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem
 
 from georeset_photos import hub, layout, packs
 from georeset_photos.config import hf_token, work_root
@@ -555,8 +554,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     parser = argparse.ArgumentParser(prog="python -m georeset_photos card", description=__doc__)
     parser.add_argument("--no-upload", action="store_true", help="write dataset/README.md only")
     args = parser.parse_args(argv)
+    api, fs = hub.connect()
     token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
 
     def each(paths: list[str], parse: Callable[[bytes], Any]) -> list[Any]:
         return hub.parse_each(fs, paths, parse, CARD_WORKERS, read=lambda path: hub.fetch_bytes(path, token))

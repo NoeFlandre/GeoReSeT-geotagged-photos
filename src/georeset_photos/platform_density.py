@@ -100,26 +100,27 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     """
     import argparse
 
-    from huggingface_hub import HfApi, HfFileSystem
-
     from georeset_photos import hub
-    from georeset_photos.config import hf_token
 
     parser = argparse.ArgumentParser(prog="python -m georeset_photos platform-density", description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("platform_density"))
     parser.add_argument("--figures-only", action="store_true")
     args = parser.parse_args(sys.argv[1:] if argv is None else list(argv))
-    token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
+    api, fs = hub.connect()
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     if args.figures_only:
         from huggingface_hub import hf_hub_download
 
+        from georeset_photos.config import hf_token
+
         summary = json.loads(
             Path(
                 hf_hub_download(
-                    hub.REPO, "meta/audits/platform_density/report.json", repo_type="dataset", token=token
+                    hub.REPO,
+                    "meta/audits/platform_density/report.json",
+                    repo_type="dataset",
+                    token=hf_token(),
                 )
             ).read_text()
         )
