@@ -328,14 +328,13 @@ class Pacer:
 
     def wait(self) -> None:
         """Block until one more call fits in the window, then record it."""
-        while True:
-            now = self.clock()
-            while self._stamps and self._stamps[0] <= now - self.window_s:
-                self._stamps.popleft()
-            if len(self._stamps) < self.calls_per_window:
-                self._stamps.append(now)
-                return
+        now = self.clock()
+        self._stamps = deque(t for t in self._stamps if t > now - self.window_s)
+        if len(self._stamps) < self.calls_per_window:
+            self._stamps.append(now)
+        else:
             self.sleep(self._stamps[0] + self.window_s - now)
+            self.wait()
 
 
 def backoff_s(
