@@ -48,6 +48,7 @@ from georeset_photos import attribution, hub, layout, shards
 from georeset_photos.config import work_root
 from georeset_photos.hub import HubFs
 
+FINEST = 6  # the finest Detail size: the sample takes one photo in each of its occupied cells
 CELL_RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes of the map: the sample has a cell column for each
 CAPTION_DIMS = 1024  # the dimensions of a caption vector (Harrier)
 RESOLUTION = 4  # the cells of the sample and of the map's own detail (H3 4, as in the corpus explorer)
@@ -74,6 +75,12 @@ def cap(sizes: np.ndarray, target: int) -> int:
 def photo_id(platform: str, photo_id: str) -> str:
     """A photo's hash: the draw takes the smallest of these, an unbiased draw with no random seed."""
     return hashlib.sha256(f"{platform}/{photo_id}".encode()).hexdigest()
+
+
+def finest(frame: pl.DataFrame, resolution: int = FINEST) -> pl.DataFrame:
+    """One photo per occupied cell at ``resolution``: the smallest hash id. Every coarser cell is covered too."""
+    cells = _cells(frame["lat"], frame["lon"], resolution)
+    return frame.with_columns(_finest=cells).sort("id").unique("_finest", keep="first", maintain_order=True).drop("_finest")
 
 
 def solved(frame: pl.DataFrame, target: int) -> pl.DataFrame:
@@ -125,7 +132,7 @@ def plan(index: pl.DataFrame, target: int = SAMPLE, sources: pl.DataFrame | None
     rows = _licensed(rows).unique(KEYS)
     rows = rows.with_columns(cell=_cells(rows["lat"], rows["lon"]))
     rows = rows.with_columns(id=pl.Series([photo_id(p, i) for p, i in rows.select(KEYS).iter_rows()]))
-    sample = solved(rows, target).drop("id")
+    sample = finest(rows).drop("id")
     sample = sample.with_columns(
         **{f"cell_r{r}": _cells(sample["lat"], sample["lon"], r) for r in CELL_RESOLUTIONS if r != RESOLUTION}
     )

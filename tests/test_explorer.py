@@ -395,3 +395,11 @@ def test_cell_means_average_the_unit_vectors_of_each_cell_at_every_resolution():
     assert frame.row(0, named=True)["cell"] == "d1" and frame.row(0, named=True)["photos"] == 2
     assert frame.filter(pl.col("resolution") == 4).row(0, named=True)["cell"] == "c1"
     assert frame.filter(pl.col("resolution") == 4).row(0, named=True)["vector"] == pytest.approx([0.7071, 0.7071], abs=1e-3)
+
+
+def test_finest_takes_the_smallest_hash_of_each_occupied_cell():
+    frame = pl.DataFrame(
+        {"lat": [1.0, 1.0, 40.0], "lon": [2.0, 2.0, 40.0], "id": ["b", "a", "c"], "photo_id": ["x", "y", "z"]}
+    )
+    kept = explorer.finest(frame, resolution=6)
+    assert sorted(kept["id"].to_list()) == ["a", "c"]
