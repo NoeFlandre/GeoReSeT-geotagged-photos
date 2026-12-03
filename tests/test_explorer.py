@@ -214,7 +214,7 @@ def repo(hub_root, write_table, monkeypatch):
 def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
     files = repo.list_repo_files(REPO, repo_type="dataset")
     plan = explorer.build_plan(repo, files, REV)
-    assert plan.select("photo_id", "score_landscape").rows() == [("1", 0.5), ("2", 0.25)]
+    assert sorted(plan.select("photo_id", "score_landscape").rows()) == [("1", 0.5), ("2", 0.25)]
     assert set(repo.revisions) == {REV}
 
 
