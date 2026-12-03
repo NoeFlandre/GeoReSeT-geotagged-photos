@@ -1,0 +1,52 @@
+# Grid'5000 abaca helper
+
+`tools/abaca.py` is the one helper for abaca jobs in the three GeoReSeT repos. It is
+stdlib only, and the same file sits in each repo. Edit it in one repo, then copy it to
+the others. Run it on a Grid'5000 frontend or inside a job, never on a laptop.
+
+## What it does
+
+- **Place:** `read_pools` reads the free GPUs of every site over ssh. `place` spreads
+  jobs over the pools with most free GPUs. `launch` submits one job per placement with
+  `SHARD_INDEX` and `SHARD_COUNT`.
+- **Submit:** `oarsub_line` builds the line for `oarsub -q abaca`. OAR maps that queue
+  to `p3` (project `evergreen`) on the nodesets in `NODESETS`.
+- **Stage:** `stage_file` copies a file into node-local `/tmp` and checks its SHA-256
+  before the copy replaces anything. A corrupt archive fails loudly.
+- **Resume:** `run_shards` runs the shards that have no done marker, so a restart
+  picks up where the last run stopped.
+- **Gather:** `gather` pulls each site's output into one frontend's home, with
+  `rsync --checksum`. It needs ssh from that frontend to the other sites.
+- **Pace the Hub:** `Pacer` keeps a job under a call budget per window. `with_backoff`
+  retries HTTP 429, honouring `Retry-After`.
+
+## Policy and sites (audited 2026-12-03)
+
+Queue and policy facts, checked live with `oarstat`, `oarnodes` and `usagepolicycheck`:
+
+- Abaca GPU nodes accept walltimes of 24 h, 48 h or 7 days, depending on the node.
+- `usagepolicycheck` shows no daytime quota for the abaca clusters. Clusters that have one
+  (for example `grouille`) count a job that crosses 09:00 or 19:00 for its full length.
+- Fair share is OAR's `Karma`, shown in `oarstat -f`.
+
+| Site | Abaca GPU clusters | Free GPUs at audit |
+| --- | --- | --- |
+| Nancy | granite, grele, gruss, grue, graffiti, grat, gratouille, gres | about 270 |
+| Rennes | abacus1, 2, 4, 8, 9, 11, 14, 16, 25, 28, 30 | 5 |
+| Sophia | musa, esterel10, 19, 20, 27, 28, 29, 41 | 0 |
+| Grenoble | vercors16, vercors17 | 0 |
+
+Lille, Lyon, Nantes, Toulouse and Luxembourg have no abaca GPUs.
+
+Per-user home quotas were over the soft limit on Nancy (76.6 GB against 24.4 GB, 97.7 GB
+hard), Grenoble and Rennes, with a 6-day grace. Sophia was just under. Keep inputs and
+outputs out of home where possible: stage in `/tmp` and gather into one site.
+
+## Refresh the nodesets
+
+The admission rule can change. To refresh `NODESETS`, read the `nodeset in (...)`
+property of a live abaca job:
+
+```bash
+oarstat -f -j JOB_ID | grep -o "nodeset in ([^)]*)"
+```
