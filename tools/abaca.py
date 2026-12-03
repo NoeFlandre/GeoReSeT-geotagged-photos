@@ -314,7 +314,6 @@ class Quota:
 
     used_mb: float
     soft_mb: float
-    hard_mb: float
     over_soft: bool
 
 
@@ -330,8 +329,8 @@ def _mb(value: str) -> float:
 
 def parse_quota(text: str) -> Quota:
     """Read the used, soft and hard columns of the ``quota -s`` line."""
-    used, soft, hard = text.strip().splitlines()[-1].split()[:3]
-    return Quota(_mb(used), _mb(soft), _mb(hard), used.endswith("*"))
+    used, soft = text.strip().splitlines()[-1].split()[:2]
+    return Quota(_mb(used), _mb(soft), used.endswith("*"))
 
 
 def read_quota(site: str) -> Quota:
@@ -340,8 +339,11 @@ def read_quota(site: str) -> Quota:
 
 
 def assert_room(quota: Quota, need_mb: float) -> None:
-    """Raise ``QuotaError`` unless ``need_mb`` more fits under the soft quota."""
-    if quota.used_mb + need_mb > quota.soft_mb:
+    """Raise ``QuotaError`` unless ``need_mb`` more fits under the soft quota.
+
+    A user already over the soft quota, in its grace period, gets no more room.
+    """
+    if quota.over_soft or quota.used_mb + need_mb > quota.soft_mb:
         message = f"{need_mb} MB would exceed the soft quota of {quota.soft_mb} MB"
         raise QuotaError(message)
 

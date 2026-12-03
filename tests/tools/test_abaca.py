@@ -269,16 +269,19 @@ Disk quotas for user nflandre (uid 22441):
 
 def test_parse_quota_reads_used_and_limits_in_mb() -> None:
     over = abaca.parse_quota(QUOTA_OVER)
-    assert over == abaca.Quota(83346, 24415, 97657, over_soft=True)
+    assert over == abaca.Quota(83346, 24415, over_soft=True)
     under = abaca.parse_quota(QUOTA_UNDER)
-    assert under == abaca.Quota(23530, 24415, 97657, over_soft=False)
+    assert under == abaca.Quota(23530, 24415, over_soft=False)
 
 
 def test_assert_room_refuses_to_go_over_the_soft_limit() -> None:
-    quota = abaca.Quota(23530, 24415, 97657, over_soft=False)
+    quota = abaca.Quota(23530, 24415, over_soft=False)
     abaca.assert_room(quota, need_mb=800)
     with pytest.raises(abaca.QuotaError, match="soft"):
         abaca.assert_room(quota, need_mb=900)
+    in_grace = abaca.Quota(100, 24415, over_soft=True)
+    with pytest.raises(abaca.QuotaError, match="soft"):
+        abaca.assert_room(in_grace, need_mb=1)
 
 
 def test_read_quota_queries_the_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -292,10 +295,9 @@ def test_scratch_dir_is_removed_even_when_the_job_fails(tmp_path: Path) -> None:
         (path / "shard.bin").write_bytes(b"x")
         assert path.is_dir()
     assert not scratch.exists()
-    with pytest.raises(RuntimeError, match="boom"):
-        with abaca.scratch_dir(scratch):
-            message = "boom"
-            raise RuntimeError(message)
+    with pytest.raises(RuntimeError, match="boom"), abaca.scratch_dir(scratch):
+        message = "boom"
+        raise RuntimeError(message)
     assert not scratch.exists()
 
 
