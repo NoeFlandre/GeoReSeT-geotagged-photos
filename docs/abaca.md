@@ -42,6 +42,16 @@ Per-user home quotas were over the soft limit on Nancy (76.6 GB against 24.4 GB,
 hard), Grenoble and Rennes, with a 6-day grace. Sophia was just under. Keep inputs and
 outputs out of home where possible: stage in `/tmp` and gather into one site.
 
+## Do not wait in vain
+
+- `place` only uses GPUs that are free when the pools are read, so most shards start at once.
+- A shard can still queue if another job takes its GPU first. `cancel_stale(site, prefix,
+  max_wait_s)` cancels this user's jobs whose name starts with `prefix` and that waited
+  longer than `max_wait_s`. Jobs of other threads are never touched. The dispatcher uses
+  9 minutes.
+- The p3 queue is shared by this account's threads, so check `oarstat -u` before a large
+  launch.
+
 ## Refresh the nodesets
 
 The admission rule can change. To refresh `NODESETS`, read the `nodeset in (...)`
