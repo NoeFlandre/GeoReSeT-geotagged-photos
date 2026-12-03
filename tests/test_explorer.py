@@ -243,8 +243,8 @@ def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
     meta = json.loads((tmp_path / "space" / "meta.json").read_text())
     assert meta == {"dataset": REPO, "revision": REV, "planned": 2, "photos": 1, "platforms": {"flickr": 1}}
     # The Space reads what assemble writes.
-    photo = Catalog(tmp_path / "space").photo(0)
-    assert (photo.photo_id, photo.captions["lfm"], photo.score) == ("1", "LFM3-VL-2B one", 0.5)
+    photo = Catalog(tmp_path / "space").photos.row(0, named=True)
+    assert (photo["photo_id"], photo["caption_lfm"], photo["score_landscape"]) == ("1", "LFM3-VL-2B one", 0.5)
 
 
 def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
