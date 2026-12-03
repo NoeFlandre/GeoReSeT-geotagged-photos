@@ -39,12 +39,7 @@ def test_a_filter_drops_the_pca_and_the_photos_it_excludes(corpus):
 
 def test_the_map_layers_name_the_licence_and_platform_of_each_cell(corpus):
     row = next(r for r in corpus.layers() if r[0] == CELL_A)
-    assert row[3] in corpus.languages and row[4] in PLATFORMS + (
-        "mapillary",
-        "flickr",
-        "inaturalist",
-        "wikimedia",
-    )
+    assert row[3] in corpus.languages and row[4] in PLATFORMS
 
 
 def test_pca_is_offered_only_without_filters(corpus):

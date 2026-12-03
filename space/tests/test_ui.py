@@ -62,7 +62,7 @@ def test_places_like_this_is_only_at_the_maps_own_detail(explorer):
 
 
 def test_surprise_flies_to_a_place_and_selects_it(explorer):
-    world, panel, scores, cell = explorer.surprise([], [])
+    world, _panel, scores, cell = explorer.surprise([], [])
     assert cell is not None and f'"focus": "{cell}"' in world
     assert scores == {}
 

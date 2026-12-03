@@ -2,7 +2,7 @@
 
 A ``Corpus`` answers what is in a cell, which photos match a query vector, where the matches fall on the map,
 which places read alike, which of two queries a place leans to, and a random place. A photo counts once in a
-search, with the better score of its two captions (Gemma's and LFM's), as a sentence counts once in the corpus.
+search, with the better score of its two captions (Gemma's and LFM's), as a corpus sentence counts once.
 Map layers and filters use the same shape as the corpus: the cell's count, a PCA colour, its most frequent
 licence and its most frequent platform.
 """
@@ -49,7 +49,7 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
 
 
 def _pca_colours(means: np.ndarray) -> list[str]:
-    """Each row's three principal components, stretched over the 0–255 channels, as hex colours."""
+    """Each row's three principal components, stretched over the 0-255 channels, as hex colours."""
     centred = means - means.mean(axis=0)
     _, _, parts = np.linalg.svd(centred, full_matrices=False)
     coords = centred @ parts[:3].T
@@ -115,8 +115,10 @@ class Corpus:
     def layers(
         self, platforms: Sequence[str] = (), licences: Sequence[str] = (), resolution: int | None = None
     ) -> list[tuple]:
-        """The map's layers for the photos the filters keep, one row per cell: ``(cell, photos, PCA colour or
-        None, most frequent licence, most frequent platform)``, most photos first.
+        """The map's layers for the photos the filters keep.
+
+        One row per cell: ``(cell, photos, PCA colour or None, most frequent licence, most frequent platform)``,
+        most photos first.
         """
         resolution = self.resolution if resolution is None else resolution
         rows = _filter(self.sentences, platforms, licences)
@@ -142,7 +144,10 @@ class Corpus:
     def similar(
         self, cell: str, platforms: Sequence[str] = (), licences: Sequence[str] = (), k: int = 40
     ) -> pl.DataFrame:
-        """The ``k`` places the filters keep whose photos read most like ``cell``'s (``cell``, ``similarity``)."""
+        """The ``k`` places the filters keep whose photos read most like ``cell``'s.
+
+        Returns ``cell`` and ``similarity``, closest first.
+        """
         if cell not in self._places:
             return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
         kept = {row[0] for row in self.layers(platforms, licences)}
@@ -158,7 +163,10 @@ class Corpus:
         platforms: Sequence[str] | None = None,
         licences: Sequence[str] | None = None,
     ) -> pl.DataFrame:
-        """The ``k`` photos closest to ``vector`` (unit length), best first, each once with its better caption."""
+        """The ``k`` photos closest to ``vector`` (unit length), best first, each photo once.
+
+        A photo scores with its better caption.
+        """
         scores = self.index @ np.asarray(vector, np.float32)
         top = np.argpartition(-scores, min(CANDIDATES, scores.size - 1))[:CANDIDATES]
         found = pl.DataFrame({"row": top // 2, "score": scores[top]})
@@ -221,7 +229,10 @@ class Corpus:
         return _filter(self.sentences.filter(pl.col(self.column(resolution)) == cell), platforms, licences)
 
     def per_cell(self, hits: pl.DataFrame, resolution: int | None = None) -> pl.DataFrame:
-        """``cell``, matches ``n`` and ``best`` score per cell of ``hits`` at ``resolution``, most matches first."""
+        """``cell``, matches ``n`` and ``best`` score per cell of ``hits``, most matches first.
+
+        ``resolution`` picks the cell size of the hits.
+        """
         column = self.column(resolution)
         cells = hits.group_by(column).agg(n=pl.len().cast(pl.Int64), best=pl.col("score").max())
         return cells.rename({column: "cell"}).sort(["n", "best"], descending=True)
@@ -233,7 +244,10 @@ class Corpus:
         licences: Sequence[str] = (),
         resolution: int | None = None,
     ) -> str | None:
-        """A random cell with a photo the filters keep, every such cell as likely; ``None`` when there is none."""
+        """A random cell with a photo the filters keep, every such cell as likely.
+
+        ``None`` when there is none.
+        """
         column = self.column(resolution)
         cells = _filter(self.sentences, platforms, licences)[column].unique().sort()
         if cells.len() == 0:

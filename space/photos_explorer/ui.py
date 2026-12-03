@@ -3,7 +3,7 @@
 Ported from the GeoReSeT Corpus Explorer (its ``space/explorer/ui.py``), with photos in place of sentences:
 the platforms replace the sources, the licences replace the languages, and each photo is a card with its
 thumbnail and both captions. ``Explorer`` holds what the events do, as plain methods that take and return
-values, so they are tested without a browser; ``blocks`` lays them out with Gradio, and ``launch`` serves them.
+values, so they are tested without a browser; ``blocks`` lays them out, and ``launch`` serves them.
 """
 
 import json
@@ -71,7 +71,7 @@ def map_value(
     compare: list | None = None,
     resolution: int | None = None,
 ) -> str:
-    """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the search's cells of
+    """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the matching cells of
     matches; the selected cell and whether to fly to it; the places that read like it; and a comparison.
     """
     resolution = corpus.resolution if resolution is None else resolution
@@ -250,14 +250,14 @@ def _about(corpus: Corpus) -> str:
     """What the page shows, where it comes from, and how to download and cite it."""
     m = corpus.manifest
     return f"""**{corpus.relevant:,} openly licensed photos** from {len(PLATFORMS)} platforms, each with a
-thumbnail, a licence, a credit and two descriptions written by vision-language models. The map counts every one
+thumbnail, a licence, a credit and two descriptions by vision-language models. The map counts every one
 of them; search and reading use the sample of {m["photos"]:,}, spread over the Earth.
 
 {_method(corpus)}
 
 * **Data:** [GeoReSeT Geotagged Photos]({DATASET}) · the sample [GeoReSeT Photos Explorer data]({SAMPLE})
   at revision `{m["revision"][:7]}` · [code]({CODE})
-* **Licences:** every photo keeps its licence, linked on its card, with a link to its page, which names its author.
+* **Licences:** each photo keeps its licence, linked on its card, with a link to the page that names its author.
   Photos marked "All Rights Reserved" are not shown.
 
 {CITATION}"""
@@ -265,10 +265,10 @@ of them; search and reading use the sample of {m["photos"]:,}, spread over the E
 
 def _method(corpus: Corpus) -> str:
     """How a search works."""
-    model = corpus.manifest["model"]
+    model, resolution = corpus.manifest["model"], corpus.manifest["resolution"]
     return f"""Queries are embedded with [`{model}`](https://huggingface.co/{model}) and the corpus' own
 instruction, then matched against each photo's two captions (Gemma 4 E4B and LFM3-VL 2B); a photo counts once,
-with its better score. Each hexagon is an [H3](https://h3geo.org) cell of resolution {corpus.manifest["resolution"]}."""
+with its better score. Each hexagon is an [H3](https://h3geo.org) cell of resolution {resolution}."""
 
 
 def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown, gr.Slider]:

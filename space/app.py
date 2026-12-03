@@ -25,6 +25,7 @@ gpu_encoder = HarrierEncoder("cuda")
 
 @spaces.GPU(duration=15)
 def encode_on_gpu(query: str) -> np.ndarray:
+    """The query encoded on a ZeroGPU, when one is free for this visitor."""
     return gpu_encoder(query)
 
 
