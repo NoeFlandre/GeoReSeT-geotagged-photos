@@ -2,9 +2,9 @@ import io
 import json
 
 import numpy as np
+import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-import polars as pl
 import pytest
 from fakes import FakeHub
 from photos_explorer.catalog import Catalog
@@ -175,7 +175,7 @@ def image_struct(data: bytes) -> dict:
 
 
 @pytest.fixture
-def repo(hub_root, write_table):
+def repo(hub_root, write_table, monkeypatch):
     shard = "flickr/shard-00000.parquet"
     keys = {"platform": ["flickr", "flickr"], "photo_id": ["1", "2"]}
     write_table(
@@ -204,7 +204,14 @@ def repo(hub_root, write_table):
             "url": ["x"] * 3,
         },
     )
-    return FakeHub(hub_root)
+    fake = FakeHub(hub_root)
+
+    # The explorer reads one GET per file: in the tests those are the fake hub's files.
+    def fetch(path: str, token: str | None = None, revision: str | None = None) -> bytes:
+        return (hub_root / path).read_bytes()
+
+    monkeypatch.setattr(explorer.hub, "fetch_bytes", fetch)
+    return fake
 
 
 def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
@@ -328,7 +335,12 @@ def test_a_part_without_files_of_its_own_returns_no_photos(repo):
 
 def test_a_read_is_one_request_at_the_revision(repo, monkeypatch):
     seen = []
-    monkeypatch.setattr(hub, "fetch_bytes", lambda path, revision=None: seen.append((path, revision)) or _parquet())
+
+    def fetch(path: str, revision: str | None = None) -> bytes:
+        seen.append((path, revision))
+        return _parquet()
+
+    monkeypatch.setattr(explorer.hub, "fetch_bytes", fetch)
     frame = explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
     assert seen == [("index/part-00000.parquet", REV)]
     assert frame.columns == ["platform"]
