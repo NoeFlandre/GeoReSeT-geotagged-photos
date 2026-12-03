@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import io
 import json
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -18,23 +17,6 @@ import pyarrow.parquet as pq
 from PIL import Image
 
 MODELS = ("gemma", "lfm")
-
-
-@dataclass(frozen=True)
-class Photo:
-    """One photo of the sample, with what the views show of it."""
-
-    index: int
-    platform: str
-    photo_id: str
-    lat: float
-    lon: float
-    license_name: str
-    license_url: str
-    credit: str
-    page: str
-    captions: dict[str, str]
-    score: float | None
 
 
 class Catalog:
@@ -55,23 +37,6 @@ class Catalog:
 
     def __len__(self) -> int:
         return self.photos.height
-
-    def photo(self, index: int) -> Photo:
-        """The photo at row `index` of the sample."""
-        row = self.photos.row(index, named=True)
-        return Photo(
-            index=index,
-            platform=row["platform"],
-            photo_id=row["photo_id"],
-            lat=row["lat"],
-            lon=row["lon"],
-            license_name=row["license_name"],
-            license_url=row["license_url"],
-            credit=row["credit"],
-            page=row["page"],
-            captions={m: row[f"caption_{m}"] for m in MODELS},
-            score=row["score_landscape"],
-        )
 
     def thumb(self, index: int) -> bytes:
         """The WebP thumbnail of a photo (its longest side is at most 384 pixels)."""
