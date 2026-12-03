@@ -9,8 +9,11 @@ import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 
+from georeset_photos import hub
 from georeset_photos import mapillary_fetch as fetch
 from georeset_photos.schema import SCHEMA
+
+UNPACED = hub.Pacer(1e9)
 
 
 def _source(rows):
@@ -62,20 +65,19 @@ def test_choose_takes_everything_when_fewer_than_the_limit():
     assert fetch.choose(frame, {"2"}, 10)["photo_id"].to_list() == ["1", "3"]
 
 
-def test_throttle_spaces_the_starts(monkeypatch):
+def test_the_fetch_paces_its_requests_at_two_a_second():
     sleeps = []
-    monkeypatch.setattr(fetch.time, "sleep", lambda s: sleeps.append(round(s, 2)))
-    throttle = fetch.Throttle(0.5)
+    now = [0.0]
+    pacer = hub.Pacer(fetch.REQUESTS_PER_SECOND, clock=lambda: now[0], sleep=sleeps.append)
     for _ in range(3):
-        throttle.wait()
-    assert sleeps[0] == 0.0
-    assert sleeps[1:] == [0.5, 1.0]
+        pacer.wait()
+    assert sleeps == [0.5, 1.0]
 
 
 def test_fetch_photo_returns_the_bytes_and_the_thumbnail_url(monkeypatch):
     monkeypatch.setattr(fetch, "graph_thumb_url", lambda token, pid: "https://cdn/x.jpg")
     monkeypatch.setattr(fetch, "image_bytes", lambda url: b"jpeg")
-    result = fetch.fetch_photo("tok", "1", fetch.Throttle(0))
+    result = fetch.fetch_photo("tok", "1", UNPACED)
     assert result == {"status": "ok", "data": b"jpeg", "fetch_url": "https://cdn/x.jpg"}
 
 
@@ -84,7 +86,7 @@ def test_fetch_photo_records_a_refusal_for_good(monkeypatch):
         raise _http(404)
 
     monkeypatch.setattr(fetch, "graph_thumb_url", refused)
-    result = fetch.fetch_photo("tok", "1", fetch.Throttle(0))
+    result = fetch.fetch_photo("tok", "1", UNPACED)
     assert result == {"status": "http_404", "data": None, "fetch_url": None}
 
 
@@ -100,7 +102,7 @@ def test_fetch_photo_retries_a_rate_limit_then_succeeds(monkeypatch):
 
     monkeypatch.setattr(fetch, "graph_thumb_url", flaky)
     monkeypatch.setattr(fetch, "image_bytes", lambda url: b"jpeg")
-    result = fetch.fetch_photo("tok", "1", fetch.Throttle(0))
+    result = fetch.fetch_photo("tok", "1", UNPACED)
     assert result is not None
     assert result["status"] == "ok"
     assert len(calls) == 2
@@ -113,7 +115,7 @@ def test_fetch_photo_leaves_a_persistent_server_error_for_later(monkeypatch):
         raise _http(500)
 
     monkeypatch.setattr(fetch, "graph_thumb_url", broken)
-    assert fetch.fetch_photo("tok", "1", fetch.Throttle(0)) is None
+    assert fetch.fetch_photo("tok", "1", UNPACED) is None
 
 
 def test_row_of_matches_the_dataset_schema():
@@ -134,7 +136,7 @@ def test_row_of_matches_the_dataset_schema():
 
 def test_run_stores_the_ok_and_refused_photos_as_one_shard(tmp_path, hub_root, monkeypatch):
     monkeypatch.setattr(fetch, "PHOTOS_PER_SHARD", 400)
-    monkeypatch.setattr(fetch, "MIN_INTERVAL_S", 0)
+    monkeypatch.setattr(fetch, "REQUESTS_PER_SECOND", 1e9)
     monkeypatch.setattr(
         fetch,
         "graph_thumb_url",
@@ -156,7 +158,7 @@ def test_run_stores_the_ok_and_refused_photos_as_one_shard(tmp_path, hub_root, m
 
 
 def test_run_skips_photos_already_stored(tmp_path, hub_root, monkeypatch):
-    monkeypatch.setattr(fetch, "MIN_INTERVAL_S", 0)
+    monkeypatch.setattr(fetch, "REQUESTS_PER_SECOND", 1e9)
     asked = []
     monkeypatch.setattr(fetch, "graph_thumb_url", lambda token, pid: asked.append(pid) or "https://cdn/x")
     monkeypatch.setattr(fetch, "image_bytes", lambda url: b"jpeg")
@@ -199,7 +201,7 @@ def test_fetch_photo_leaves_a_persistent_network_error_for_later(monkeypatch):
         raise urllib.error.URLError("down")
 
     monkeypatch.setattr(fetch, "graph_thumb_url", offline)
-    assert fetch.fetch_photo("tok", "1", fetch.Throttle(0)) is None
+    assert fetch.fetch_photo("tok", "1", UNPACED) is None
     assert len(calls) == fetch.RETRIES
 
 
