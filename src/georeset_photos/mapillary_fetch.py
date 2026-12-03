@@ -1,7 +1,7 @@
 """Capped fetch of Mapillary photos that the source table lists only as mapillary://<id>.
 
 Each photo is asked for through the official Graph API with the app's access token: its 1024 px thumbnail
-URL first, then the image. At most one request starts every MIN_INTERVAL_S seconds, across all threads.
+URL first, then the image. At most REQUESTS_PER_SECOND requests start each second, across all threads.
 A 429 or a 5xx waits and tries again. The photos are a fixed random sample (SEED) of those not stored yet.
 
 Photos that come back ok, and photos refused for good (403, 404, 410), are stored in data/mapillary/ as
@@ -17,7 +17,6 @@ import json
 import os
 import random
 import re
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -30,10 +29,9 @@ from typing import Any
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
 
 from georeset_photos import hub
-from georeset_photos.config import hf_token, work_root
+from georeset_photos.config import work_root
 from georeset_photos.hub import CommitBuffer, HubApi, HubFs
 from georeset_photos.schema import SCHEMA
 
@@ -58,30 +56,13 @@ SEED = 0
 LIMIT = 2000
 PHOTOS_PER_SHARD = 400
 WORKERS = 4
-MIN_INTERVAL_S = 0.5  # one request starts at most this often, across all threads
+REQUESTS_PER_SECOND = 2.0  # across all threads
 RETRY_WAIT_S = 30
 RETRIES = 3
 TIMEOUT_S = 60
 RETRY_CODES = frozenset({429, 500, 502, 503, 504})
 REFUSED = frozenset({403, 404, 410})
 _EXPIRES = re.compile(r"[?&]oe=([0-9A-Fa-f]+)")  # the same pattern as manifest.py
-
-
-class Throttle:
-    """Starts requests no faster than one every `interval` seconds, whichever thread asks."""
-
-    def __init__(self, interval: float) -> None:
-        self._interval = interval
-        self._lock = threading.Lock()
-        self._next = 0.0
-
-    def wait(self) -> None:
-        """Wait for the next request slot."""
-        with self._lock:
-            now = time.monotonic()
-            start = max(now, self._next)
-            self._next = start + self._interval
-        time.sleep(max(0.0, start - now))
 
 
 def candidates(table: pa.Table) -> pl.DataFrame:
@@ -136,12 +117,12 @@ def _call[T](function: Callable[..., T], *args: Any) -> T:
     raise RuntimeError("unreachable")
 
 
-def fetch_photo(token: str, photo_id: str, throttle: Throttle) -> dict[str, Any] | None:
+def fetch_photo(token: str, photo_id: str, pacer: hub.Pacer) -> dict[str, Any] | None:
     """The result of one photo: status ok with its bytes, or a refusal for good. None: failed for now."""
     try:
-        throttle.wait()
+        pacer.wait()
         url = _call(graph_thumb_url, token, photo_id)
-        throttle.wait()
+        pacer.wait()
         return {"status": "ok", "data": _call(image_bytes, url), "fetch_url": url}
     except urllib.error.HTTPError as error:
         if error.code in REFUSED:
@@ -193,9 +174,9 @@ def run(api: HubApi, fs: HubFs, token: str, limit: int, work: Path, table: pa.Ta
     stored_ids = {photo_id for platform, photo_id in stored if platform == SOURCE}
     chosen = choose(candidates(table), stored_ids, limit)
     sources = chosen.select("photo_id", *SOURCE_COLUMNS).to_dicts()
-    throttle = Throttle(MIN_INTERVAL_S)
+    pacer = hub.Pacer(REQUESTS_PER_SECOND)
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results = list(pool.map(lambda s: fetch_photo(token, s["photo_id"], throttle), sources))
+        results = list(pool.map(lambda s: fetch_photo(token, s["photo_id"], pacer), sources))
 
     rows = [
         row_of(source, source["photo_id"], result)
@@ -245,8 +226,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     args = _parser().parse_args(argv)
     token_path = Path(os.environ.get("MLY_TOKEN_FILE", TOKEN_FILE)).expanduser()
     token = token_path.read_text(encoding="utf-8").strip()
-    hub_token = hf_token()
-    api, fs = HfApi(token=hub_token), HfFileSystem(token=hub_token)
+    api, fs = hub.connect()
     table = read_source(fs)
     print(json.dumps(run(api, fs, token, args.limit, work_root(), table)), flush=True)
 

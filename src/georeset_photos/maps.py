@@ -24,7 +24,7 @@ from typing import Any
 import h3.api.basic_int as h3_int
 import numpy as np
 import polars as pl
-from huggingface_hub import HfApi, HfFileSystem, hf_hub_download
+from huggingface_hub import hf_hub_download
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import LinearSegmentedColormap, LogNorm
@@ -320,8 +320,8 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     """Command line: draw the maps of one source."""
     source = _parser().parse_args(argv).source
+    api, fs = hub.connect()
     token = hf_token()
-    api, fs = HfApi(token=token), HfFileSystem(token=token)
     path = hf_hub_download(
         SOURCE_REPO, SUBSET_FILE, repo_type="dataset", token=token, local_dir=work_root() / "landscape"
     )

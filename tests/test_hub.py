@@ -399,3 +399,21 @@ def test_list_paths_leaves_out_the_folders_of_the_tree():
 def test_keyed_statuses_pairs_each_photo_with_its_status():
     table = pa.table({"platform": ["flickr", "mapillary"], "photo_id": ["1", "2"], "status": ["ok", "404"]})
     assert list(hub.keyed_statuses(table)) == [(("flickr", "1"), "ok"), (("mapillary", "2"), "404")]
+
+
+def test_fetch_bytes_gets_one_file_at_a_revision_with_the_token(monkeypatch):
+    import httpx2
+
+    requests = []
+
+    class Session:
+        def request(self, method, url, *, headers, **_):
+            requests.append((method, url, headers["authorization"]))
+            return httpx2.Response(200, content=b"parquet", request=httpx2.Request(method, url))
+
+    monkeypatch.setattr(hub, "get_session", Session)
+    assert hub.fetch_bytes("index/part-00000.parquet", "hf_test", revision="v1.0") == b"parquet"
+    [(method, url, authorization)] = requests
+    assert method == "GET"
+    assert url.endswith(f"/datasets/{REPO}/resolve/v1.0/index/part-00000.parquet")
+    assert authorization == "Bearer hf_test"

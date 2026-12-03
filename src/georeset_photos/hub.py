@@ -28,7 +28,7 @@ from huggingface_hub.utils import build_hf_headers, get_session, hf_raise_for_st
 
 from georeset_photos.config import hf_token
 from georeset_photos.download import FINAL_STATUSES
-from georeset_photos.schema import shard_name, shard_number
+from georeset_photos.schema import part_name, shard_name, shard_number
 
 REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
 COMMIT_BYTES = 1_000_000_000
@@ -255,7 +255,7 @@ def table_parts(table: pa.Table, folder: str, work: Path) -> list[tuple[Path, st
     starts = range(0, max(1, table.num_rows), rows)
     parts = []
     for number, start in enumerate(starts):
-        name = f"part-{number:05d}.parquet"
+        name = part_name(number)
         local = write_parquet(table.slice(start, rows), work / folder / name)
         parts.append((local, f"{folder}/{name}"))
     return parts
