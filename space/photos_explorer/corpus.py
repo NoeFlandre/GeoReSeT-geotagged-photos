@@ -10,6 +10,7 @@ licence and its most frequent platform.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 from pathlib import Path
 
 import h3
@@ -80,7 +81,7 @@ class Corpus:
         self.sentences = photos.with_columns(cell_r2=pl.Series(coarse, dtype=pl.String))
         self.relevant = self.sentences.height
         self.areas = {str(r): f"{h3.average_hexagon_area(r, unit='km^2'):,.0f}" for r in self.resolutions}
-        self.manifest = {
+        self.manifest: dict[str, Any] = {
             "model": "microsoft/harrier-oss-v1-0.6b",
             "resolution": self.resolution,
             "resolutions": self.resolutions,

@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 
 from photos_explorer import views
-from photos_explorer.corpus import PLATFORMS, Corpus
+from photos_explorer.corpus import Corpus
 
 DATASET = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos"
 SAMPLE = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Photos-Explorer-data"
@@ -251,7 +251,7 @@ NO_SIMILAR_PLACES = '<p class="gx-empty">This cell has too few photos to compare
 def _about(corpus: Corpus) -> str:
     """What the page shows, where it comes from, and how to download and cite it."""
     m = corpus.manifest
-    return f"""**{corpus.relevant:,} openly licensed photos** from {len(PLATFORMS)} platforms, each with a
+    return f"""**{corpus.relevant:,} openly licensed photos** from {len(views.PLATFORMS)} platforms, each with a
 thumbnail, a licence, a credit and two descriptions by vision-language models. The map counts every one
 of them; search and reading use the sample of {m["photos"]:,}, spread over the Earth.
 
@@ -283,7 +283,7 @@ def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown
         scale=2,
     )
     sources = gr.CheckboxGroup(
-        [(label, key) for key, label in PLATFORMS.items()],
+        [(label, key) for key, label in views.PLATFORMS.items()],
         label="Platforms",
         info="None ticked: all.",
         elem_id="gx-sources",

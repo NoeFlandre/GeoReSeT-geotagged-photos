@@ -23,8 +23,8 @@ class HarrierEncoder:  # pragma: no cover - needs the model; the Space runs it o
     """Harrier, last-token pooling, L2-normalised: bfloat16 on a GPU, float32 on the CPU."""
 
     def __init__(self, device: str) -> None:
-        import torch
-        from transformers import AutoModel, AutoTokenizer
+        import torch  # ty: ignore[import-not-found]
+        from transformers import AutoModel, AutoTokenizer  # ty: ignore[import-not-found]
 
         self.torch = torch
         self.device = device
