@@ -49,6 +49,7 @@ from georeset_photos.config import work_root
 from georeset_photos.hub import HubFs
 
 CELL_RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes of the map: the sample has a cell column for each
+CAPTION_DIMS = 1024  # the dimensions of a caption vector (Harrier)
 RESOLUTION = 4  # the cells of the sample and of the map's own detail (H3 4, as in the corpus explorer)
 SAMPLE = 219_000  # photos in the sample, the cap per (cell, platform) is solved to this total
 THUMB_SIDE = 384
@@ -410,6 +411,79 @@ def _files(api: Any, args: argparse.Namespace) -> list[str]:  # pragma: no cover
     return api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
 
 
+class CellMeans:
+    """Per resolution and cell, the sum of the unit caption vectors of the photos there, added file by file.
+
+    ``photo_cells`` has KEYS and a column per resolution (``cell_column``), one row per photo. Each vector
+    adds to its photo's cell at every resolution, so the means cover every photo of the dataset.
+    """
+
+    def __init__(self, photo_cells: pl.DataFrame, dims: int, resolutions: Sequence[int] = CELL_RESOLUTIONS):
+        self.resolutions = list(resolutions)
+        self.cells: dict[int, np.ndarray] = {}
+        index_columns = []
+        for resolution in self.resolutions:
+            column = cell_column(resolution)
+            cells = np.unique(photo_cells[column].to_numpy())
+            self.cells[resolution] = cells
+            index_columns.append(
+                pl.Series(np.searchsorted(cells, photo_cells[column].to_numpy())).alias(f"i{resolution}")
+            )
+        self.photos = photo_cells.select(KEYS).with_columns(index_columns)
+        self.sums = {r: np.zeros((len(self.cells[r]), dims)) for r in self.resolutions}
+        self.counts = {r: np.zeros(len(self.cells[r]), dtype=np.int64) for r in self.resolutions}
+
+    def add(self, embeddings: pl.DataFrame) -> None:
+        """Add one batch of caption vectors (KEYS and ``embedding``); a photo outside the photo table is ignored."""
+        joined = embeddings.join(self.photos, on=KEYS, how="inner")
+        vectors = np.asarray(joined["embedding"].to_list(), dtype=np.float64)
+        vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+        for resolution in self.resolutions:
+            index = joined[f"i{resolution}"].to_numpy()
+            np.add.at(self.sums[resolution], index, vectors)
+            self.counts[resolution] += np.bincount(index, minlength=len(self.cells[resolution]))
+
+    def frame(self) -> pl.DataFrame:
+        """One row per resolution and cell with photos: ``resolution``, ``cell``, ``photos``, the unit mean."""
+        frames = []
+        for resolution in self.resolutions:
+            keep = self.counts[resolution] > 0
+            sums = self.sums[resolution][keep]
+            means = sums / np.linalg.norm(sums, axis=1, keepdims=True)
+            frames.append(
+                pl.DataFrame(
+                    {
+                        "resolution": np.full(int(keep.sum()), resolution, dtype=np.uint8),
+                        "cell": self.cells[resolution][keep],
+                        "photos": self.counts[resolution][keep],
+                    }
+                ).with_columns(vector=pl.Series(means.astype(np.float32).tolist(), dtype=pl.List(pl.Float32)))
+            )
+        return pl.concat(frames)
+
+
+def cell_column(resolution: int) -> str:
+    """The column of the photo's cell at ``resolution``: ``cell`` for the sample's own size."""
+    return "cell" if resolution == RESOLUTION else f"cell_r{resolution}"
+
+
+def photo_cells(index: pl.DataFrame, resolutions: Sequence[int] = CELL_RESOLUTIONS) -> pl.DataFrame:
+    """Every open, located, stored photo: its key and its cell at each resolution (``cell_column``)."""
+    rows = index.filter((pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null())
+    rows = _licensed(rows).unique(KEYS)
+    cells = {cell_column(r): _cells(rows["lat"], rows["lon"], r) for r in resolutions}
+    return rows.select(KEYS).with_columns(**cells)
+
+
+def _means(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
+    files = _files(api, args)
+    tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, args.workers, args.revision)
+    means = CellMeans(photo_cells(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), dims=CAPTION_DIMS)
+    for path in _under(files, "caption_embeddings/"):
+        means.add(read(fs, path, [*KEYS, "embedding"], args.revision))
+    _write(means.frame(), args.out / "means.parquet")
+
+
 def _counts(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
     tables = hub.read_each(fs, _under(_files(api, args), "index/"), INDEX_COLUMNS, args.workers, args.revision)
     _write(cell_counts(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), args.out / "counts.parquet")
@@ -462,6 +536,7 @@ def _publish(
 
 STEPS = {
     "counts": _counts,
+    "means": _means,
     "plan": _plan,
     "thumbs": _thumbs,
     "captions": _captions,

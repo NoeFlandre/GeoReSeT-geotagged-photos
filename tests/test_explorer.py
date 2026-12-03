@@ -378,3 +378,20 @@ def test_cell_counts_count_every_open_photo_at_each_resolution():
             (3, h3.latlng_to_cell(1.0, 2.0, 3), "mapillary", 1),
         ]
     )
+
+
+def test_cell_means_average_the_unit_vectors_of_each_cell_at_every_resolution():
+    cells = pl.DataFrame(
+        {
+            "platform": ["a", "a", "b"],
+            "photo_id": ["1", "2", "3"],
+            "cell": ["c1", "c1", "c2"],
+            "cell_r2": ["d1", "d1", "d1"],
+        }
+    )
+    means = explorer.CellMeans(cells, dims=2, resolutions=(2, 4))
+    means.add(pl.DataFrame({"platform": ["a", "a"], "photo_id": ["1", "2"], "embedding": [[3.0, 0.0], [0.0, 2.0]]}))
+    frame = means.frame().sort("resolution", "cell")
+    assert frame.row(0, named=True)["cell"] == "d1" and frame.row(0, named=True)["photos"] == 2
+    assert frame.filter(pl.col("resolution") == 4).row(0, named=True)["cell"] == "c1"
+    assert frame.filter(pl.col("resolution") == 4).row(0, named=True)["vector"] == pytest.approx([0.7071, 0.7071], abs=1e-3)
