@@ -14,9 +14,12 @@ import shutil
 import subprocess
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from pathlib import Path
 
 QUEUE = "abaca"
 # Nodesets the abaca admission rule accepts for this account: the
@@ -148,7 +151,9 @@ def _best_open(
     """Return the index of the open pool with most free GPUs, or None if all full."""
     fits = [pool.gpu_mem_mb >= min_mem_mb for pool in pools]
     open_pools = [i for i in range(len(pools)) if fits[i] and free[i] > 0]
-    return max(open_pools, key=lambda index: free[index], default=None)
+    if not open_pools:
+        return None
+    return max(open_pools, key=lambda index: free[index])
 
 
 def place(pools: Sequence[Pool], jobs: int, min_mem_mb: int = 0) -> list[Placement]:

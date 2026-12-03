@@ -182,7 +182,8 @@ def test_run_shards_skips_finished_shards_after_a_restart(tmp_path: Path) -> Non
 
     def fail_on_two(shard: int) -> None:
         if shard == 2:
-            raise RuntimeError("killed")
+            message = "killed"
+            raise RuntimeError(message)
         ran.append(shard)
 
     with pytest.raises(RuntimeError, match="killed"):
@@ -275,7 +276,8 @@ def test_with_backoff_retries_rate_limits_and_reraises_other_errors() -> None:
     assert slept == [1.0, 30.0]
 
     def broken() -> str:
-        raise ValueError("not a rate limit")
+        message = "not a rate limit"
+        raise ValueError(message)
 
     with pytest.raises(ValueError, match="not a rate limit"):
         abaca.with_backoff(broken, attempts=5, sleep=slept.append)
