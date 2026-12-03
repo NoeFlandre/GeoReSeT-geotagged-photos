@@ -8,6 +8,7 @@ from PIL import Image
 from tables import data_shard, put
 
 from georeset_photos import shape
+from georeset_photos.schema import SHAPE_FLAGS_DIR
 
 
 def _png(pixels: np.ndarray) -> bytes:
@@ -109,7 +110,7 @@ def test_sweep_of_a_shard_without_a_flagged_photo_uploads_only_the_flags(tmp_pat
     source = put(tmp_path / "src" / "a.parquet", data_shard([("mapillary", "1", _square())]))
     api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
     assert shape.sweep(api, api, tmp_path / "work").height == 1
-    assert [path for path, _ in api.uploads] == [f"{shape.FLAGS_DIR}/part-00000.parquet"]
+    assert [path for path, _ in api.uploads] == [f"{SHAPE_FLAGS_DIR}/part-00000.parquet"]
 
 
 def test_read_flags_is_empty_before_the_first_sweep(hub_root):
