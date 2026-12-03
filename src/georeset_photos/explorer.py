@@ -370,7 +370,9 @@ SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
 SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
 
 
-def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str) -> None:
+def publish(
+    api: Any, code: Path, sample: Path | None, space: str, revision: str, sample_repo: str = SAMPLE_REPO
+) -> None:
     """Send the Space its code (replacing the old one) and, if given, the sample to a dataset repo.
 
     The sample is too big for a Space (1 GB), so it goes to SAMPLE_REPO and the Space downloads it at startup.
@@ -387,9 +389,9 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
         commit_message="Code from GeoReSeT-geotagged-photos/space",
     )
     if sample is not None:
-        api.create_repo(SAMPLE_REPO, repo_type="dataset", exist_ok=True)
+        api.create_repo(sample_repo, repo_type="dataset", exist_ok=True)
         api.upload_folder(
-            repo_id=SAMPLE_REPO,
+            repo_id=sample_repo,
             repo_type="dataset",
             folder_path=sample,
             commit_message=f"Sample of {hub.REPO} at {revision}",
@@ -410,6 +412,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--workers", type=int, default=hub.READ_WORKERS, help="files read at once")
     parser.add_argument("--parts", type=int, default=8, help="all: thumbnail processes at once")
     parser.add_argument("--space", default=SPACE, help="publish: the Space to update")
+    parser.add_argument("--sample-repo", default=SAMPLE_REPO, help="publish: the dataset repo of the sample")
     parser.add_argument("--code-only", action="store_true", help="publish: send the code, not the sample")
     return parser
 
@@ -538,7 +541,9 @@ def _assemble(
 def _publish(
     api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
 ) -> None:  # pragma: no cover
-    publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+    publish(
+        api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision, args.sample_repo
+    )
 
 
 STEPS = {
