@@ -1,4 +1,4 @@
-"""The query encoder: microsoft/harrier-oss-v1-0.6b behind the corpus instruction, as the captions were embedded.
+"""The query encoder: microsoft/harrier-oss-v1-0.6b behind the corpus instruction, as for the captions.
 
 A query is L2-normalised like the captions, so a dot product is a cosine similarity. On the Space it runs on a
 ZeroGPU when one is free and on the CPU otherwise (``encoder.with_fallback``).
@@ -32,8 +32,10 @@ class HarrierEncoder:  # pragma: no cover - needs the model; the Space runs it o
         self.tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
         self.model = AutoModel.from_pretrained(MODEL, revision=REVISION, dtype=dtype).eval().to(device)
 
-    def __call__(self, query: str) -> np.ndarray:
-        batch = self.tokenizer([instructed(query)], max_length=MAX_TOKENS, truncation=True, return_tensors="pt")
+    def __call__(self, query: str) -> np.ndarray:  # noqa: D102 - see the class
+        batch = self.tokenizer(
+            [instructed(query)], max_length=MAX_TOKENS, truncation=True, return_tensors="pt"
+        )
         batch = batch.to(self.device)
         with self.torch.no_grad():
             vector = self.model(**batch).last_hidden_state[0, -1].float()

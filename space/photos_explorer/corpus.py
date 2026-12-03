@@ -1,4 +1,4 @@
-"""The photos as the explorer asks for them: the same questions as the corpus explorer's data, about photos.
+"""The photos as the explorer asks for them: the questions of the corpus explorer's data, about photos.
 
 A ``Corpus`` answers what is in a cell, which photos match a query vector, where the matches fall on the map,
 which places read alike, which of two queries a place leans to, and a random place. A photo counts once in a
@@ -9,7 +9,6 @@ licence and its most frequent platform.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -21,10 +20,21 @@ from photos_explorer.catalog import MODELS, Catalog
 
 RESOLUTIONS = (2, 3)  # the sample is drawn at H3 resolution 3; resolution 2 cells are its parents
 CANDIDATES = 2_000  # vector scores kept per search, before the best per photo
-PLATFORMS = ("flickr", "inaturalist", "mapillary", "wikimedia", "snapshotusa", "wildobs", "iwildcam", "wildlife_insights")
+PLATFORMS = (
+    "flickr",
+    "inaturalist",
+    "mapillary",
+    "wikimedia",
+    "snapshotusa",
+    "wildobs",
+    "iwildcam",
+    "wildlife_insights",
+)
 
 
-def _filter(frame: pl.DataFrame, platforms: Sequence[str] | None, licences: Sequence[str] | None) -> pl.DataFrame:
+def _filter(
+    frame: pl.DataFrame, platforms: Sequence[str] | None, licences: Sequence[str] | None
+) -> pl.DataFrame:
     """``frame`` restricted to the platforms and licences given; an empty or missing list keeps everything."""
     if platforms:
         frame = frame.filter(pl.col("platform").is_in(list(platforms)))
@@ -79,10 +89,14 @@ class Corpus:
             "photos": self.relevant,
         }
         self.languages: list[str] = (
-            self.sentences.group_by("license_name").len().sort(["len", "license_name"], descending=[True, False])
+            self.sentences.group_by("license_name")
+            .len()
+            .sort(["len", "license_name"], descending=[True, False])
         )["license_name"].to_list()
         # Caption vectors: row 2*i is photo i's Gemma caption, row 2*i+1 its LFM caption.
-        stacked = np.stack([self.catalog.vectors[m] for m in MODELS], axis=1).reshape(-1, self.catalog.vectors["gemma"].shape[1])
+        stacked = np.stack([self.catalog.vectors[m] for m in MODELS], axis=1).reshape(
+            -1, self.catalog.vectors["gemma"].shape[1]
+        )
         self.index = _unit(stacked).astype(np.float32)
         self._places = _cell_means(self.catalog.vectors, self.sentences["cell"].to_list())
         self._places_cells = sorted(self._places)
@@ -102,7 +116,8 @@ class Corpus:
         self, platforms: Sequence[str] = (), licences: Sequence[str] = (), resolution: int | None = None
     ) -> list[tuple]:
         """The map's layers for the photos the filters keep, one row per cell: ``(cell, photos, PCA colour or
-        None, most frequent licence, most frequent platform)``, most photos first."""
+        None, most frequent licence, most frequent platform)``, most photos first.
+        """
         resolution = self.resolution if resolution is None else resolution
         rows = _filter(self.sentences, platforms, licences)
         column = self.column(resolution)
@@ -117,10 +132,16 @@ class Corpus:
         }
         pca = self._pca if resolution == self.resolution and self.pca_scope(platforms, licences) else {}
         out = totals.join(top["license_name"], on="cell").join(top["platform"], on="cell")
-        out = out.with_columns(pca=pl.col("cell").map_elements(lambda c: pca.get(c), return_dtype=pl.String))
-        return out.sort("relevant", descending=True).select("cell", "relevant", "pca", "license_name", "platform").rows()
+        out = out.with_columns(pca=pl.col("cell").replace_strict(pca, default=None, return_dtype=pl.String))
+        return (
+            out.sort("relevant", descending=True)
+            .select("cell", "relevant", "pca", "license_name", "platform")
+            .rows()
+        )
 
-    def similar(self, cell: str, platforms: Sequence[str] = (), licences: Sequence[str] = (), k: int = 40) -> pl.DataFrame:
+    def similar(
+        self, cell: str, platforms: Sequence[str] = (), licences: Sequence[str] = (), k: int = 40
+    ) -> pl.DataFrame:
         """The ``k`` places the filters keep whose photos read most like ``cell``'s (``cell``, ``similarity``)."""
         if cell not in self._places:
             return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
@@ -154,7 +175,8 @@ class Corpus:
         licences: Sequence[str] | None = None,
     ) -> pl.DataFrame:
         """Per cell among the ``k`` best matches of either query: the best score there, and ``lean``, the
-        first's minus the second's; first-leaning first."""
+        first's minus the second's; first-leaning first.
+        """
 
         def best(vector: np.ndarray, name: str) -> tuple[pl.DataFrame, float]:
             hits = self.search(vector, k, platforms, licences)

@@ -46,7 +46,7 @@ def card(row: dict, thumb: bytes) -> str:
     platform = PLATFORMS.get(row["platform"], row["platform"])
     return (
         f'<article class="gx-card gx-photo">{score}'
-        f"<img class=\"gx-thumb\" alt=\"{escape(platform)} photo\" src=\"data:image/webp;base64,{image}\">"
+        f'<img class="gx-thumb" alt="{escape(platform)} photo" src="data:image/webp;base64,{image}">'
         f"<div>{captions}"
         f'<footer><span class="gx-badge gx-{escape(row["platform"])}">{escape(platform)}</span> '
         f"{_link(row['license_url'], row['license_name'])} · {_link(row['page'], row['credit'])}"
@@ -58,9 +58,11 @@ def cards(corpus: Corpus, rows: pl.DataFrame, empty: str = "No photo matches the
     """Every row of ``rows`` as a card (with its thumbnail from ``corpus``), or ``empty``."""
     if rows.height == 0:
         return f'<p class="gx-empty">{escape(empty)}</p>'
-    return '<div class="gx-cards">' + "".join(
-        card(row, corpus.thumb(row["row"])) for row in rows.iter_rows(named=True)
-    ) + "</div>"
+    return (
+        '<div class="gx-cards">'
+        + "".join(card(row, corpus.thumb(row["row"])) for row in rows.iter_rows(named=True))
+        + "</div>"
+    )
 
 
 def cell_header(info: dict, shown: int) -> str:

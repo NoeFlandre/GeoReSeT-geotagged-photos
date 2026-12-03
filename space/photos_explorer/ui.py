@@ -33,8 +33,12 @@ EXAMPLES = (
 K = 200  # matches shown by default
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No photo here matches these filters.</p>'
-NOT_SIMILAR = '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
-NO_SURPRISE = '<p class="gx-empty">No photo matches these filters, so there is nothing to surprise you with.</p>'
+NOT_SIMILAR = (
+    '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
+)
+NO_SURPRISE = (
+    '<p class="gx-empty">No photo matches these filters, so there is nothing to surprise you with.</p>'
+)
 SHOWN = 8  # closest photos listed per query in a comparison
 ASSETS = files("photos_explorer").joinpath("assets")
 LIBRARIES = (
@@ -68,7 +72,8 @@ def map_value(
     resolution: int | None = None,
 ) -> str:
     """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the search's cells of
-    matches; the selected cell and whether to fly to it; the places that read like it; and a comparison."""
+    matches; the selected cell and whether to fly to it; the places that read like it; and a comparison.
+    """
     resolution = corpus.resolution if resolution is None else resolution
     matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
     focused = selected if focus else None
@@ -171,9 +176,11 @@ class Explorer:
         if resolution != self.corpus.resolution:
             return map_value(self.corpus, platforms, licences, resolution=resolution), NOT_SIMILAR
         alike = self.corpus.similar(cell, platforms, licences)
-        one = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode())).group_by(
-            "cell", maintain_order=True
-        ).first()
+        one = (
+            self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
+            .group_by("cell", maintain_order=True)
+            .first()
+        )
         rows = alike.join(one, on="cell").sort("similarity", descending=True).rename({"similarity": "score"})
         info = self.corpus.cell_info(cell, platforms, licences) or {"relevant": 0}
         world = map_value(self.corpus, platforms, licences, selected=cell, similar=alike.rows())
@@ -307,7 +314,9 @@ def blocks(explorer: Explorer) -> gr.Blocks:
         scores = gr.State({})
         selected = gr.State(None)
         with gr.Row(elem_id="gx-hero"):
-            gr.Markdown("# GeoReSeT Photos Explorer\nWhat the land looks like, photo by photo, everywhere on Earth.")
+            gr.Markdown(
+                "# GeoReSeT Photos Explorer\nWhat the land looks like, photo by photo, everywhere on Earth."
+            )
             surprise = gr.Button("🎲 Surprise me", elem_id="gx-surprise", scale=0, variant="secondary")
         with gr.Row(elem_id="gx-search"):
             query = gr.Textbox(
