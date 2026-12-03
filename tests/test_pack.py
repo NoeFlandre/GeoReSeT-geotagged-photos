@@ -138,3 +138,16 @@ def test_pacer_spaces_requests_at_the_rate_it_is_given():
     for _ in range(3):
         pacer.wait()
     assert slept == [0.5, 0.5]
+
+
+def test_hub_fetch_reads_one_file_with_the_token_from_the_environment(monkeypatch):
+    seen = []
+
+    def fetch_bytes(path, token=None):
+        seen.append((path, token))
+        return b"x"
+
+    monkeypatch.setattr(hub, "fetch_bytes", fetch_bytes)
+    monkeypatch.setenv("HF_TOKEN", "t")
+    assert pack.hub_fetch("captions/a.parquet") == b"x"
+    assert seen == [("captions/a.parquet", "t")]
