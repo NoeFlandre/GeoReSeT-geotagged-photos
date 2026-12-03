@@ -82,8 +82,7 @@ def map_value(
     cell and whether to fly to it; the places that read like it; and a comparison.
     """
     resolution = corpus.resolution if resolution is None else resolution
-    scope = corpus.pca_scope(platforms, licences)
-    state = _state(corpus, platforms, licences, scope, scores, selected, focus, similar, resolution)
+    state = _state(corpus, platforms, licences, scores, selected, focus, similar, resolution)
     return json.dumps({**state, "compare": compare or []})
 
 
@@ -91,7 +90,6 @@ def _state(
     corpus: Corpus,
     platforms: Sequence[str],
     licences: Sequence[str],
-    scope: str | None,
     scores: Scores | None,
     selected: str | None,
     focus: bool,
@@ -102,13 +100,33 @@ def _state(
     return {
         "resolution": resolution,
         "cells": corpus.layers(platforms, licences, resolution),
-        "pca_scope": scope,
-        "pca_label": None if scope is None else "all photos",
+        "pca_label": pca_label(platforms, licences),
         "matches": _matches(corpus, scores, resolution),
         "selected": selected,
         "focus": selected if focus else None,
         "similar": similar or [],
     }
+
+
+def _names(names: list[str], last: str = "and") -> str:
+    """``names`` as a phrase: "a", "a and b", "a, b and c" (or ``last`` in place of "and")."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" {last} " + names[-1]
+
+
+def pca_label(platforms: Sequence[str], licences: Sequence[str]) -> str:
+    """What the PCA the filters show is of: the photos of its platforms, under its licences, or all photos."""
+    return _taken(platforms) + _under(licences) if platforms or licences else "all photos"
+
+
+def _taken(platforms: Sequence[str]) -> str:
+    """The photos of the platforms a filter keeps, as "a and b photos"; "photos" when it keeps them all."""
+    named = [views.PLATFORMS[p] for p in views.PLATFORMS if p in platforms]
+    return f"{_names(named)} photos" if named else "photos"
+
+
+def _under(licences: Sequence[str]) -> str:
+    """The licences a filter keeps, as " under a or b"; nothing when it keeps them all."""
+    return f" under {_names(list(licences), 'or')}" if licences else ""
 
 
 def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:

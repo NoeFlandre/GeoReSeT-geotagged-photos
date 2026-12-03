@@ -9,6 +9,7 @@ licence and its most frequent platform.
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from photos_explorer.catalog import MODELS, Catalog
 
 RESOLUTIONS = (2, 3)  # the sample is drawn at H3 resolution 3; resolution 2 cells are its parents
 CANDIDATES = 2_000  # vector scores kept per search, before the best per photo
+REDUCED_DIMS = 64  # principal axes each photo's caption vector is kept on, for the PCA of any filter
 PLATFORMS = (
     "flickr",
     "inaturalist",
@@ -49,19 +51,36 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
     return vectors / np.maximum(norms, 1e-12)
 
 
-def _pca_colours(means: np.ndarray) -> list[str]:
-    """Each row's three principal components, stretched over the 0-255 channels, as hex colours."""
+def _reduced(vectors: np.ndarray) -> np.ndarray:
+    """``vectors``, centred and projected on their first ``REDUCED_DIMS`` principal axes.
+
+    The scatter matrix is taken around the mean without a centred copy of every vector.
+    """
+    mean = vectors.mean(axis=0)
+    scatter = vectors.T @ vectors - len(vectors) * np.outer(mean, mean)
+    _, axes = np.linalg.eigh(scatter)  # ascending: the main axes are the last ones
+    kept = axes[:, ::-1][:, :REDUCED_DIMS]
+    return vectors @ kept - mean @ kept
+
+
+def pca_colours(means: np.ndarray) -> list[str]:
+    """Each row's first three principal components as a hex colour.
+
+    Each channel is stretched between its 2nd and 98th percentile. An axis points to where its largest loading
+    is positive, so that close filters get close colours; a flat axis stays at 0.
+    """
     centred = means - means.mean(axis=0)
-    _, _, parts = np.linalg.svd(centred, full_matrices=False)
-    coords = centred @ parts[:3].T
-    low, high = np.percentile(coords, 1, axis=0), np.percentile(coords, 99, axis=0)
-    channels = np.clip((coords - low) / np.maximum(high - low, 1e-12), 0, 1) * 255
-    return [f"#{int(r):02x}{int(g):02x}{int(b):02x}" for r, g, b in channels.round().astype(int)]
+    _, spread, axes = np.linalg.svd(centred, full_matrices=False)
+    axes = axes[:3] * (spread[:3, None] > 1e-6 * spread[0])
+    axes *= np.where(axes[np.arange(len(axes)), np.abs(axes).argmax(axis=1)] < 0, -1, 1)[:, None]
+    scores = np.pad(centred @ axes.T, ((0, 0), (0, 3 - len(axes))))
+    low, high = np.percentile(scores, [2, 98], axis=0)
+    channels = np.clip((scores - low) / np.where(high > low, high - low, 1), 0, 1) * 255
+    return [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in channels.round().astype(int)]
 
 
-def _cell_means(vectors: dict[str, np.ndarray], cells: list[str]) -> dict[str, np.ndarray]:
-    """The unit mean of both captions' vectors of the photos in each cell."""
-    mean = (vectors["gemma"] + vectors["lfm"]) / 2
+def _cell_means(mean: np.ndarray, cells: list[str]) -> dict[str, np.ndarray]:
+    """The unit mean of the photos' mean caption vectors (``mean``) in each cell."""
     groups: dict[str, list[int]] = {}
     for row, cell in enumerate(cells):
         groups.setdefault(cell, []).append(row)
@@ -74,12 +93,6 @@ _SIMILAR = {"cell": pl.String, "similarity": pl.Float32}
 def _no_places() -> pl.DataFrame:
     """No place is alike: an empty table of the similar places' columns."""
     return pl.DataFrame(schema=_SIMILAR)
-
-
-def _place_pca(places: dict[str, np.ndarray], cells: list[str]) -> dict[str, str]:
-    """The PCA colour of each place, from its mean caption vector."""
-    matrix = np.stack([places[c] for c in cells])
-    return dict(zip(cells, _pca_colours(matrix), strict=True))
 
 
 class Corpus:
@@ -113,18 +126,31 @@ class Corpus:
             -1, self.catalog.vectors["gemma"].shape[1]
         )
         self.index = _unit(stacked).astype(np.float32)
-        self._places = _cell_means(self.catalog.vectors, self.sentences["cell"].to_list())
+        both = (self.catalog.vectors["gemma"].astype(np.float32) + self.catalog.vectors["lfm"]) / 2
+        self._places = _cell_means(both, self.sentences["cell"].to_list())
         self._places_cells = sorted(self._places)
-        self._pca = _place_pca(self._places, self._places_cells)
+        self.reduced = _reduced(both).astype(np.float32)  # each photo's mean caption vector on the main axes
+        self.pca = functools.lru_cache(maxsize=64)(self._pca)
 
     def column(self, resolution: int | None = None) -> str:
         """The cell column of the sample at ``resolution``."""
         resolution = self.resolution if resolution is None else resolution
         return "cell" if resolution == self.resolution else f"cell_r{resolution}"
 
-    def pca_scope(self, platforms: Sequence[str], licences: Sequence[str]) -> str | None:
-        """'all' when no filter narrows the photos (the PCA then covers them all); ``None`` otherwise."""
-        return None if platforms or licences else "all"
+    def _pca(self, platforms: tuple[str, ...], licences: tuple[str, ...], resolution: int) -> pl.DataFrame:
+        """The PCA colour (``pca``) of each ``cell`` at ``resolution`` for the photos the filters keep.
+
+        It is the PCA of each place's mean reduced vector; there is no colour without two places.
+        """
+        column = self.column(resolution)
+        kept = _filter(self.sentences, platforms, licences).select("row", cell=column).sort("cell", "row")
+        groups = kept.group_by("cell", maintain_order=True).agg(n=pl.len())
+        if groups.height < 2:
+            return pl.DataFrame(schema={"cell": pl.String, "pca": pl.String})
+        counts = groups["n"].to_numpy()
+        starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+        means = np.add.reduceat(self.reduced[kept["row"].to_numpy()], starts, axis=0) / counts[:, None]
+        return pl.DataFrame({"cell": groups["cell"], "pca": pca_colours(means)})
 
     def layers(
         self, platforms: Sequence[str] = (), licences: Sequence[str] = (), resolution: int | None = None
@@ -146,9 +172,9 @@ class Corpus:
             .select(pl.col(column).alias("cell"), name)
             for name in ("license_name", "platform")
         }
-        pca = self._pca if resolution == self.resolution and self.pca_scope(platforms, licences) else {}
         out = totals.join(top["license_name"], on="cell").join(top["platform"], on="cell")
-        out = out.with_columns(pca=pl.col("cell").replace_strict(pca, default=None, return_dtype=pl.String))
+        pca = self.pca(tuple(sorted(platforms)), tuple(sorted(licences)), resolution)
+        out = out.join(pca, on="cell", how="left")
         return (
             out.sort("relevant", descending=True)
             .select("cell", "relevant", "pca", "license_name", "platform")
