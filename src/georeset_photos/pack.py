@@ -7,8 +7,9 @@ it replaces at once: the merge of the pull request is the step that swaps them, 
 the pull request and skips what it already holds. The iNaturalist embeddings and scores also get their
 `part-` names there (server-side copies, no upload).
 
-Reads of the Hub go through `hub.fetch_bytes`: one paced GET per file (`hub.PACER`), each file fetched once and
-packed from local memory. A pack is written under the job's work folder and deleted once its commit is sent.
+Reads of the Hub go through `hub.fetch_bytes`: one paced GET per file (`hub.PACER`), each file fetched once
+and packed from local memory. A pack is written under the job's work folder and deleted once its commit is
+sent.
 """
 
 from __future__ import annotations
