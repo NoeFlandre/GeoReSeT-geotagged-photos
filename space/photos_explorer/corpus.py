@@ -103,11 +103,6 @@ class Corpus:
             "revision": self.catalog.revision,
             "photos": self.relevant,
         }
-        self.languages: list[str] = (
-            self.sentences.group_by("license_name")
-            .len()
-            .sort(["len", "license_name"], descending=[True, False])
-        )["license_name"].to_list()
         # Caption vectors: row 2*i is photo i's Gemma caption, row 2*i+1 its LFM caption.
         stacked = np.stack([self.catalog.vectors[m] for m in MODELS], axis=1).reshape(
             -1, self.catalog.vectors["gemma"].shape[1]
@@ -126,34 +121,27 @@ class Corpus:
         """'all' when no filter narrows the photos (the PCA then covers them all); ``None`` otherwise."""
         return None if platforms else "all"
 
-    def layers(
-        self, platforms: Sequence[str] = (), resolution: int | None = None
-    ) -> list[tuple]:
-        """The map's layers for the photos the filters keep.
+    def layers(self, platforms: Sequence[str] = (), resolution: int | None = None) -> list[tuple]:
+        """The map's layers for the photos the platforms keep.
 
-        One row per cell: ``(cell, photos, PCA colour or None, most frequent licence, most frequent
-        platform)``, most photos first.
+        One row per cell: ``(cell, photos, PCA colour or None, most frequent platform)``, most photos first.
         """
         resolution = self.resolution if resolution is None else resolution
         rows = _filter(self.sentences, platforms)
         column = self.column(resolution)
         totals = rows.group_by(column).agg(relevant=pl.len()).rename({column: "cell"})
-        top = {
-            name: rows.group_by(column, name)
+        top = (
+            rows.group_by(column, "platform")
             .agg(n=pl.len())
-            .sort(["n", name], descending=[True, False])
+            .sort(["n", "platform"], descending=[True, False])
             .unique(column, keep="first", maintain_order=True)
-            .select(pl.col(column).alias("cell"), name)
-            for name in ("license_name", "platform")
-        }
-        pca = self._pca if resolution == self.resolution and self.pca_scope(platforms) else {}
-        out = totals.join(top["license_name"], on="cell").join(top["platform"], on="cell")
-        out = out.with_columns(pca=pl.col("cell").replace_strict(pca, default=None, return_dtype=pl.String))
-        return (
-            out.sort("relevant", descending=True)
-            .select("cell", "relevant", "pca", "license_name", "platform")
-            .rows()
+            .select(pl.col(column).alias("cell"), "platform")
         )
+        pca = self._pca if resolution == self.resolution and self.pca_scope(platforms) else {}
+        out = totals.join(top, on="cell").with_columns(
+            pca=pl.col("cell").replace_strict(pca, default=None, return_dtype=pl.String)
+        )
+        return out.sort("relevant", descending=True).select("cell", "relevant", "pca", "platform").rows()
 
     def similar(
         self, cell: str, platforms: Sequence[str] = (), k: int = 40

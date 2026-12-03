@@ -1,7 +1,7 @@
 """The app: a search bar with example queries and filters, then a world map beside a reading panel.
 
 Ported from the GeoReSeT Corpus Explorer (its ``space/explorer/ui.py``), with photos in place of sentences:
-the platforms replace the sources, the licences replace the languages, and each photo is a card with its
+the platforms replace the sources, and each photo is a card with its
 thumbnail and both captions. ``Explorer`` holds what the events do, as plain methods that take and return
 values, so they are tested without a browser; ``blocks`` lays them out, and ``launch`` serves them.
 """
@@ -308,7 +308,7 @@ def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown
 MAP = """<div class="gx-wrap"><div class="gx-map"></div>
 <div class="gx-layers" role="group" aria-label="Map colours">
 <button data-layer="density" class="on">Density</button><button data-layer="pca">PCA</button>
-<button data-layer="language">Licence</button><button data-layer="source">Platform</button></div>
+<button data-layer="source">Platform</button></div>
 <button class="gx-alike" hidden>Places like this</button>
 <div class="gx-legend"></div></div>"""
 
@@ -351,7 +351,6 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
                 html_template=MAP,
                 js_on_load=ASSETS.joinpath("map.js").read_text(),
                 head=LIBRARIES,
-                names={code: code for code in corpus.languages[:10]},
                 elem_id="gx-world",
                 scale=3,
             )
