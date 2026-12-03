@@ -15,6 +15,7 @@ sent.
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import time
@@ -42,9 +43,9 @@ Piece = tuple[list[Any], int]  # the operations that must share a commit, and th
 Fetch = Callable[[str], bytes]  # the bytes of one file of the dataset, by its repo path
 
 
-def hub_fetch(path: str) -> bytes:
-    """One file of the dataset from the Hub: paced and retried by hub.fetch_bytes."""
-    return hub.fetch_bytes(path, hf_token())
+def hub_fetch(path: str, revision: str = "main") -> bytes:
+    """One file of the dataset at a revision (a branch, or refs/pr/N): paced and retried by hub.fetch_bytes."""
+    return hub.fetch_bytes(path, hf_token(), revision=revision)
 
 
 def _read_all(fetch: Fetch, paths: list[str]) -> list[pa.Table]:
@@ -254,12 +255,13 @@ def run(
     revision: str,
     work: Path,
     *,
-    fetch: Fetch = hub_fetch,
+    fetch: Fetch | None = None,
     only_plan: bool = False,
     pause_s: float = PAUSE_S,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, int]:
     """Pack every family of `sources` at `revision`. Returns the packs per family (planned or written)."""
+    fetch = fetch or functools.partial(hub_fetch, revision=revision)
     report: dict[str, int] = {}
     for family in families(sources):
         runs, listings = plan(api, family, revision)
