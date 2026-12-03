@@ -2,11 +2,13 @@
 
 The Space cannot read single photos from the Hub (an image shard is one 40 MB row group), so it ships its own
 sample: a few hundred thousand openly licensed photos spread evenly over the Earth, each with a small WebP
-thumbnail, both captions, both caption embeddings and its landscape score. Built in three steps from one
-pinned revision of the dataset, on Grid'5000 CPU jobs:
+thumbnail, both captions, both caption embeddings and its landscape score. Built in steps from one pinned
+revision of the dataset, on Grid'5000 CPU jobs:
 
     plan      the photos of the sample, at most --per-cell per H3 cell     -> <out>/plan.parquet
     thumbs    the thumbnails of the planned photos of a part of the shards  -> <out>/thumbs/part-NNNNN.parquet
+    captions  both captions and both caption embeddings of the planned photos
+              -> <out>/captions/part-NNNNN.parquet, one part per job
     assemble  the files the Space reads                                     -> <out>/space/
     publish   the code of space/ to the Space, and the sample into its data/ folder
 
@@ -14,7 +16,12 @@ pinned revision of the dataset, on Grid'5000 CPU jobs:
 `thumbs.parquet` (the thumbnails, same order), `vectors-<model>.npy` (the caption embeddings, float16, same
 order) and `meta.json` (the revision and the counts).
 
-`all` runs the four steps in one job (`--parts` thumbnail processes at once). On Grid'5000:
+Only the image shards are read by name (`data/<platform>/shard-NNNNN.parquet`, from the `shard` column of
+the index): the derived tables are read by folder and joined on platform and photo_id, whatever their files
+are called.
+
+`all` runs every step in one job (`--parts` thumbnail processes at once, and the captions beside them). On
+Grid'5000:
 
     bash scripts/g5k/cpu_job.sh explorer all --revision <dataset commit> --workers 16
 """
@@ -24,6 +31,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -32,6 +40,7 @@ from typing import Any
 import h3
 import numpy as np
 import polars as pl
+import pyarrow.parquet as pq
 from PIL import Image, UnidentifiedImageError
 
 from georeset_photos import attribution, hub, layout, shards
@@ -137,18 +146,21 @@ def vectors(keys: pl.DataFrame, table: pl.DataFrame) -> np.ndarray:
     return np.asarray(joined["embedding"].to_list(), dtype=np.float16)
 
 
-# Reading the dataset at one revision. These functions are the only ones that know where a table of a shard
-# sits on the Hub, so a new layout of the derived tables changes them only.
+# Reading the dataset at one revision. Derived tables (scores, captions, caption embeddings) are read whole
+# folders at a time and joined on platform and photo_id, so any file layout of theirs works.
 
 
-def derived_path(folder: str, shard: str, model: str) -> str:
-    """The file of `folder` (captions, caption_embeddings) that matches an image shard."""
-    return f"{folder}/{model}/{shard}"
+# Each read of a file on the Hub is one GET request. The Hub's quota is shared by every job of the account, so
+# each process starts at most REQUESTS_PER_SECOND requests a second.
+REQUESTS_PER_SECOND = float(os.environ.get("EXPLORER_REQUESTS_PER_SECOND", "10"))
+_PACER = hub.Pacer(REQUESTS_PER_SECOND)
 
 
 def read(fs: HubFs, path: str, columns: list[str], revision: str) -> pl.DataFrame:
-    """Some columns of one Parquet file of the dataset at `revision`."""
-    return pl.DataFrame(hub.read_columns(fs, path, columns, revision=revision))
+    """Some columns of one Parquet file of the dataset at `revision`, in one paced GET."""
+    _PACER.wait()
+    data = hub.fetch_bytes(path, revision=revision)
+    return pl.DataFrame(pq.read_table(io.BytesIO(data), columns=columns))
 
 
 def read_matching(
@@ -197,15 +209,37 @@ def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> 
     return photos.select(KEYS).with_columns(thumb=pl.Series(thumbs, dtype=pl.Binary)).drop_nulls("thumb")
 
 
-def shard_extras(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
-    """Captions and caption embeddings of the `wanted` photos of one image shard."""
-    rows = wanted.select(KEYS)
+def _every(paths: list[str], part: tuple[int, int]) -> list[str]:
+    """The files of one part: every n-th file of the sorted list, so the parts read each file once."""
+    number, parts = part
+    return [p for k, p in enumerate(sorted(paths)) if k % parts == number]
+
+
+def merge_captions(frames: list[pl.DataFrame]) -> pl.DataFrame:
+    """One row per photo from the parts of the captions: the first value that is not null, of each column."""
+    return pl.concat(frames, how="diagonal").group_by(KEYS).agg(pl.all().drop_nulls().first())
+
+
+def read_captions(
+    fs: HubFs,
+    files: list[str],
+    keys: pl.DataFrame,
+    revision: str,
+    part: tuple[int, int] = (0, 1),
+    workers: int = hub.READ_WORKERS,
+) -> pl.DataFrame:
+    """The captions and caption embeddings of the `keys` photos held by the files of `part`, one row a photo.
+
+    Each caption folder is split between the parts, so `merge_captions` of all the parts is the whole set.
+    """
+    found = []
     for short, model in MODELS.items():
-        caption = read(fs, derived_path("captions", shard, model), [*KEYS, "caption"], revision)
-        vector = read(fs, derived_path("caption_embeddings", shard, model), [*KEYS, "embedding"], revision)
-        rows = rows.join(caption.rename({"caption": f"caption_{short}"}), on=KEYS, how="left")
-        rows = rows.join(vector.rename({"embedding": f"embedding_{short}"}), on=KEYS, how="left")
-    return rows
+        for folder, column in (("captions", "caption"), ("caption_embeddings", "embedding")):
+            paths = _every(_under(files, f"{folder}/{model}/"), part)
+            if paths:
+                table = read_matching(fs, paths, [column], keys, revision, workers)
+                found.append(table.rename({column: f"{column}_{short}"}))
+    return merge_captions(found) if found else keys.head(0).select(KEYS)
 
 
 def _write(frame: pl.DataFrame, path: Path) -> Path:
@@ -222,10 +256,14 @@ def run_thumbs(
     out: Path,
     workers: int = hub.READ_WORKERS,
 ) -> Path | None:
-    """The thumbnails and extras of the planned photos of the shards in `part`, as one Parquet file.
+    """The thumbnails of the planned photos of the image shards in `part`, as one Parquet file.
 
     `workers` shards are read at once. A part without planned photos writes nothing and returns None.
+    A part whose file exists is already done and is not read again, so a rerun resumes where it stopped.
     """
+    target = out / "thumbs" / f"part-{part[0]:05d}.parquet"
+    if target.exists():
+        return target
     todo = [
         s
         for s in sorted(plan_frame["shard"].unique().to_list())
@@ -236,16 +274,21 @@ def run_thumbs(
 
     def one(shard: str) -> pl.DataFrame:
         wanted = plan_frame.filter(pl.col("shard") == shard)
-        thumbs = shard_thumbs(fs, shard, wanted, revision)
-        return thumbs.join(shard_extras(fs, shard, wanted, revision), on=KEYS, how="left")
+        return shard_thumbs(fs, shard, wanted, revision)
 
-    return _write(pl.concat(hub.each(todo, one, workers)), out / "thumbs" / f"part-{part[0]:05d}.parquet")
+    return _write(pl.concat(hub.each(todo, one, workers)), target)
 
 
-def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out: Path) -> dict[str, int]:
-    """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json."""
-    photos = plan_frame.join(thumbs, on=KEYS, how="inner", maintain_order="left")
-    complete = pl.all_horizontal(pl.col(c).is_not_null() for c in thumbs.columns if c not in KEYS)
+def assemble(
+    plan_frame: pl.DataFrame, thumbs: pl.DataFrame, captions: pl.DataFrame, revision: str, out: Path
+) -> dict[str, int]:
+    """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json.
+
+    A planned photo without its thumbnail, a caption or a caption embedding is left out.
+    """
+    extras = thumbs.join(captions, on=KEYS, how="inner")
+    photos = plan_frame.join(extras, on=KEYS, how="inner", maintain_order="left")
+    complete = pl.all_horizontal(pl.col(c).is_not_null() for c in extras.columns if c not in KEYS)
     photos = photos.filter(complete)
     _write(photos.select(*KEYS, "thumb"), out / "thumbs.parquet")
     for short in MODELS:
@@ -263,6 +306,7 @@ def assemble(plan_frame: pl.DataFrame, thumbs: pl.DataFrame, revision: str, out:
 
 
 SPACE = "NoeFlandre/GeoReSeT-Photos-Explorer"
+SAMPLE_REPO = "NoeFlandre/GeoReSeT-Photos-Explorer-data"
 SPACE_HARDWARE = "zero-a10g"  # ZeroGPU
 SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
 # The files of the Space that come from space/ in this repository (its tests and tooling stay here).
@@ -270,8 +314,9 @@ SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
 
 
 def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str) -> None:
-    """Send the Space its code (replacing the old one) and, if given, the sample into data/.
+    """Send the Space its code (replacing the old one) and, if given, the sample to a dataset repo.
 
+    The sample is too big for a Space (1 GB), so it goes to SAMPLE_REPO and the Space downloads it at startup.
     The Space is created on the first run, public, with the Gradio SDK, and asked to run on ZeroGPU.
     """
     api.create_repo(space, repo_type="space", space_sdk="gradio", exist_ok=True)
@@ -285,18 +330,18 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
         commit_message="Code from GeoReSeT-geotagged-photos/space",
     )
     if sample is not None:
+        api.create_repo(SAMPLE_REPO, repo_type="dataset", exist_ok=True)
         api.upload_folder(
-            repo_id=space,
-            repo_type="space",
+            repo_id=SAMPLE_REPO,
+            repo_type="dataset",
             folder_path=sample,
-            path_in_repo="data",
             commit_message=f"Sample of {hub.REPO} at {revision}",
         )
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m georeset_photos explorer", description=__doc__)
-    parser.add_argument("step", choices=("plan", "thumbs", "assemble", "publish", "all"))
+    parser.add_argument("step", choices=(*STEPS, "all"))
     parser.add_argument("--revision", required=True, help="commit of the dataset to read")
     parser.add_argument(
         "--out", type=Path, default=work_root() / "explorer", help="work folder shared by the steps"
@@ -312,22 +357,61 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _files(api: Any, args: argparse.Namespace) -> list[str]:  # pragma: no cover
+    return api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
+
+
+def _plan(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
+    sample = build_plan(
+        fs,
+        _files(api, args),
+        args.revision,
+        args.per_cell,
+        wikimedia_sources(LANDMARKS_ATTRIBUTION),
+        args.workers,
+    )
+    _write(sample, args.out / "plan.parquet")
+
+
+def _thumbs(
+    _api: Any, fs: HubFs, args: argparse.Namespace, part: tuple[int, int]
+) -> None:  # pragma: no cover
+    run_thumbs(fs, pl.read_parquet(args.out / "plan.parquet"), part, args.revision, args.out, args.workers)
+
+
+def _captions(
+    api: Any, fs: HubFs, args: argparse.Namespace, part: tuple[int, int]
+) -> None:  # pragma: no cover
+    target = args.out / "captions" / f"part-{part[0]:05d}.parquet"
+    if target.exists():  # done by an earlier run of the job
+        return
+    keys = pl.read_parquet(args.out / "plan.parquet").select(KEYS)
+    _write(read_captions(fs, _files(api, args), keys, args.revision, part, args.workers), target)
+
+
+def _assemble(
+    _api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    plan_frame = pl.read_parquet(args.out / "plan.parquet")
+    thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
+    parts = sorted((args.out / "captions").glob("part-*.parquet"))
+    captions = merge_captions([pl.read_parquet(p) for p in parts])
+    print(json.dumps(assemble(plan_frame, thumbs, captions, args.revision, args.out / "space")), flush=True)
+
+
+def _publish(
+    api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+
+
+STEPS = {"plan": _plan, "thumbs": _thumbs, "captions": _captions, "assemble": _assemble, "publish": _publish}
+
+
 def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -> None:  # pragma: no cover
     """Run one step with the options of the command line, `part` for the thumbnails."""
     api, fs = hub.connect()
-    plan_path = args.out / "plan.parquet"
-    if step == "plan":
-        files = api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
-        sources = wikimedia_sources(LANDMARKS_ATTRIBUTION)
-        _write(build_plan(fs, files, args.revision, args.per_cell, sources, args.workers), plan_path)
-    elif step == "thumbs":
-        run_thumbs(fs, pl.read_parquet(plan_path), part, args.revision, args.out, args.workers)
-    elif step == "assemble":
-        thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
-        counts = assemble(pl.read_parquet(plan_path), thumbs, args.revision, args.out / "space")
-        print(json.dumps(counts), flush=True)
-    else:
-        publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+    STEPS[step](api, fs, args, part)
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
@@ -337,14 +421,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         _step(args, args.step, args.part)
         return
     _step(args, "plan")
-    with ProcessPoolExecutor(args.parts) as pool:
-        list(
-            pool.map(
-                _step,
-                [args] * args.parts,
-                ["thumbs"] * args.parts,
-                [(i, args.parts) for i in range(args.parts)],
-            )
-        )
+    with ProcessPoolExecutor(args.parts + 1) as pool:
+        jobs = [pool.submit(_step, args, "thumbs", (i, args.parts)) for i in range(args.parts)]
+        jobs.append(pool.submit(_step, args, "captions"))
+        for job in jobs:
+            job.result()
     _step(args, "assemble")
     _step(args, "publish")

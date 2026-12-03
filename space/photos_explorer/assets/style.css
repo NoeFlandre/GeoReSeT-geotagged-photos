@@ -1,26 +1,118 @@
-/* The page. Colours come from the --gp-* variables that theme.py defines from its constants. */
-.gp-hero h1 { font-size: 2rem; margin-bottom: 0.2rem; }
-.gp-hero p { color: var(--gp-muted); max-width: 70rem; }
-.gp-chip button { border-radius: 999px !important; }
-.gp-empty { color: var(--gp-muted); padding: 2rem 1rem; text-align: center; }
-.gp-detail { font-size: 0.95rem; }
-.gp-photo { display: flex; gap: 1rem; align-items: flex-start; }
-.gp-photo img { max-width: 384px; width: 40%; border-radius: 10px; border: 1px solid var(--gp-border); }
-.gp-credit, .gp-where { margin: 0.2rem 0; color: var(--gp-muted); }
-.gp-chips span {
-  display: inline-block; margin: 0.3rem 0.4rem 0.3rem 0; padding: 0.1rem 0.6rem;
-  border: 1px solid var(--gp-border); border-radius: 999px;
-  font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+/* Adapted from the GeoReSeT Corpus Explorer's style.css (GeoReSeT-Corpus main, 4851216). GeoReSeT explorers: dark showcase. Base #0b0e14, panels #131821, amber #ffb000, magenta #ff3d8b. */
+.gradio-container { max-width: 1600px !important; }
+
+#gx-hero { align-items: center; }
+#gx-hero h1 {
+  font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0;
+  background: linear-gradient(90deg, #fff3b0, #ffb000 40%, #ff3d8b);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-.gp-chips span:last-child { border-color: var(--gp-match); }
-.gp-captions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.6rem; }
-.gp-caption {
-  background: var(--gp-background); border: 1px solid var(--gp-border); border-radius: 10px;
-  padding: 0.8rem 1rem;
+#gx-hero p { color: #8b93a4; margin: 0.2rem 0 0; }
+
+#gx-chips { gap: 0.4rem; flex-wrap: wrap; align-items: center; }
+#gx-chips .gx-try-box { flex: 0 0 auto !important; min-width: 0 !important; }
+.gx-try { color: #8b93a4; font-size: 0.85rem; padding-right: 0.2rem; }
+
+/* Filters: sources as pills, beside the language picker and the number of matches. */
+#gx-filters { align-items: stretch; gap: 0.75rem; }
+#gx-sources .wrap { gap: 0.4rem; }
+#gx-sources label {
+  border-radius: 999px !important; border: 1px solid #232a36 !important; background: #0b0e14 !important;
+  padding: 0.3rem 0.8rem !important;
 }
-.gp-caption h4 { margin: 0; color: var(--gp-accent); }
-.gp-stats {
-  margin: 0.1rem 0 0.5rem; color: var(--gp-muted);
-  font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;
+#gx-sources label.selected { border-color: #ffb000 !important; box-shadow: 0 0 10px rgba(255, 176, 0, 0.3); }
+#gx-chips .gx-chip {
+  flex: 0 0 auto !important; min-width: 0 !important; border-radius: 999px; padding: 0.25rem 0.8rem;
+  background: #131821; border: 1px solid #232a36; color: #e6e8ee; font-weight: 500;
 }
-@media (max-width: 800px) { .gp-captions { grid-template-columns: 1fr; } }
+#gx-chips .gx-chip:hover { border-color: #ffb000; box-shadow: 0 0 12px rgba(255, 176, 0, 0.35); }
+
+#gx-world .gx-wrap { position: relative; }
+#gx-world .gx-map { height: 640px; border-radius: 14px; overflow: hidden; border: 1px solid #232a36; }
+
+/* MapLibre's zoom buttons, restyled: Gradio's own button rules would otherwise reshape them. */
+#gx-world .maplibregl-ctrl-group {
+  background: #131821 !important; border: 1px solid #232a36; border-radius: 10px; box-shadow: none !important;
+  overflow: hidden;
+}
+#gx-world .maplibregl-ctrl-group button {
+  width: 32px !important; height: 32px !important; min-width: 0 !important; padding: 0 !important; margin: 0 !important;
+  background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  display: block !important;
+}
+#gx-world .maplibregl-ctrl-group button + button { border-top: 1px solid #232a36 !important; }
+#gx-world .maplibregl-ctrl-group button:hover { background: #1c2330 !important; }
+#gx-world .maplibregl-ctrl-icon {
+  display: block !important; width: 100% !important; height: 100% !important; filter: invert(1);
+  background-repeat: no-repeat !important; background-position: center !important;
+}
+
+.gx-legend {
+  position: absolute; left: 12px; bottom: 12px; right: 60px; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 0.35rem 0.45rem; width: fit-content; padding: 0.35rem 0.7rem; border-radius: 14px;
+  background: rgba(11, 14, 20, 0.82); border: 1px solid #232a36; font-size: 0.75rem; color: #b9bfcc;
+  pointer-events: none;
+}
+.gx-ramp {
+  width: 90px; height: 8px; border-radius: 4px;
+  background: linear-gradient(90deg, #2a0a4a, #6a1b9a, #c2185b, #ff5a36, #ffb000, #fff3b0);
+}
+.gx-swatch { width: 10px; height: 10px; border-radius: 3px; margin-left: 0.3rem; }
+.gx-swatch.gx-round { border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+
+/* Layer switch and "Places like this", over the map. */
+.gx-layers {
+  position: absolute; top: 12px; left: 12px; display: flex; padding: 3px; gap: 2px; border-radius: 999px;
+  background: rgba(11, 14, 20, 0.85); border: 1px solid #232a36;
+}
+.gx-layers button, .gx-alike {
+  border: 0; border-radius: 999px; padding: 0.3rem 0.8rem; font: 600 0.8rem Inter, system-ui, sans-serif;
+  color: #b9bfcc; background: transparent; cursor: pointer;
+}
+.gx-layers button:hover { color: #e6e8ee; }
+.gx-layers button.on { background: #ffb000; color: #0b0e14; }
+.gx-alike {
+  position: absolute; top: 12px; right: 12px; background: rgba(11, 14, 20, 0.85); color: #22d3ee;
+  border: 1px solid #22d3ee; box-shadow: 0 0 12px rgba(34, 211, 238, 0.35);
+}
+.gx-alike[hidden] { display: none; }
+
+#gx-panel { padding: 0 0.25rem; }
+.gx-head h3 { margin: 0.25rem 0; font-size: 1.15rem; }
+.gx-head p { margin: 0.15rem 0; }
+.gx-muted, .gx-empty { color: #8b93a4; }
+.gx-empty { padding: 2rem 0; text-align: center; }
+.gx-cards { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.6rem; }
+.gx-card {
+  position: relative; background: #131821; border: 1px solid #232a36; border-radius: 12px; padding: 0.75rem 0.9rem;
+}
+.gx-card:hover { border-color: #3a4352; }
+.gx-text { margin: 0; font-size: 1rem; line-height: 1.45; padding-right: 3rem; }
+.gx-en { margin: 0.35rem 0 0; color: #b9bfcc; font-style: italic; line-height: 1.4; }
+.gx-card footer { margin-top: 0.5rem; font-size: 0.8rem; color: #8b93a4; }
+.gx-card a { color: #ffb000; }
+.gx-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.gx-first { color: #2dd4bf; }
+.gx-second { color: #ff3d8b; }
+.gx-score {
+  position: absolute; top: 0.7rem; right: 0.8rem; font-family: "JetBrains Mono", monospace; font-size: 0.8rem;
+  color: #ff3d8b; text-shadow: 0 0 8px rgba(255, 61, 139, 0.6);
+}
+.gx-badge { border-radius: 999px; padding: 0.05rem 0.5rem; font-weight: 600; color: #0b0e14; }
+.gx-flickr { background: #ffb000; }
+.gx-mapillary { background: #7ee787; }
+.gx-inaturalist { background: #79c0ff; }
+.gx-wikimedia { background: #d2a8ff; }
+.gx-snapshotusa { background: #ffd93d; }
+.gx-wildobs { background: #2ec4b6; }
+.gx-iwildcam { background: #f15bb5; }
+.gx-wildlife_insights { background: #a0c4ff; }
+
+@media (max-width: 900px) { #gx-world .gx-map { height: 420px; } }
+
+/* Photos: a thumbnail on each card, beside its captions. */
+.gx-photo { display: flex; gap: 0.8rem; align-items: flex-start; }
+.gx-photo > div { flex: 1; min-width: 0; }
+.gx-thumb { width: 144px; height: 108px; object-fit: cover; border-radius: 8px; flex: 0 0 auto; }
+.gx-model { color: #ffb000; font-weight: 600; margin-right: 0.3rem; }
+.gx-photo .gx-text { padding-right: 2.5rem; font-size: 0.92rem; }

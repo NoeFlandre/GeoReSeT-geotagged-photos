@@ -3,6 +3,8 @@ import json
 
 import numpy as np
 import polars as pl
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from fakes import FakeHub
 from photos_explorer.catalog import Catalog
@@ -173,7 +175,7 @@ def image_struct(data: bytes) -> dict:
 
 
 @pytest.fixture
-def repo(hub_root, write_table):
+def repo(hub_root, write_table, monkeypatch):
     shard = "flickr/shard-00000.parquet"
     keys = {"platform": ["flickr", "flickr"], "photo_id": ["1", "2"]}
     write_table(
@@ -202,7 +204,14 @@ def repo(hub_root, write_table):
             "url": ["x"] * 3,
         },
     )
-    return FakeHub(hub_root)
+    fake = FakeHub(hub_root)
+
+    # The explorer reads one GET per file: in the tests those are the fake hub's files.
+    def fetch(path: str, token: str | None = None, revision: str | None = None) -> bytes:
+        return (hub_root / path).read_bytes()
+
+    monkeypatch.setattr(explorer.hub, "fetch_bytes", fetch)
+    return fake
 
 
 def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
@@ -212,17 +221,14 @@ def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
     assert set(repo.revisions) == {REV}
 
 
-def test_the_derived_tables_of_a_shard_sit_next_to_it():
-    path = explorer.derived_path("captions", "flickr/shard-00007.parquet", "m")
-    assert path == "captions/m/flickr/shard-00007.parquet"
-
-
 def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
     plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
     explorer.run_thumbs(repo, plan, (0, 1), REV, tmp_path)
     explorer.run_thumbs(repo, plan, (1, 2), REV, tmp_path)
     thumbs = pl.read_parquet(tmp_path / "thumbs" / "*.parquet")
-    counts = explorer.assemble(plan, thumbs, REV, tmp_path / "space")
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    captions = explorer.read_captions(repo, files, plan.select(explorer.KEYS), REV)
+    counts = explorer.assemble(plan, thumbs, captions, REV, tmp_path / "space")
     assert counts == {"planned": 2, "photos": 1}
     photos = pl.read_parquet(tmp_path / "space" / "photos.parquet")
     assert photos.select("photo_id", "caption_gemma", "caption_lfm", "score_landscape", "credit").row(0) == (
@@ -237,8 +243,8 @@ def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
     meta = json.loads((tmp_path / "space" / "meta.json").read_text())
     assert meta == {"dataset": REPO, "revision": REV, "planned": 2, "photos": 1, "platforms": {"flickr": 1}}
     # The Space reads what assemble writes.
-    photo = Catalog(tmp_path / "space").photo(0)
-    assert (photo.photo_id, photo.captions["lfm"], photo.score) == ("1", "LFM3-VL-2B one", 0.5)
+    photo = Catalog(tmp_path / "space").photos.row(0, named=True)
+    assert (photo["photo_id"], photo["caption_lfm"], photo["score_landscape"]) == ("1", "LFM3-VL-2B one", 0.5)
 
 
 def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
@@ -276,7 +282,7 @@ def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     api = FakeSpaceApi()
     explorer.publish(api, tmp_path / "code", tmp_path / "sample", "me/space", REV)
     code, data = api.uploads
-    assert api.created == [("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})]
+    assert api.created[0] == ("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})
     assert api.hardware == [("me/space", "zero-a10g")]
     assert (code["repo_id"], code["repo_type"], code["folder_path"]) == (
         "me/space",
@@ -285,7 +291,8 @@ def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     )
     assert code["allow_patterns"] == explorer.SPACE_FILES
     assert code["delete_patterns"] == explorer.SPACE_FILES
-    assert (data["folder_path"], data["path_in_repo"]) == (tmp_path / "sample", "data")
+    assert data["repo_id"] == explorer.SAMPLE_REPO and data["repo_type"] == "dataset"
+    assert data["folder_path"] == tmp_path / "sample"
     assert REV in data["commit_message"]
 
 
@@ -293,3 +300,66 @@ def test_publish_without_a_sample_sends_only_the_code(tmp_path):
     api = FakeSpaceApi()
     explorer.publish(api, tmp_path / "code", None, "me/space", REV)
     assert len(api.uploads) == 1
+
+
+def test_a_part_already_written_is_not_read_again(repo, tmp_path):
+    plan = explorer.build_plan(repo, repo.list_repo_files(REPO, repo_type="dataset"), REV)
+    first = explorer.run_thumbs(repo, plan, (0, 1), REV, tmp_path)
+    assert first is not None
+    broken = FakeHub(tmp_path / "nothing")
+    assert explorer.run_thumbs(broken, plan, (0, 1), REV, tmp_path) == first
+    assert pl.read_parquet(first)["photo_id"].to_list() == ["1"]
+
+
+def test_every_part_takes_its_share_of_the_files():
+    assert explorer._every(["d", "a", "c", "b"], (1, 2)) == ["b", "d"]
+    assert explorer._every(["a", "b"], (0, 3)) == ["a"]
+
+
+def test_the_parts_of_the_captions_merge_into_the_whole(repo):
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    plan = explorer.build_plan(repo, files, REV)
+    keys = plan.select(explorer.KEYS)
+    whole = explorer.read_captions(repo, files, keys, REV)
+    parts = [explorer.read_captions(repo, files, keys, REV, part=(i, 2)) for i in range(2)]
+    merged = explorer.merge_captions(parts).sort(explorer.KEYS)
+    assert merged.equals(whole.sort(explorer.KEYS))
+    assert merged["caption_gemma"].to_list() == ["gemma-4-E4B-it one", "gemma-4-E4B-it two"]
+
+
+def test_a_part_without_files_of_its_own_returns_no_photos(repo):
+    files = repo.list_repo_files(REPO, repo_type="dataset")
+    keys = pl.DataFrame({"platform": ["flickr"], "photo_id": ["1"]})
+    empty = explorer.read_captions(repo, files, keys, REV, part=(5, 8))
+    assert empty.columns == explorer.KEYS and empty.height == 0
+
+
+def test_a_read_is_one_request_at_the_revision(repo, monkeypatch):
+    seen = []
+
+    def fetch(path: str, revision: str | None = None) -> bytes:
+        seen.append((path, revision))
+        return _parquet()
+
+    monkeypatch.setattr(explorer.hub, "fetch_bytes", fetch)
+    frame = explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
+    assert seen == [("index/part-00000.parquet", REV)]
+    assert frame.columns == ["platform"]
+
+
+def _parquet() -> bytes:
+    out = io.BytesIO()
+    pq.write_table(pa.table({"platform": ["flickr"]}), out)
+    return out.getvalue()
+
+
+def test_every_read_waits_for_the_pacer(repo, monkeypatch):
+    waits = []
+
+    class Recording:
+        def wait(self):
+            waits.append(True)
+
+    monkeypatch.setattr(explorer, "_PACER", Recording())
+    explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
+    assert waits == [True]

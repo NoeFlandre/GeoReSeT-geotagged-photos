@@ -1,68 +1,107 @@
-"""The HTML of the photo panels. Every text from the data is escaped, and only web links are kept."""
+"""What the app shows as HTML: photo cards and the headers above them, as the corpus explorer shows sentences.
 
-from __future__ import annotations
+Every text from the data is escaped, and only ``http(s)`` links are kept. Thumbnails are inlined, so a card
+needs no other request.
+"""
 
 import base64
-import re
 from html import escape
 
-from PIL import Image
+import polars as pl
 
-from photos_explorer.catalog import Catalog, Photo
+from photos_explorer.corpus import Corpus
 
-CAPTIONERS = {"gemma": "Gemma 4 E4B", "lfm": "LFM3-VL 2B"}
-EMPTY = "<div class='gp-empty'>Click the map, search, or press <b>Surprise me</b> to see a photo here.</div>"
-
-
-def link(url: str, text: str) -> str:
-    """`text` (already HTML) linked to `url` in a new tab, or `text` alone when `url` is not a web link."""
-    if not re.match(r"https?://", url):
-        return text
-    return f'<a href="{escape(url)}" target="_blank" rel="noopener">{text}</a>'
-
-
-def stats(text: str) -> tuple[int, int]:
-    """Words (between spaces) and sentences (ending with . ! or ?, or the last one) of a caption."""
-    words = len(text.split())
-    ends = len(re.findall(r"[.!?](?=\s|$)", text.strip()))
-    tail = 1 if text.strip() and not re.search(r"[.!?]$", text.strip()) else 0
-    return words, ends + tail
+PLATFORMS = {
+    "flickr": "Flickr",
+    "mapillary": "Mapillary",
+    "inaturalist": "iNaturalist",
+    "wikimedia": "Wikimedia",
+    "snapshotusa": "Snapshot USA",
+    "wildobs": "WildObs",
+    "iwildcam": "iWildCam",
+    "wildlife_insights": "Wildlife Insights",
+}
+CAPTIONERS = {"caption_gemma": "Gemma 4 E4B", "caption_lfm": "LFM3-VL 2B"}
 
 
-def _count(n: int, unit: str) -> str:
-    return f"{n} {unit}" + ("" if n == 1 else "s")
+def _link(url: str | None, text: str) -> str:
+    if url and url.startswith(("https://", "http://")):
+        return f'<a href="{escape(url)}" target="_blank" rel="noopener nofollow">{escape(text)}</a>'
+    return escape(text)
 
 
-def credit(photo: Photo) -> str:
-    """Who took the photo (linked to its page) and its license (linked to the license)."""
-    return f"{link(photo.page, escape(photo.credit))} · {link(photo.license_url, escape(photo.license_name))}"
+def count(n: int, unit: str) -> str:
+    """``1 photo``, ``1,204 photos``."""
+    return f"{n:,} {unit}{'' if n == 1 else 's'}"
 
 
-def _caption(model: str, text: str) -> str:
-    words, sentences = stats(text)
+def card(row: dict, thumb: bytes) -> str:
+    """One photo: its thumbnail, both captions, its platform, licence and credit, with a link to its page."""
+    image = base64.b64encode(thumb).decode()
+    score = f'<span class="gx-score">{row["score"]:.2f}</span>' if row.get("score") is not None else ""
+    captions = "".join(
+        f'<p class="gx-text"><b class="gx-model">{name}</b> {escape(row[key] or "")}</p>'
+        for key, name in CAPTIONERS.items()
+    )
+    platform = PLATFORMS.get(row["platform"], row["platform"])
     return (
-        f"<div class='gp-caption'><h4>{CAPTIONERS[model]}</h4>"
-        f"<p class='gp-stats'>{_count(words, 'word')} · {_count(sentences, 'sentence')}</p>"
-        f"<p>{escape(text)}</p></div>"
+        f'<article class="gx-card gx-photo">{score}'
+        f'<img class="gx-thumb" alt="{escape(platform)} photo" src="data:image/webp;base64,{image}">'
+        f"<div>{captions}"
+        f'<footer><span class="gx-badge gx-{escape(row["platform"])}">{escape(platform)}</span> '
+        f"{_link(row['license_url'], row['license_name'])} · {_link(row['page'], row['credit'])}"
+        f"</footer></div></article>"
     )
 
 
-def detail(photo: Photo, thumb: bytes, agreement: float, match: float | None = None) -> str:
-    """One photo: its thumbnail, credit and scores, then its two captions side by side."""
-    score = "no landscape score" if photo.score is None else f"landscape score {photo.score:.2g}"
-    chips = [score, f"captions agree {agreement:.2f}"] + ([f"match {match:.2f}"] if match is not None else [])
-    where = f"{escape(photo.platform)} · {photo.lat:.4f}, {photo.lon:.4f}"
-    image = f"data:image/webp;base64,{base64.b64encode(thumb).decode()}"
-    alt = f"A photo from {escape(photo.platform)}"
+def cards(corpus: Corpus, rows: pl.DataFrame, empty: str = "No photo matches these filters.") -> str:
+    """Every row of ``rows`` as a card (with its thumbnail from ``corpus``), or ``empty``."""
+    if rows.height == 0:
+        return f'<p class="gx-empty">{escape(empty)}</p>'
     return (
-        f"<div class='gp-detail'><div class='gp-photo'><img src='{image}' alt='{alt}'>"
-        f"<div><p class='gp-credit'>{credit(photo)}</p><p class='gp-where'>{where}</p>"
-        f"<p class='gp-chips'>{''.join(f'<span>{c}</span>' for c in chips)}</p></div></div>"
-        f"<div class='gp-captions'>{''.join(_caption(m, t) for m, t in photo.captions.items())}</div></div>"
+        '<div class="gx-cards">'
+        + "".join(card(row, corpus.thumb(row["row"])) for row in rows.iter_rows(named=True))
+        + "</div>"
     )
 
 
-def gallery(catalog: Catalog, indices: list[int]) -> list[tuple[Image.Image, str]]:
-    """Each photo's thumbnail with its credit and license, for a gallery."""
-    photos = [catalog.photo(i) for i in indices]
-    return [(catalog.image(p.index), f"{p.credit} · {p.license_name}") for p in photos]
+def cell_header(info: dict, shown: int) -> str:
+    """Above a cell's photos: how many it has, per platform, and how many are shown."""
+    parts = [f"{PLATFORMS[p]} {info[p]:,}" for p in PLATFORMS if info.get(p)]
+    return (
+        f'<div class="gx-head"><h3>{count(info["relevant"], "photo")} in this cell</h3>'
+        f'<p>{" · ".join(parts)}</p><p class="gx-muted">Showing {count(shown, "photo")}.</p></div>'
+    )
+
+
+def results_header(query: str, hits: int, cells: int) -> str:
+    """Above the search results."""
+    return (
+        f'<div class="gx-head"><h3>“{escape(query)}”</h3>'
+        f'<p class="gx-muted">{count(hits, "closest photo")} in {count(cells, "place")}, best first. '
+        "Click a glowing cell to see its photos.</p></div>"
+    )
+
+
+def compare_header(first: str, second: str, places: int) -> str:
+    """Above a comparison: the two queries in their map colours."""
+    return (
+        f'<div class="gx-head"><h3><span class="gx-first">“{escape(first)}”</span> vs '
+        f'<span class="gx-second">“{escape(second)}”</span></h3>'
+        f'<p class="gx-muted">{count(places, "place")} matched either. Each is coloured by the one it leans '
+        "to, brighter the stronger. Below, the closest photos to each.</p></div>"
+    )
+
+
+def columns(left: str, right: str) -> str:
+    """Two blocks side by side."""
+    return f'<div class="gx-columns"><div>{left}</div><div>{right}</div></div>'
+
+
+def similar_header(info: dict, places: int) -> str:
+    """Above the places that read like the selected one."""
+    return (
+        f'<div class="gx-head"><h3>{count(places, "place")} that read alike</h3>'
+        f'<p class="gx-muted">Closest to this cell ({count(info["relevant"], "photo")}) by the mean of their '
+        "captions' vectors. They glow cyan on the map; click one to see its photos.</p></div>"
+    )

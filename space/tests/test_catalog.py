@@ -12,22 +12,6 @@ def test_a_catalog_holds_the_photos_of_its_folder(sample):
     assert catalog.revision == "abc"
 
 
-def test_a_photo_carries_its_captions_and_credit(sample):
-    photo = Catalog(sample).photo(2)
-    assert (photo.platform, photo.photo_id, photo.lat, photo.lon) == ("inaturalist", "2", -33.86, 151.2)
-    assert photo.captions == {"gemma": "A beach at dawn.", "lfm": "Sand and sea."}
-    assert (photo.license_name, photo.credit, photo.page) == (
-        "CC BY-NC",
-        "Author on iNaturalist",
-        "https://example.org/2",
-    )
-    assert photo.score == 0.9
-
-
-def test_a_photo_without_a_score_has_none(sample):
-    assert Catalog(sample).photo(3).score is None
-
-
 def test_a_thumbnail_is_webp_bytes(sample):
     assert Catalog(sample).thumb(0)[8:12] == b"WEBP"
 

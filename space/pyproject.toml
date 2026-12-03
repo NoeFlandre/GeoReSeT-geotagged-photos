@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
+    "h3>=4.1.0",
     "gradio==6.33.0",
     "huggingface-hub>=1.0.0",
     "numpy>=2.0.0",
@@ -17,16 +18,18 @@ dependencies = [
 [dependency-groups]
 # What the Space adds on ZeroGPU: the query encoder. Tests replace it with a fake.
 gpu = [
-    "spaces>=0.53.0",
+    "spaces==0.52.1",
     "torch==2.13.0",  # the newest PyTorch that ZeroGPU supports
     "transformers>=4.57.0",
 ]
 dev = [
+    "pylint>=4.0.0",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "radon>=6.0.1",
     "ruff>=0.17.2",
     "ty>=0.0.91",
+    "vulture>=2.16",
 ]
 
 [tool.uv]
@@ -38,6 +41,17 @@ extend = "../pyproject.toml"
 
 [tool.ruff.lint.extend-per-file-ignores]
 "tests/**" = ["S101"]
+
+[tool.vulture]
+paths = ["photos_explorer", "tests", "app.py"]
+min_confidence = 60
+
+[tool.pylint.similarities]
+min-similarity-lines = 4
+ignore-comments = true
+ignore-docstrings = true
+ignore-imports = true
+ignore-signatures = true
 
 [tool.pytest.ini_options]
 pythonpath = [".", "tests"]

@@ -39,7 +39,7 @@ described each photo in a paragraph.
 The sample keeps at most 24 photos per [H3](https://h3geo.org) cell of resolution 3 (about 12,000 km²), one of each
 platform before a second of any, drawn with a fixed seed from one pinned revision of the dataset. Each photo comes
 with a WebP thumbnail (at most 384 px), both captions, the embeddings of both captions and its landscape score.
-The sample is built on [Grid'5000](https://www.grid5000.fr) by `python -m georeset_photos explorer` in the
+The sample (about 3.6 GB) is in the dataset repo [NoeFlandre/GeoReSeT-Photos-Explorer-data](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Photos-Explorer-data), which the Space downloads at startup. The sample is built on [Grid'5000](https://www.grid5000.fr) by `python -m georeset_photos explorer` in the
 [code repository](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos).
 
 A search embeds the query with [microsoft/harrier-oss-v1-0.6b](https://huggingface.co/microsoft/harrier-oss-v1-0.6b),
