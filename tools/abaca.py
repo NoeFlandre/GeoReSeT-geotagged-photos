@@ -68,7 +68,6 @@ class Gpu:
 
     site: str
     cluster: str
-    gpu_model: str
     gpu_mem_mb: int
     node: str
     busy: bool
@@ -107,11 +106,8 @@ def _ssh(site: str, command: str) -> subprocess.CompletedProcess[str]:
 
 
 def _record(block: str) -> tuple[dict[str, str], dict[str, str]]:
-    fields: dict[str, str] = {}
-    for line in block.splitlines():
-        key, sep, value = line.partition(": ")
-        if sep:
-            fields[key.strip()] = value.strip()
+    pairs = (line.partition(": ") for line in block.splitlines())
+    fields = {key.strip(): value.strip() for key, sep, value in pairs if sep}
     props = dict(PROPERTY.findall(fields.get("properties", "")))
     return fields, props
 
@@ -165,7 +161,6 @@ def parse_gpus(text: str, site: str, nodesets: Iterable[str] = NODESETS) -> list
         Gpu(
             site,
             props.get("cluster", ""),
-            props["gpu_model"],
             int(props.get("gpu_mem") or 0),
             node,
             (node, gpu) in busy,

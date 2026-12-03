@@ -11,7 +11,7 @@ import pytest
 from tools import abaca
 from tools.abaca import Gpu, Job, Pacer, StagingError
 
-BASE_GPU = Gpu("nancy", "granite", "RTX PRO 6000", 97887, "n1", False, True, 8, 0)
+BASE_GPU = Gpu("nancy", "granite", 97887, "n1", False, True, 8, 0)
 
 
 def core(
@@ -67,8 +67,8 @@ def test_parse_gpus_counts_gpus_not_core_records() -> None:
     records = gpu_cores("n1", "1", busy=True) + gpu_cores("n1", "2")
     gpus = abaca.parse_gpus("\n".join(records), "nancy", nodesets={"granite"})
     assert gpus == [
-        Gpu("nancy", "granite", "RTX PRO 6000", 97887, "n1", True, True, 8, 0),
-        Gpu("nancy", "granite", "RTX PRO 6000", 97887, "n1", False, True, 8, 0),
+        Gpu("nancy", "granite", 97887, "n1", True, True, 8, 0),
+        Gpu("nancy", "granite", 97887, "n1", False, True, 8, 0),
     ]
 
 
@@ -77,7 +77,7 @@ def test_parse_gpus_skips_other_nodesets_and_marks_dead_gpus() -> None:
     other = gpu_cores("n2", "2", cluster="graphique")
     gpus = abaca.parse_gpus("\n".join(dead + other), "nancy", nodesets={"granite"})
     assert gpus == [
-        Gpu("nancy", "granite", "RTX PRO 6000", 97887, "n1", False, False, 0, 0),
+        Gpu("nancy", "granite", 97887, "n1", False, False, 0, 0),
     ]
 
 
@@ -258,6 +258,23 @@ def test_scratch_dir_is_removed_even_when_the_job_fails(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="boom"), abaca.scratch_dir(scratch):
         boom()
     assert not scratch.exists()
+
+
+def test_gather_pulls_each_site_into_the_destination_frontend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def fake_ssh(site: str, command: str) -> subprocess.CompletedProcess[str]:
+        calls.append((site, command))
+        return completed()
+
+    monkeypatch.setattr(abaca, "_ssh", fake_ssh)
+    abaca.gather(["nancy", "rennes"], "sophia", "out/run", "out/all")
+    assert calls == [
+        ("sophia", abaca.gather_line("nancy", "out/run", "out/all")),
+        ("sophia", abaca.gather_line("rennes", "out/run", "out/all")),
+    ]
 
 
 def test_gather_removes_each_source_only_after_a_verified_pull(
