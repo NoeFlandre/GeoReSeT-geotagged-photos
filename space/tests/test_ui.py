@@ -1,0 +1,103 @@
+import numpy as np
+import pytest
+
+from photos_explorer import ui
+from photos_explorer.corpus import Corpus
+from photos_explorer.encoder import with_fallback
+
+CELL_A = "831fb4fffffffff"
+
+
+def fake_encode(query: str) -> np.ndarray:
+    """Maps each word of the query to a basis vector: photo 0 for 'a', photo 3 for 'd', and so on."""
+    vectors = {"a": [1.0, 0, 0, 0], "b": [0, 1.0, 0, 0], "c": [0, 0, 1.0, 0], "d": [0, 0, 0, 1.0]}
+    return np.array(vectors.get(query.strip(), [0.5, 0.5, 0.5, 0.5]), dtype=np.float32)
+
+
+@pytest.fixture
+def explorer(sample):
+    return ui.Explorer(Corpus(sample), fake_encode, np.random.default_rng(0))
+
+
+def test_a_search_shows_the_matching_photos_as_cards_and_glows_their_cells(explorer):
+    world, panel, scores = explorer.search("a", [], [])
+    assert "gx-photo" in panel and "A river. Trees." in panel
+    assert "data:image/webp;base64," in panel
+    assert scores and max(scores, key=scores.get) == 0
+    assert '"matches"' in world
+
+
+def test_an_empty_search_asks_for_a_description(explorer):
+    _, panel, scores = explorer.search("   ", [], [])
+    assert "Type what a place looks like" in panel and scores == {}
+
+
+def test_a_comparison_shows_both_queries_and_their_closest_photos(explorer):
+    world, panel, scores = explorer.run("a", "d", [], [])
+    assert "vs" in panel and panel.count("gx-photo") >= 2
+    assert scores == {}
+    assert '"compare"' in world
+
+
+def test_a_click_shows_the_cell_and_its_photos(explorer):
+    world, panel = explorer.pick(CELL_A, {}, [], [])
+    assert "2 photos in this cell" in panel
+    assert '"selected": "831fb4fffffffff"' in world
+
+
+def test_a_click_on_an_empty_place_says_so(explorer):
+    _, panel = explorer.pick("8000000ffffffff", {}, [], [])
+    assert "No photo here matches" in panel
+
+
+def test_places_like_this_lists_the_alike_places_with_a_photo_each(explorer):
+    world, panel = explorer.similar(CELL_A, [], [])
+    assert "that read alike" in panel
+    assert '"similar"' in world
+
+
+def test_places_like_this_is_only_at_the_maps_own_detail(explorer):
+    _, panel = explorer.similar(CELL_A, [], [], resolution=2)
+    assert "pick it to use them" in panel
+
+
+def test_surprise_flies_to_a_place_and_selects_it(explorer):
+    world, panel, scores, cell = explorer.surprise([], [])
+    assert cell is not None and f'"focus": "{cell}"' in world
+    assert scores == {}
+
+
+def test_surprise_with_nothing_to_show_says_so(explorer):
+    _, panel, _, cell = explorer.surprise(["wildobs"], [])
+    assert cell is None and "nothing to surprise you with" in panel
+
+
+def test_clear_drops_the_search_selection_and_boxes(explorer):
+    world, panel, scores, selected, query, other = explorer.clear([], [])
+    assert panel == ui.HINT and scores == {} and selected is None and query == "" and other == ""
+
+
+def test_refresh_reruns_the_last_search_under_the_new_filters(explorer):
+    _, panel, _ = explorer.refresh("a", "", None, ["mapillary"], [])
+    assert "gx-photo" in panel and "Mapillary" in panel
+
+
+def test_refresh_with_nothing_to_redo_keeps_the_panel(explorer):
+    _, panel, _ = explorer.refresh("", "", None, [], [])
+    assert panel is not None
+
+
+def test_the_fallback_encoder_runs_when_the_gpu_fails():
+    calls, warned = [], []
+
+    def failing(query):
+        raise RuntimeError("no GPU")
+
+    def cpu(query):
+        calls.append(query)
+        return np.array([1.0], dtype=np.float32)
+
+    encode = with_fallback(failing, lambda: cpu, warn=warned.append)
+    assert encode("a").tolist() == [1.0]
+    assert encode("b").tolist() == [1.0]
+    assert calls == ["a", "b"] and len(warned) == 2
