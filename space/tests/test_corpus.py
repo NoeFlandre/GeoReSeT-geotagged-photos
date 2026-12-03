@@ -111,3 +111,15 @@ def test_a_query_is_embedded_behind_the_corpus_instruction():
     from photos_explorer.search import INSTRUCTION, instructed
 
     assert instructed("  rice terraces ") == INSTRUCTION + "rice terraces"
+
+
+def test_zoom_picks_the_detail_size(corpus):
+    from photos_explorer.corpus import resolution_for_zoom
+
+    assert resolution_for_zoom(1.0) == 2 and resolution_for_zoom(3.0) == 3
+    assert resolution_for_zoom(4.0) == 4 and resolution_for_zoom(5.0) == 5 and resolution_for_zoom(9.0) == 6
+
+
+def test_a_cell_lists_at_most_a_random_few_photos(corpus):
+    rows = corpus.sample_in_cell(CELL_A, np.random.default_rng(0))
+    assert rows.height == 2  # the fixture's cell has two photos: all of them are listed

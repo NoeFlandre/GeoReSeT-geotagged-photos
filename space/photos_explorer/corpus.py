@@ -60,6 +60,18 @@ def _pca_colours(means: np.ndarray) -> list[str]:
 _SIMILAR = {"cell": pl.String, "similarity": pl.Float32}
 
 
+ZOOM_TO_RESOLUTION = ((2.5, 2), (3.5, 3), (4.5, 4), (5.5, 5))  # map zoom below which each Detail size is shown
+SHOWN_PER_CELL = 24  # photos listed for a cell: a coarse cell has many, so a random few are shown
+
+
+def resolution_for_zoom(zoom: float) -> int:
+    """The Detail size for a map zoom: coarser when zoomed out, finer when zoomed in."""
+    for limit, resolution in ZOOM_TO_RESOLUTION:
+        if zoom < limit:
+            return resolution
+    return max(RESOLUTIONS)
+
+
 def _no_places() -> pl.DataFrame:
     """No place is alike: an empty table of the similar places' columns."""
     return pl.DataFrame(schema=_SIMILAR)
@@ -217,6 +229,13 @@ class Corpus:
         info = {"relevant": rows.height}
         info.update({p: rows.filter(pl.col("platform") == p).height for p in PLATFORMS})
         return info
+
+    def sample_in_cell(self, cell: str, rng: np.random.Generator, platforms: Sequence[str] = (), resolution: int | None = None) -> pl.DataFrame:
+        """Up to ``SHOWN_PER_CELL`` photos of ``cell``, drawn at random: a coarse cell has many."""
+        rows = self.in_cell(cell, platforms, resolution)
+        if rows.height <= SHOWN_PER_CELL:
+            return rows
+        return rows[np.sort(rng.choice(rows.height, size=SHOWN_PER_CELL, replace=False)).tolist()]
 
     def in_cell(
         self,
