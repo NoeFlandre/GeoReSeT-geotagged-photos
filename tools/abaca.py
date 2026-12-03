@@ -143,14 +143,17 @@ def read_pools(sites: Sequence[str], nodesets: Iterable[str] = NODESETS) -> list
     return pools
 
 
+def _has_room(pool: Pool, free: int, min_mem_mb: int) -> bool:
+    return pool.gpu_mem_mb >= min_mem_mb and free > 0
+
+
 def _best_open(
     pools: Sequence[Pool],
     free: Sequence[int],
     min_mem_mb: int,
 ) -> int | None:
     """Return the index of the open pool with most free GPUs, or None if all full."""
-    fits = [pool.gpu_mem_mb >= min_mem_mb for pool in pools]
-    open_pools = [i for i in range(len(pools)) if fits[i] and free[i] > 0]
+    open_pools = [i for i, p in enumerate(pools) if _has_room(p, free[i], min_mem_mb)]
     if not open_pools:
         return None
     return max(open_pools, key=lambda index: free[index])
