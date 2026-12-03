@@ -322,3 +322,15 @@ def test_a_part_without_files_of_its_own_returns_no_photos(repo):
     keys = pl.DataFrame({"platform": ["flickr"], "photo_id": ["1"]})
     empty = explorer.read_captions(repo, files, keys, REV, part=(5, 8))
     assert empty.columns == explorer.KEYS and empty.height == 0
+
+
+def test_every_read_waits_for_the_pacer(repo, monkeypatch):
+    waits = []
+
+    class Recording:
+        def wait(self):
+            waits.append(True)
+
+    monkeypatch.setattr(explorer, "_PACER", Recording())
+    explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
+    assert waits == [True]
