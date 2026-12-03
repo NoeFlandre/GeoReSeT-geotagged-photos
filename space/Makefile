@@ -1,4 +1,4 @@
-.PHONY: check lint dead-code duplicates type test crap requirements
+.PHONY: check lint dead-code duplicates type test crap 
 
 check: lint type test crap
 
@@ -21,6 +21,3 @@ test:
 crap: test
 	uv run python ../tools/crap.py coverage.json 6
 
-# The Space installs requirements.txt: the app and the GPU group, pinned by uv.lock.
-requirements:
-	uv export --no-dev --group gpu --no-hashes --no-emit-project -o requirements.txt
