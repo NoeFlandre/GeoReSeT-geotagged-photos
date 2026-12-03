@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import spaces
+from huggingface_hub import snapshot_download
 
 from photos_explorer import theme
 from photos_explorer.app import build
@@ -12,7 +13,8 @@ from photos_explorer.catalog import Catalog
 from photos_explorer.explore import Explorer
 from photos_explorer.search import HarrierEncoder, Search
 
-DATA = Path(os.environ.get("EXPLORER_DATA", Path(__file__).parent / "data"))
+SAMPLE_REPO = "NoeFlandre/GeoReSeT-Photos-Explorer-data"
+DATA = Path(os.environ.get("EXPLORER_DATA") or snapshot_download(SAMPLE_REPO, repo_type="dataset"))
 
 catalog = Catalog(DATA)
 encoder = HarrierEncoder()

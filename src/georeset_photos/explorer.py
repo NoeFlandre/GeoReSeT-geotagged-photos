@@ -306,6 +306,7 @@ def assemble(
 
 
 SPACE = "NoeFlandre/GeoReSeT-Photos-Explorer"
+SAMPLE_REPO = "NoeFlandre/GeoReSeT-Photos-Explorer-data"
 SPACE_HARDWARE = "zero-a10g"  # ZeroGPU
 SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
 # The files of the Space that come from space/ in this repository (its tests and tooling stay here).
@@ -313,8 +314,9 @@ SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
 
 
 def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str) -> None:
-    """Send the Space its code (replacing the old one) and, if given, the sample into data/.
+    """Send the Space its code (replacing the old one) and, if given, the sample to a dataset repo.
 
+    The sample is too big for a Space (1 GB), so it goes to SAMPLE_REPO and the Space downloads it at startup.
     The Space is created on the first run, public, with the Gradio SDK, and asked to run on ZeroGPU.
     """
     api.create_repo(space, repo_type="space", space_sdk="gradio", exist_ok=True)
@@ -328,11 +330,11 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
         commit_message="Code from GeoReSeT-geotagged-photos/space",
     )
     if sample is not None:
+        api.create_repo(SAMPLE_REPO, repo_type="dataset", exist_ok=True)
         api.upload_folder(
-            repo_id=space,
-            repo_type="space",
+            repo_id=SAMPLE_REPO,
+            repo_type="dataset",
             folder_path=sample,
-            path_in_repo="data",
             commit_message=f"Sample of {hub.REPO} at {revision}",
         )
 

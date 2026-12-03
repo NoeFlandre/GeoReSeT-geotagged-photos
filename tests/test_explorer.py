@@ -282,7 +282,7 @@ def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     api = FakeSpaceApi()
     explorer.publish(api, tmp_path / "code", tmp_path / "sample", "me/space", REV)
     code, data = api.uploads
-    assert api.created == [("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})]
+    assert api.created[0] == ("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})
     assert api.hardware == [("me/space", "zero-a10g")]
     assert (code["repo_id"], code["repo_type"], code["folder_path"]) == (
         "me/space",
@@ -291,7 +291,8 @@ def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     )
     assert code["allow_patterns"] == explorer.SPACE_FILES
     assert code["delete_patterns"] == explorer.SPACE_FILES
-    assert (data["folder_path"], data["path_in_repo"]) == (tmp_path / "sample", "data")
+    assert data["repo_id"] == explorer.SAMPLE_REPO and data["repo_type"] == "dataset"
+    assert data["folder_path"] == tmp_path / "sample"
     assert REV in data["commit_message"]
 
 
