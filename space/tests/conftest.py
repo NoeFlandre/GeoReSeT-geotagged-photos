@@ -73,7 +73,7 @@ def write_counts_and_means(folder: Path, photos: pl.DataFrame, vectors: np.ndarr
     rows = []
     for r in RESOLUTIONS:
         column = "cell" if r == 4 else f"cell_r{r}"
-        for (cell, platform), n in photos.group_by(column, "platform").len().iter_rows():
+        for cell, platform, n in photos.group_by(column, "platform").len().iter_rows():
             rows.append((r, cell, platform, n * SCALE))
     pl.DataFrame(rows, schema=["resolution", "cell", "platform", "photos"], orient="row").write_parquet(
         folder / "counts.parquet"

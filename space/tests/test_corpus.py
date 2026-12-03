@@ -1,10 +1,13 @@
+import h3
 import numpy as np
 import polars as pl
 import pytest
 
 from photos_explorer.corpus import PLATFORMS, Corpus
 
-CELL_A, CELL_B, CELL_C = "831fb4fffffffff", "83be0efffffffff", "835f84fffffffff"
+CELL_A = h3.latlng_to_cell(48.85, 2.35, 4)
+CELL_B = h3.latlng_to_cell(-33.86, 151.2, 4)
+CELL_C = h3.latlng_to_cell(0.0, 179.9, 4)
 
 
 @pytest.fixture
@@ -13,7 +16,7 @@ def corpus(sample):
 
 
 def test_the_manifest_names_the_two_sizes_and_the_model(corpus):
-    assert corpus.resolutions == [2, 3] and corpus.resolution == 3
+    assert corpus.resolutions == [2, 3, 4, 5, 6] and corpus.resolution == 4
     assert set(corpus.areas) == {"2", "3"}
     assert corpus.manifest["model"] == "microsoft/harrier-oss-v1-0.6b"
     assert corpus.relevant == 4
@@ -27,14 +30,14 @@ def test_each_photo_knows_its_coarse_cell(corpus):
 
 def test_layers_count_the_photos_of_each_cell(corpus):
     rows = {r[0]: r for r in corpus.layers()}
-    assert rows[CELL_A][1] == 2 and rows[CELL_B][1] == 1 and rows[CELL_C][1] == 1
+    assert rows[CELL_A][1] == 20 and rows[CELL_B][1] == 10 and rows[CELL_C][1] == 10  # counts scale by 10
     assert rows[CELL_A][2] is not None  # PCA colour with no filter
 
 
 def test_a_filter_drops_the_pca_and_the_photos_it_excludes(corpus):
     rows = {r[0]: r for r in corpus.layers(platforms=["flickr"])}
     assert set(rows) == {CELL_A}
-    assert rows[CELL_A][1] == 1 and rows[CELL_A][2] is None
+    assert rows[CELL_A][1] == 10 and rows[CELL_A][2] is None
 
 
 def test_the_map_layers_name_the_platform_of_each_cell(corpus):
@@ -43,9 +46,8 @@ def test_the_map_layers_name_the_platform_of_each_cell(corpus):
 
 
 def test_pca_is_offered_only_without_filters(corpus):
-    assert corpus.pca_scope([], []) == "all"
-    assert corpus.pca_scope(["flickr"], []) is None
-    assert corpus.pca_scope([], ["CC BY 2.0"]) is None
+    assert corpus.pca_scope([]) == "all"
+    assert corpus.pca_scope(["flickr"]) is None
 
 
 def test_search_returns_each_photo_once_with_its_better_caption(corpus):
@@ -101,7 +103,7 @@ def test_surprise_picks_a_cell_the_filters_keep(corpus):
 
 def test_per_cell_counts_the_matches_of_each_cell(corpus):
     hits = pl.DataFrame({"cell": [CELL_A, CELL_A, CELL_B], "score": [0.9, 0.5, 0.2]})
-    counted = corpus.per_cell(hits.rename({"cell": "cell"}), resolution=3)
+    counted = corpus.per_cell(hits)
     assert counted.row(0) == (CELL_A, 2, pytest.approx(0.9))
 
 

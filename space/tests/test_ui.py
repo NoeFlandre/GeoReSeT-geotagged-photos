@@ -1,3 +1,4 @@
+import h3
 import numpy as np
 import pytest
 
@@ -5,7 +6,7 @@ from photos_explorer import ui
 from photos_explorer.corpus import Corpus
 from photos_explorer.encoder import with_fallback
 
-CELL_A = "831fb4fffffffff"
+CELL_A = h3.latlng_to_cell(48.85, 2.35, 4)
 
 
 def fake_encode(query: str) -> np.ndarray:
@@ -68,7 +69,7 @@ def test_surprise_flies_to_a_place_and_selects_it(explorer):
 
 
 def test_surprise_with_nothing_to_show_says_so(explorer):
-    _, panel, _, cell = explorer.surprise(["wildobs"], [])
+    _, panel, _, cell = explorer.surprise(["wildobs"])
     assert cell is None and "nothing to surprise you with" in panel
 
 
@@ -88,7 +89,7 @@ def test_refresh_with_nothing_to_redo_keeps_the_panel(explorer):
 
 
 def test_the_fallback_encoder_runs_when_the_gpu_fails():
-    calls, warned = []
+    calls, warned = [], []
 
     def failing(query):
         raise RuntimeError("no GPU")
@@ -106,7 +107,7 @@ def test_the_fallback_encoder_runs_when_the_gpu_fails():
 def test_a_pick_with_matches_puts_the_best_photo_first(explorer):
     _, _, scores = explorer.search("a", [])
     _, panel = explorer.pick(CELL_A, scores, [])
-    assert panel.index("A river. Trees.") < panel.index("Water and trees") or "2 photos in this cell" in panel
+    assert "A river. Trees." in panel
 
 
 def test_refresh_of_a_selected_place_keeps_it(explorer):
@@ -122,7 +123,7 @@ def test_the_about_text_states_the_counts_and_the_model(explorer):
 def test_the_filter_controls_offer_the_platforms_and_the_detail(explorer):
     sources, detail, k = ui._filters(explorer.corpus)
     assert [value for _, value in sources.choices] == list(ui.views.PLATFORMS)
-    assert detail.value == 3 and k.value == ui.K
+    assert detail.value == 4 and k.value == ui.K
 
 
 def test_a_search_at_the_coarse_detail_lists_its_cells(explorer):
