@@ -160,7 +160,10 @@ class Corpus:
         cells = [c for c in self._places_cells if c in kept and c != cell]
         scores = np.array([self._places[c] @ self._places[cell] for c in cells], dtype=np.float32)
         order = np.argsort(-scores, kind="stable")[:k]
-        return pl.DataFrame({"cell": [cells[i] for i in order], "similarity": scores[order]}, schema={"cell": pl.String, "similarity": pl.Float32})
+        return pl.DataFrame(
+            {"cell": [cells[i] for i in order], "similarity": scores[order]},
+            schema={"cell": pl.String, "similarity": pl.Float32},
+        )
 
     def search(
         self,
