@@ -223,8 +223,8 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     """Merge the per-shard viewer files of shape360 into a few parts per source.
 
     The parts are added first, in one commit. The files they replace are removed afterwards, in batches of
-    DELETE_BATCH, so every commit stays under the Hub's operation limit and the rows are never missing from the
-    Hub. Returns the number of parts written. Run it once the sweep has finished.
+    DELETE_BATCH, so every commit stays under the Hub's operation limit and no row goes missing from the Hub.
+    Returns the number of parts written. Run it once the sweep has finished.
     """
     paths = hub.list_files(api, "shape360/")
     by_source: dict[str, list[str]] = {}
