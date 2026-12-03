@@ -295,9 +295,12 @@ def test_scratch_dir_is_removed_even_when_the_job_fails(tmp_path: Path) -> None:
         (path / "shard.bin").write_bytes(b"x")
         assert path.is_dir()
     assert not scratch.exists()
-    with pytest.raises(RuntimeError, match="boom"), abaca.scratch_dir(scratch):
+    def boom() -> None:
         message = "boom"
         raise RuntimeError(message)
+
+    with pytest.raises(RuntimeError, match="boom"), abaca.scratch_dir(scratch):
+        boom()
     assert not scratch.exists()
 
 

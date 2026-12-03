@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
     from pathlib import Path
 
 QUEUE = "abaca"
@@ -216,6 +216,7 @@ def gather(
     dest_site: str,
     source_dir: str,
     dest_dir: str,
+    *,
     remove_source: bool = False,
 ) -> None:
     """Pull ``source_dir`` from each site into ``dest_dir`` on ``dest_site``.
@@ -310,7 +311,7 @@ SIZE_MB = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0**2}
 
 @dataclass(frozen=True)
 class Quota:
-    """This user's home quota on one site, in MB."""
+    """A user's home quota on one site, in MB."""
 
     used_mb: float
     soft_mb: float
@@ -349,7 +350,7 @@ def assert_room(quota: Quota, need_mb: float) -> None:
 
 
 @contextmanager
-def scratch_dir(path: Path) -> Iterator[Path]:
+def scratch_dir(path: Path) -> Generator[Path]:
     """Create ``path`` for one job and delete it when the block ends, even on error."""
     path.mkdir(parents=True, exist_ok=True)
     try:
