@@ -73,6 +73,7 @@ convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["D", "S101", "S311"]
+"tools/abaca.py" = ["S603", "S607"]  # the helper runs ssh and oarsub on purpose
 
 [tool.ty.environment]
 extra-paths = ["space"]  # the Space reads what `georeset_photos explorer` writes; tests check both ends

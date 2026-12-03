@@ -53,7 +53,7 @@ def test_run_packs_each_family_with_the_same_ranges_on_the_pull_request(flickr, 
 
 
 def test_run_with_only_plan_writes_nothing(flickr, tmp_path):
-    pack.run(flickr, ["flickr"], "refs/pr/7", tmp_path / "w", only_plan=True)
+    pack.run(flickr, ["flickr"], "refs/pr/7", tmp_path / "w", fetch=_fetch(flickr), only_plan=True)
     assert flickr.revisions == []
 
 
@@ -143,11 +143,11 @@ def test_pacer_spaces_requests_at_the_rate_it_is_given():
 def test_hub_fetch_reads_one_file_with_the_token_from_the_environment(monkeypatch):
     seen = []
 
-    def fetch_bytes(path, token=None):
-        seen.append((path, token))
+    def fetch_bytes(path, token=None, *, revision=None):
+        seen.append((path, token, revision))
         return b"x"
 
     monkeypatch.setattr(hub, "fetch_bytes", fetch_bytes)
     monkeypatch.setenv("HF_TOKEN", "t")
-    assert pack.hub_fetch("captions/a.parquet") == b"x"
-    assert seen == [("captions/a.parquet", "t")]
+    assert pack.hub_fetch("captions/a.parquet", revision="refs/pr/1") == b"x"
+    assert seen == [("captions/a.parquet", "t", "refs/pr/1")]
