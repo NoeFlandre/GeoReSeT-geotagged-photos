@@ -1,4 +1,4 @@
-"""Grid'5000 abaca helpers: pick free GPUs, stage files, resume shards, pace the Hub.
+"""Grid'5000 abaca helpers: GPU discovery and placement, quota, scratch, shards, Hub.
 
 Stdlib only. Run it on a frontend or inside a job, never on a laptop.
 Identical copies live in GeoReSeT-Corpus, GeoReSeT-Corpus-Assessment and
@@ -14,7 +14,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections import deque
+from collections import Counter, deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -39,35 +39,42 @@ _NODESET_NAMES = """
     vercors16 vercors17
 """
 NODESETS = frozenset(_NODESET_NAMES.split())
+# Clusters never used: torch fails on their GPUs (coordinator, 2026-12-03).
+EXCLUDED_CLUSTERS = frozenset({"grele"})
+# Cores that must be free on a GPU's node before a job goes there.
+MIN_FREE_CORES = 8
 RATE_LIMITED = 429
 DIGEST_CHUNK = 1 << 20
 OAR_JOB_ID = re.compile(r"OAR_JOB_ID=(\d+)")
 PROPERTY = re.compile(r"(\w+)=([^,]*)")
-PoolKey = tuple[str, str, int]
+SIZE_MB = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0**2}
+# (node, GPU id) identifies one physical GPU; a core record has one of these.
+GpuKey = tuple[str, str]
+# (node, GPU id, record fields, record properties) for one core of a GPU.
+CoreRecord = tuple[str, str, dict[str, str], dict[str, str]]
 
 
 class StagingError(RuntimeError):
     """A staged file does not match its published SHA-256."""
 
 
+class QuotaError(RuntimeError):
+    """A write would take this user over the soft quota of a site."""
+
+
 @dataclass(frozen=True)
-class Pool:
-    """The free GPUs of one cluster and GPU model on one site."""
+class Gpu:
+    """One physical GPU and the state of its node, read from ``oarnodes``."""
 
     site: str
     cluster: str
     gpu_model: str
     gpu_mem_mb: int
-    free: int
-
-
-@dataclass(frozen=True)
-class Placement:
-    """Where one job runs: a site, a cluster and the GPU model it gets."""
-
-    site: str
-    cluster: str
-    gpu_model: str
+    node: str
+    busy: bool
+    alive: bool
+    free_cores: int
+    max_walltime_s: int
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,15 @@ class Job:
     env: Mapping[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Quota:
+    """A user's home quota on one site, in MB."""
+
+    used_mb: float
+    soft_mb: float
+    over_soft: bool
+
+
 def _ssh(site: str, command: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=25", site, command],
@@ -90,107 +106,194 @@ def _ssh(site: str, command: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _fields(block: str) -> dict[str, str]:
-    pairs = (line.partition(": ") for line in block.splitlines())
-    return {key.strip(): value.strip() for key, sep, value in pairs if sep}
-
-
-def _is_free(fields: dict[str, str], props: dict[str, str]) -> bool:
-    return (
-        fields.get("state") == "Alive"
-        and "jobs" not in fields
-        and props.get("drain") == "NO"
-        and props.get("maintenance") == "NO"
-    )
-
-
-def _pool_entry(block: str, allowed: frozenset[str]) -> tuple[PoolKey, bool] | None:
-    """Return the pool key and freeness of one allowed GPU record, else None."""
-    fields = _fields(block)
+def _record(block: str) -> tuple[dict[str, str], dict[str, str]]:
+    fields: dict[str, str] = {}
+    for line in block.splitlines():
+        key, sep, value = line.partition(": ")
+        if sep:
+            fields[key.strip()] = value.strip()
     props = dict(PROPERTY.findall(fields.get("properties", "")))
-    if props.get("nodeset", "") not in allowed or not props.get("gpu_model"):
-        return None
-    key: PoolKey = (
-        props.get("cluster", ""),
-        props["gpu_model"],
-        int(props.get("gpu_mem") or 0),
-    )
-    return key, _is_free(fields, props)
+    return fields, props
 
 
-def parse_pools(text: str, site: str, nodesets: Iterable[str] = NODESETS) -> list[Pool]:
-    """Count the free GPUs per cluster and GPU model in ``oarnodes`` output.
-
-    Only GPUs of ``nodesets`` count. A GPU is free when it is Alive, has no
-    job, and is neither drained nor in maintenance. A pool with no free GPU
-    is still listed.
-    """
-    allowed = frozenset(nodesets)
-    free_by_pool: dict[PoolKey, int] = {}
+def _gpu_records(text: str, allowed: frozenset[str]) -> list[CoreRecord]:
+    """Return the core records of every allowed GPU in ``oarnodes`` output."""
+    records: list[CoreRecord] = []
     for block in text.split("\n\n"):
-        entry = _pool_entry(block, allowed)
-        if entry is not None:
-            key, is_free = entry
-            free_by_pool[key] = free_by_pool.get(key, 0) + int(is_free)
-    pools = free_by_pool.items()
-    return [Pool(site, c, m, g, f) for (c, m, g), f in pools]
+        fields, props = _record(block)
+        wanted = props.get("nodeset", "") in allowed
+        if wanted and props.get("gpu_model") and props.get("gpu"):
+            node = fields.get("network_address", "")
+            records.append((node, props["gpu"], fields, props))
+    return records
 
 
-def read_pools(sites: Sequence[str], nodesets: Iterable[str] = NODESETS) -> list[Pool]:
-    """Read the free GPUs of each site over ssh, from its frontend."""
-    allowed = list(nodesets)
-    pools: list[Pool] = []
-    for site in sites:
-        pools += parse_pools(_ssh(site, "oarnodes 2>/dev/null").stdout, site, allowed)
-    return pools
+def _alive(fields: dict[str, str]) -> bool:
+    return fields.get("state") == "Alive"
 
 
-def _has_room(pool: Pool, free: int, min_mem_mb: int) -> bool:
-    return pool.gpu_mem_mb >= min_mem_mb and free > 0
+def _core_free(fields: dict[str, str]) -> bool:
+    return _alive(fields) and "jobs" not in fields
 
 
-def _best_open(
-    pools: Sequence[Pool],
-    free: Sequence[int],
-    min_mem_mb: int,
-) -> int | None:
-    """Return the index of the open pool with most free GPUs, or None if all full."""
-    open_pools = [i for i, p in enumerate(pools) if _has_room(p, free[i], min_mem_mb)]
-    if not open_pools:
-        return None
-    return max(open_pools, key=lambda index: free[index])
+def _free_cores(records: Sequence[CoreRecord]) -> Counter[str]:
+    return Counter(node for node, _, fields, _ in records if _core_free(fields))
 
 
-def place(pools: Sequence[Pool], jobs: int, min_mem_mb: int = 0) -> list[Placement]:
-    """Choose up to ``jobs`` placements, one GPU each, freest pools first.
+def _busy_gpus(records: Sequence[CoreRecord]) -> set[GpuKey]:
+    return {(node, gpu) for node, gpu, fields, _ in records if "jobs" in fields}
 
-    Free GPUs stand in for speed: a job waits less where more GPUs are idle.
-    Ties go to the earlier pool, so the jobs spread over the sites with room.
+
+def _dead_gpus(records: Sequence[CoreRecord]) -> set[GpuKey]:
+    return {(node, gpu) for node, gpu, fields, _ in records if not _alive(fields)}
+
+
+def parse_gpus(text: str, site: str, nodesets: Iterable[str] = NODESETS) -> list[Gpu]:
+    """Read the GPUs of ``nodesets`` from ``oarnodes`` output, one entry per GPU.
+
+    ``oarnodes`` lists one record per CPU core, so a GPU is identified by its
+    ``gpu`` property and is busy when any of its cores carries a job.
     """
-    free = [pool.free for pool in pools]
-    placements: list[Placement] = []
-    for _ in range(jobs):
-        best = _best_open(pools, free, min_mem_mb)
-        if best is None:
-            break
-        free[best] -= 1
-        pool = pools[best]
-        placements.append(Placement(pool.site, pool.cluster, pool.gpu_model))
-    return placements
+    records = _gpu_records(text, frozenset(nodesets))
+    cores = _free_cores(records)
+    busy = _busy_gpus(records)
+    dead = _dead_gpus(records)
+    props_by_gpu: dict[GpuKey, dict[str, str]] = {}
+    for node, gpu, _, props in records:
+        props_by_gpu.setdefault((node, gpu), props)
+    return [
+        Gpu(
+            site,
+            props.get("cluster", ""),
+            props["gpu_model"],
+            int(props.get("gpu_mem") or 0),
+            node,
+            (node, gpu) in busy,
+            (node, gpu) not in dead,
+            cores[node],
+            int(props.get("max_walltime") or 0),
+        )
+        for (node, gpu), props in props_by_gpu.items()
+    ]
 
 
-def oarsub_line(placement: Placement, job: Job, logdir: str = "$HOME/jobs") -> str:
-    """Build the shell line that submits one single-GPU job from a frontend."""
+def read_gpus(sites: Sequence[str], nodesets: Iterable[str] = NODESETS) -> list[Gpu]:
+    """Read the GPUs of each site over ssh, from its frontend."""
+    allowed = list(nodesets)
+    gpus: list[Gpu] = []
+    for site in sites:
+        gpus += parse_gpus(_ssh(site, "oarnodes 2>/dev/null").stdout, site, allowed)
+    return gpus
+
+
+def walltime_seconds(walltime: str) -> int:
+    """Convert an OAR walltime ``H:MM`` or ``H:MM:SS`` to seconds."""
+    parts = [int(part) for part in walltime.split(":")]
+    return parts[0] * 3600 + parts[1] * 60 + (parts[2] if len(parts) > 2 else 0)
+
+
+def usable(gpu: Gpu, min_mem_mb: int, walltime_s: int) -> bool:
+    """True when ``gpu`` is free now and its node can run a ``walltime_s`` job."""
+    checks = (
+        gpu.alive,
+        not gpu.busy,
+        gpu.cluster not in EXCLUDED_CLUSTERS,
+        gpu.gpu_mem_mb >= min_mem_mb,
+        gpu.free_cores >= MIN_FREE_CORES,
+        gpu.max_walltime_s <= 0 or gpu.max_walltime_s >= walltime_s,
+    )
+    return all(checks)
+
+
+def compatible_clusters(
+    gpus: Sequence[Gpu],
+    site: str,
+    min_mem_mb: int,
+    walltime_s: int,
+) -> list[str]:
+    """Return the sorted clusters of ``site`` with a usable GPU.
+
+    Submissions name all of these clusters, never a single one, so OAR can start
+    a job on whichever compatible GPU frees first.
+    """
+    here = [g for g in gpus if g.site == site and usable(g, min_mem_mb, walltime_s)]
+    return sorted({g.cluster for g in here})
+
+
+def plan(
+    gpus: Sequence[Gpu],
+    jobs: int,
+    min_mem_mb: int = 0,
+    walltime_s: int = 3600,
+) -> dict[str, int]:
+    """Split up to ``jobs`` jobs over the sites, one per usable GPU, freest first."""
+    free = Counter(g.site for g in gpus if usable(g, min_mem_mb, walltime_s))
+    counts: Counter[str] = Counter()
+    for _ in range(min(jobs, sum(free.values()))):
+        site = free.most_common(1)[0][0]
+        counts[site] += 1
+        free[site] -= 1
+    return dict(counts)
+
+
+def oarsub_line(clusters: Sequence[str], job: Job, logdir: str = "$HOME/jobs") -> str:
+    """Build the line that submits one single-GPU job on any of ``clusters``."""
+    members = ", ".join(f"'{cluster}'" for cluster in clusters)
     pairs = sorted(job.env.items())
     assignments = " ".join(f"{key}={shlex.quote(value)}" for key, value in pairs)
     command = shlex.quote(f"{assignments} {job.command}".strip())
     return (
         f"mkdir -p {logdir} && oarsub -q {QUEUE} -n {job.name} "
-        f"-p \"cluster='{placement.cluster}'\" "
+        f'-p "cluster IN ({members})" '
         f"-l gpu=1,walltime={job.walltime} "
         f'-O "{logdir}/{job.name}.%jobid%.out" '
         f'-E "{logdir}/{job.name}.%jobid%.err" {command}'
     )
+
+
+def submit(site: str, line: str) -> int:
+    """Run a submission line on the site's frontend and return the OAR job id."""
+    result = _ssh(site, line)
+    match = OAR_JOB_ID.search(result.stdout)
+    if match is None:
+        message = f"{site}: no job id: {result.stdout} {result.stderr}".strip()
+        raise RuntimeError(message)
+    return int(match.group(1))
+
+
+def launch(sites: Sequence[str], jobs: int, job: Job, min_mem_mb: int = 0) -> list[int]:
+    """Submit up to ``jobs`` shards of ``job`` where GPUs are free now.
+
+    Each shard names every compatible cluster of its site, and gets its
+    ``SHARD_INDEX`` and the ``SHARD_COUNT`` of the batch.
+    """
+    walltime_s = walltime_seconds(job.walltime)
+    gpus = read_gpus(sites)
+    counts = plan(gpus, jobs, min_mem_mb, walltime_s)
+    total = sum(counts.values())
+    ids: list[int] = []
+    for site, count in counts.items():
+        clusters = compatible_clusters(gpus, site, min_mem_mb, walltime_s)
+        for _ in range(count):
+            index = len(ids)
+            env = {**job.env, "SHARD_INDEX": str(index), "SHARD_COUNT": str(total)}
+            shard = replace(job, name=f"{job.name}-{index}", env=env)
+            ids.append(submit(site, oarsub_line(clusters, shard)))
+    return ids
+
+
+def relaunch_stale(
+    sites: Sequence[str],
+    prefix: str,
+    job: Job,
+    max_wait_s: float,
+) -> list[int]:
+    """Cancel this user's ``prefix`` jobs queued past ``max_wait_s``, resubmit them.
+
+    The resubmitted shards go where GPUs are free now, on any compatible cluster.
+    """
+    cancelled = sum(len(cancel_stale(site, prefix, max_wait_s)) for site in sites)
+    return launch(sites, cancelled, job) if cancelled else []
 
 
 def gather_line(site: str, source_dir: str, dest_dir: str) -> str:
@@ -234,34 +337,6 @@ def gather(
             _remove_source(site, source_dir)
 
 
-def submit(site: str, line: str) -> int:
-    """Run a submission line on the site's frontend and return the OAR job id."""
-    result = _ssh(site, line)
-    match = OAR_JOB_ID.search(result.stdout)
-    if match is None:
-        message = f"{site}: no job id: {result.stdout} {result.stderr}".strip()
-        raise RuntimeError(message)
-    return int(match.group(1))
-
-
-def launch(sites: Sequence[str], jobs: int, job: Job, min_mem_mb: int = 0) -> list[int]:
-    """Submit up to ``jobs`` shards of ``job`` on the freest GPUs of ``sites``.
-
-    Each shard gets its ``SHARD_INDEX`` and the ``SHARD_COUNT`` of the batch.
-    """
-    placements = place(read_pools(sites), jobs, min_mem_mb)
-    ids: list[int] = []
-    for index, placement in enumerate(placements):
-        env = {
-            **job.env,
-            "SHARD_INDEX": str(index),
-            "SHARD_COUNT": str(len(placements)),
-        }
-        shard = replace(job, name=f"{job.name}-{index}", env=env)
-        ids.append(submit(placement.site, oarsub_line(placement, shard)))
-    return ids
-
-
 def _is_stale(
     entry: Mapping[str, Any],
     prefix: str,
@@ -293,7 +368,7 @@ def cancel_stale(
     max_wait_s: float,
     now: float | None = None,
 ) -> list[int]:
-    """Cancel this user's ``prefix`` jobs that waited over ``max_wait_s`` on ``site``.
+    """Cancel this user's ``prefix`` jobs waiting over ``max_wait_s`` on ``site``.
 
     Returns the cancelled job ids. The wait counts from submission.
     """
@@ -306,22 +381,6 @@ def cancel_stale(
     return stale
 
 
-SIZE_MB = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0**2}
-
-
-@dataclass(frozen=True)
-class Quota:
-    """A user's home quota on one site, in MB."""
-
-    used_mb: float
-    soft_mb: float
-    over_soft: bool
-
-
-class QuotaError(RuntimeError):
-    """A write would take this user over the soft quota of a site."""
-
-
 def _mb(value: str) -> float:
     """Convert a ``quota -s`` size such as ``24415M`` or ``1G`` to MB."""
     size = value.rstrip("*")
@@ -329,7 +388,7 @@ def _mb(value: str) -> float:
 
 
 def parse_quota(text: str) -> Quota:
-    """Read the used, soft and hard columns of the ``quota -s`` line."""
+    """Read the used and soft columns of the ``quota -s`` line."""
     used, soft = text.strip().splitlines()[-1].split()[:2]
     return Quota(_mb(used), _mb(soft), used.endswith("*"))
 
