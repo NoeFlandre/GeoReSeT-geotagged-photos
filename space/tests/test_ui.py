@@ -20,7 +20,7 @@ def explorer(sample):
 
 
 def test_a_search_shows_the_matching_photos_as_cards_and_glows_their_cells(explorer):
-    world, panel, scores = explorer.search("a", [], [])
+    world, panel, scores = explorer.search("a", [])
     assert "gx-photo" in panel and "A river. Trees." in panel
     assert "data:image/webp;base64," in panel
     assert scores and max(scores, key=scores.get) == 0
@@ -28,41 +28,41 @@ def test_a_search_shows_the_matching_photos_as_cards_and_glows_their_cells(explo
 
 
 def test_an_empty_search_asks_for_a_description(explorer):
-    _, panel, scores = explorer.search("   ", [], [])
+    _, panel, scores = explorer.search("   ", [])
     assert "Type what a place looks like" in panel and scores == {}
 
 
 def test_a_comparison_shows_both_queries_and_their_closest_photos(explorer):
-    world, panel, scores = explorer.run("a", "d", [], [])
+    world, panel, scores = explorer.run("a", "d", [])
     assert "vs" in panel and panel.count("gx-photo") >= 2
     assert scores == {}
     assert '"compare"' in world
 
 
 def test_a_click_shows_the_cell_and_its_photos(explorer):
-    world, panel = explorer.pick(CELL_A, {}, [], [])
+    world, panel = explorer.pick(CELL_A, {}, [])
     assert "2 photos in this cell" in panel
     assert '"selected": "831fb4fffffffff"' in world
 
 
 def test_a_click_on_an_empty_place_says_so(explorer):
-    _, panel = explorer.pick("8000000ffffffff", {}, [], [])
+    _, panel = explorer.pick("8000000ffffffff", {}, [])
     assert "No photo here matches" in panel
 
 
 def test_places_like_this_lists_the_alike_places_with_a_photo_each(explorer):
-    world, panel = explorer.similar(CELL_A, [], [])
+    world, panel = explorer.similar(CELL_A, [])
     assert "that read alike" in panel
     assert '"similar"' in world
 
 
 def test_places_like_this_is_only_at_the_maps_own_detail(explorer):
-    _, panel = explorer.similar(CELL_A, [], [], resolution=2)
+    _, panel = explorer.similar(CELL_A, [], resolution=2)
     assert "pick it to use them" in panel
 
 
 def test_surprise_flies_to_a_place_and_selects_it(explorer):
-    world, _panel, scores, cell = explorer.surprise([], [])
+    world, _panel, scores, cell = explorer.surprise([])
     assert cell is not None and f'"focus": "{cell}"' in world
     assert scores == {}
 
@@ -73,22 +73,22 @@ def test_surprise_with_nothing_to_show_says_so(explorer):
 
 
 def test_clear_drops_the_search_selection_and_boxes(explorer):
-    _world, panel, scores, selected, query, other = explorer.clear([], [])
+    _world, panel, scores, selected, query, other = explorer.clear([])
     assert panel == ui.HINT and scores == {} and selected is None and query == "" and other == ""
 
 
 def test_refresh_reruns_the_last_search_under_the_new_filters(explorer):
-    _, panel, _ = explorer.refresh("a", "", None, ["mapillary"], [])
+    _, panel, _ = explorer.refresh("a", "", None, ["mapillary"])
     assert "gx-photo" in panel and "Mapillary" in panel
 
 
 def test_refresh_with_nothing_to_redo_keeps_the_panel(explorer):
-    _, panel, _ = explorer.refresh("", "", None, [], [])
+    _, panel, _ = explorer.refresh("", "", None, [])
     assert panel is not None
 
 
 def test_the_fallback_encoder_runs_when_the_gpu_fails():
-    calls, warned = [], []
+    calls, warned = []
 
     def failing(query):
         raise RuntimeError("no GPU")
@@ -104,13 +104,13 @@ def test_the_fallback_encoder_runs_when_the_gpu_fails():
 
 
 def test_a_pick_with_matches_puts_the_best_photo_first(explorer):
-    _, _, scores = explorer.search("a", [], [])
-    _, panel = explorer.pick(CELL_A, scores, [], [])
+    _, _, scores = explorer.search("a", [])
+    _, panel = explorer.pick(CELL_A, scores, [])
     assert panel.index("A river. Trees.") < panel.index("Water and trees") or "2 photos in this cell" in panel
 
 
 def test_refresh_of_a_selected_place_keeps_it(explorer):
-    _, panel, scores = explorer.refresh("", "", CELL_A, [], [])
+    _, panel, scores = explorer.refresh("", "", CELL_A, [])
     assert "2 photos in this cell" in panel and scores == {}
 
 
@@ -120,11 +120,11 @@ def test_the_about_text_states_the_counts_and_the_model(explorer):
 
 
 def test_the_filter_controls_offer_the_platforms_and_the_detail(explorer):
-    sources, _languages, detail, k = ui._filters(explorer.corpus)
+    sources, detail, k = ui._filters(explorer.corpus)
     assert [value for _, value in sources.choices] == list(ui.views.PLATFORMS)
     assert detail.value == 3 and k.value == ui.K
 
 
 def test_a_search_at_the_coarse_detail_lists_its_cells(explorer):
-    _, panel, _ = explorer.search("a", [], [], resolution=2)
+    _, panel, _ = explorer.search("a", [], resolution=2)
     assert "closest photo" in panel
