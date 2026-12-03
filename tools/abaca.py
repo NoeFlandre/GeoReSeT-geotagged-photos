@@ -183,8 +183,8 @@ def read_gpus(sites: Sequence[str], nodesets: Iterable[str] = NODESETS) -> list[
 
 def walltime_seconds(walltime: str) -> int:
     """Convert an OAR walltime ``H:MM`` or ``H:MM:SS`` to seconds."""
-    parts = [int(part) for part in walltime.split(":")]
-    return parts[0] * 3600 + parts[1] * 60 + (parts[2] if len(parts) > 2 else 0)
+    hours, minutes, *seconds = (int(part) for part in walltime.split(":"))
+    return hours * 3600 + minutes * 60 + sum(seconds)
 
 
 def usable(gpu: Gpu, min_mem_mb: int, walltime_s: int) -> bool:

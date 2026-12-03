@@ -30,7 +30,6 @@ def core(
     *,
     busy: bool = False,
     state: str = "Alive",
-    max_walltime: int = 0,
 ) -> str:
     """Return one ``oarnodes`` record: a CPU core of a GPU node."""
     lines = [f"network_address: {node}", f"state: {state}"]
@@ -44,7 +43,7 @@ def core(
         "nodeset": cluster,
         "drain": "NO",
         "maintenance": "NO",
-        "max_walltime": str(max_walltime),
+        "max_walltime": "0",
     }
     lines.append("properties: " + ", ".join(f"{k}={v}" for k, v in props.items()))
     return "\n".join(lines) + "\n"
@@ -53,14 +52,13 @@ def core(
 def gpu_cores(
     node: str,
     gpu: str,
-    count: int = 8,
     *,
     busy: bool = False,
     cluster: str = "granite",
     state: str = "Alive",
 ) -> list[str]:
-    """Return ``count`` core records of one GPU."""
-    return [core(node, gpu, cluster, busy=busy, state=state) for _ in range(count)]
+    """Return the eight core records of one GPU."""
+    return [core(node, gpu, cluster, busy=busy, state=state) for _ in range(8)]
 
 
 def gpu(**changes: object) -> Gpu:
