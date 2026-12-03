@@ -202,6 +202,29 @@ def build_plan(
     return sample.join(scores.unique(KEYS), on=KEYS, how="left", maintain_order="left")
 
 
+COUNT_RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes of the explorer
+
+
+def cell_counts(index: pl.DataFrame, resolutions: Sequence[int] = COUNT_RESOLUTIONS) -> pl.DataFrame:
+    """Photos per cell and platform, at each resolution, over every openly licensed, located, stored photo.
+
+    Columns: ``resolution``, ``cell``, ``platform``, ``photos``.
+    """
+    rows = index.filter((pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null())
+    rows = _licensed(rows).select("platform", "lat", "lon")
+    lat, lon = rows["lat"].to_list(), rows["lon"].to_list()
+    frames = []
+    for resolution in resolutions:
+        cells = pl.Series([h3.latlng_to_cell(a, b, resolution) for a, b in zip(lat, lon, strict=True)], dtype=pl.String)
+        frames.append(
+            rows.select("platform")
+            .with_columns(cell=cells, resolution=pl.lit(resolution, pl.UInt8))
+            .group_by("resolution", "cell", "platform")
+            .agg(photos=pl.len())
+        )
+    return pl.concat(frames)
+
+
 def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
     """The thumbnails of the `wanted` photos of one image shard (platform, photo_id, thumb)."""
     photos = read(fs, f"data/{shard}", [*KEYS, "image"], revision).join(wanted.select(KEYS), on=KEYS)
@@ -361,6 +384,11 @@ def _files(api: Any, args: argparse.Namespace) -> list[str]:  # pragma: no cover
     return api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
 
 
+def _counts(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
+    tables = hub.read_each(fs, _under(_files(api, args), "index/"), INDEX_COLUMNS, args.workers, args.revision)
+    _write(cell_counts(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), args.out / "counts.parquet")
+
+
 def _plan(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
     sample = build_plan(
         fs,
@@ -405,7 +433,14 @@ def _publish(
     publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
 
 
-STEPS = {"plan": _plan, "thumbs": _thumbs, "captions": _captions, "assemble": _assemble, "publish": _publish}
+STEPS = {
+    "counts": _counts,
+    "plan": _plan,
+    "thumbs": _thumbs,
+    "captions": _captions,
+    "assemble": _assemble,
+    "publish": _publish,
+}
 
 
 def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -> None:  # pragma: no cover

@@ -1,6 +1,7 @@
 import io
 import json
 
+import h3
 import numpy as np
 import polars as pl
 import pyarrow as pa
@@ -12,6 +13,7 @@ from PIL import Image
 
 from georeset_photos import explorer
 from georeset_photos.hub import REPO
+import h3
 
 
 def index_rows(**columns) -> pl.DataFrame:
@@ -363,3 +365,21 @@ def test_every_read_waits_for_the_pacer(repo, monkeypatch):
     monkeypatch.setattr(explorer, "_PACER", Recording())
     explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
     assert waits == [True]
+
+
+def test_cell_counts_count_every_open_photo_at_each_resolution():
+    index = index_rows(
+        platform=["flickr", "flickr", "mapillary", "flickr"],
+        license=["CC BY 2.0", "CC BY 2.0", "CC BY 2.0", "All Rights Reserved"],
+        lat=[1.0, 1.0, 1.0, 1.0],
+        lon=[2.0, 2.0, 2.0, 2.0],
+    )
+    counts = explorer.cell_counts(index, resolutions=(2, 3))
+    assert sorted(counts.rows()) == sorted(
+        [
+            (2, h3.latlng_to_cell(1.0, 2.0, 2), "flickr", 2),
+            (2, h3.latlng_to_cell(1.0, 2.0, 2), "mapillary", 1),
+            (3, h3.latlng_to_cell(1.0, 2.0, 3), "flickr", 2),
+            (3, h3.latlng_to_cell(1.0, 2.0, 3), "mapillary", 1),
+        ]
+    )
