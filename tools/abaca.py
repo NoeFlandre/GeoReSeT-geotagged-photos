@@ -15,11 +15,12 @@ import shutil
 import subprocess
 import time
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 QUEUE = "abaca"
@@ -201,22 +202,35 @@ def gather_line(site: str, source_dir: str, dest_dir: str) -> str:
     return f"mkdir -p {dest_dir} && {rsync}"
 
 
+def _remove_source(site: str, source_dir: str) -> None:
+    """Delete ``source_dir`` on ``site``; refuse anything but a relative path."""
+    parts = source_dir.split("/")
+    if source_dir in ("", ".") or source_dir.startswith("/") or ".." in parts:
+        message = f"refusing to remove unsafe path {source_dir!r} on {site}"
+        raise ValueError(message)
+    _ssh(site, f"rm -rf {source_dir}")
+
+
 def gather(
     sites: Sequence[str],
     dest_site: str,
     source_dir: str,
     dest_dir: str,
+    remove_source: bool = False,
 ) -> None:
     """Pull ``source_dir`` from each site into ``dest_dir`` on ``dest_site``.
 
     The copy runs on the destination frontend, so that frontend must reach the
     other sites over ssh. A failed pull raises, so no partial gather goes unseen.
+    With ``remove_source``, each site's copy is deleted after its verified pull.
     """
     for site in sites:
         result = _ssh(dest_site, gather_line(site, source_dir, dest_dir))
         if result.returncode != 0:
             message = f"{site}: gather of {source_dir} failed: {result.stderr}"
             raise RuntimeError(message)
+        if remove_source:
+            _remove_source(site, source_dir)
 
 
 def submit(site: str, line: str) -> int:
@@ -289,6 +303,57 @@ def cancel_stale(
     for job_id in stale:
         _ssh(site, f"oardel {job_id}")
     return stale
+
+
+SIZE_MB = {"K": 1 / 1024, "M": 1.0, "G": 1024.0, "T": 1024.0**2}
+
+
+@dataclass(frozen=True)
+class Quota:
+    """This user's home quota on one site, in MB."""
+
+    used_mb: float
+    soft_mb: float
+    hard_mb: float
+    over_soft: bool
+
+
+class QuotaError(RuntimeError):
+    """A write would take this user over the soft quota of a site."""
+
+
+def _mb(value: str) -> float:
+    """Convert a ``quota -s`` size such as ``24415M`` or ``1G`` to MB."""
+    size = value.rstrip("*")
+    return float(size[:-1]) * SIZE_MB[size[-1]]
+
+
+def parse_quota(text: str) -> Quota:
+    """Read the used, soft and hard columns of the ``quota -s`` line."""
+    used, soft, hard = text.strip().splitlines()[-1].split()[:3]
+    return Quota(_mb(used), _mb(soft), _mb(hard), used.endswith("*"))
+
+
+def read_quota(site: str) -> Quota:
+    """Read this user's home quota on ``site`` over ssh."""
+    return parse_quota(_ssh(site, "quota -s 2>/dev/null").stdout)
+
+
+def assert_room(quota: Quota, need_mb: float) -> None:
+    """Raise ``QuotaError`` unless ``need_mb`` more fits under the soft quota."""
+    if quota.used_mb + need_mb > quota.soft_mb:
+        message = f"{need_mb} MB would exceed the soft quota of {quota.soft_mb} MB"
+        raise QuotaError(message)
+
+
+@contextmanager
+def scratch_dir(path: Path) -> Iterator[Path]:
+    """Create ``path`` for one job and delete it when the block ends, even on error."""
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def sha256_file(path: Path) -> str:
