@@ -52,10 +52,15 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
 
 
 def _reduced(vectors: np.ndarray) -> np.ndarray:
-    """``vectors``, centred and projected on their first ``REDUCED_DIMS`` principal axes."""
-    centred = vectors - vectors.mean(axis=0)
-    _, axes = np.linalg.eigh(centred.T @ centred)  # ascending: the main axes are the last ones
-    return centred @ axes[:, ::-1][:, :REDUCED_DIMS]
+    """``vectors``, centred and projected on their first ``REDUCED_DIMS`` principal axes.
+
+    The scatter matrix is taken around the mean without a centred copy of every vector.
+    """
+    mean = vectors.mean(axis=0)
+    scatter = vectors.T @ vectors - len(vectors) * np.outer(mean, mean)
+    _, axes = np.linalg.eigh(scatter)  # ascending: the main axes are the last ones
+    kept = axes[:, ::-1][:, :REDUCED_DIMS]
+    return vectors @ kept - mean @ kept
 
 
 def pca_colours(means: np.ndarray) -> list[str]:
