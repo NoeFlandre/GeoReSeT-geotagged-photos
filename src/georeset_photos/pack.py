@@ -255,13 +255,12 @@ def run(
     revision: str,
     work: Path,
     *,
-    fetch: Fetch | None = None,
+    fetch: Fetch,
     only_plan: bool = False,
     pause_s: float = PAUSE_S,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, int]:
     """Pack every family of `sources` at `revision`. Returns the packs per family (planned or written)."""
-    fetch = fetch or functools.partial(hub_fetch, revision=revision)
     report: dict[str, int] = {}
     for family in families(sources):
         runs, listings = plan(api, family, revision)
@@ -291,11 +290,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     """Command line: pack the small per-shard files of the derived tables."""
     args = _parser().parse_args(argv)
     api, _ = hub.connect()
+    revision = f"refs/pr/{args.pr}"
     run(
         api,
         args.source or ALL_SOURCES,
-        f"refs/pr/{args.pr}",
+        revision,
         job_work("pack"),
+        fetch=functools.partial(hub_fetch, revision=revision),
         only_plan=args.plan,
     )
 

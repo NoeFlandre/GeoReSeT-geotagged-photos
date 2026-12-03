@@ -53,7 +53,7 @@ def test_run_packs_each_family_with_the_same_ranges_on_the_pull_request(flickr, 
 
 
 def test_run_with_only_plan_writes_nothing(flickr, tmp_path):
-    pack.run(flickr, ["flickr"], "refs/pr/7", tmp_path / "w", only_plan=True)
+    pack.run(flickr, ["flickr"], "refs/pr/7", tmp_path / "w", fetch=_fetch(flickr), only_plan=True)
     assert flickr.revisions == []
 
 
