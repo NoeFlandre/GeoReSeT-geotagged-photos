@@ -144,6 +144,7 @@ def test_main_without_upload_writes_the_card_only(tmp_path, monkeypatch, hub_roo
     monkeypatch.setattr(card, "CARD_DIR", dataset)
     monkeypatch.setattr(card, "HfApi", lambda token: hub)
     monkeypatch.setattr(card, "HfFileSystem", lambda token: hub)
+    monkeypatch.setattr(hub_module, "fetch_bytes", lambda path, token=None: hub_module.read_bytes(hub, path))
     card.main(["--no-upload"])
     assert (dataset / "README.md").is_file()
     assert hub.uploads == []

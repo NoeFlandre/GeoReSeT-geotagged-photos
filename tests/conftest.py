@@ -36,3 +36,14 @@ def _no_pacing(monkeypatch):
     from georeset_photos import hub
 
     monkeypatch.setattr(hub, "PACER", hub.Pacer(1e9))
+
+
+@pytest.fixture(autouse=True)  # noqa: vulture (autouse, used by every test)
+def _offline(monkeypatch):
+    """A test that reaches for the real Hub fails at once, instead of passing only when the network is up."""
+    from georeset_photos import hub
+
+    def refuse() -> None:
+        raise AssertionError("tests make no network requests: fake the Hub (see fakes.py)")
+
+    monkeypatch.setattr(hub, "get_session", refuse)
