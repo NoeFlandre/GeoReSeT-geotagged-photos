@@ -52,6 +52,29 @@ outputs out of home where possible: stage in `/tmp` and gather into one site.
 - The p3 queue is shared by this account's threads, so check `oarstat -u` before a large
   launch.
 
+## Storage and quota
+
+Every site gives this user a home quota with a 24.4 GB soft limit and a 97.7 GB hard
+limit. Going over the soft limit starts a 6-day grace, after which writes stop. Usage
+on 2026-12-03 (`quota -s`):
+
+| Site | Home used | Status |
+| --- | --- | --- |
+| Nancy | 83.3 GB | over soft, grace running |
+| Rennes | 25.3 GB | over soft, grace running |
+| Grenoble | 24.7 GB | over soft, grace running |
+| Sophia | 23.5 GB | just under soft |
+| Lille, Lyon, Nantes, Toulouse, Luxembourg | under 0.1 GB | room to spare |
+
+The helper keeps jobs inside the quota:
+
+- `read_quota(site)` and `assert_room(quota, need_mb)` raise `QuotaError` before a write
+  would pass the soft limit.
+- `scratch_dir(path)` holds a job's staged files and work in node-local `/tmp`, and
+  deletes them when the block ends, even when the job fails.
+- `gather(..., remove_source=True)` deletes each site's copy only after its checksummed
+  pull succeeds. It refuses absolute and `..` paths.
+
 ## Refresh the nodesets
 
 The admission rule can change. To refresh `NODESETS`, read the `nodeset in (...)`

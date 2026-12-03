@@ -253,6 +253,98 @@ def test_cancel_stale_cancels_only_old_waiting_jobs_with_the_prefix(
     assert commands[1:] == ["oardel 1"]
 
 
+QUOTA_OVER = """\
+Disk quotas for user nflandre (uid 22441):
+     Filesystem  blocks   quota   limit   grace   files   quota   limit   grace
+        nfs:/export/home
+                 83346M* 24415M  97657M   6days    354k       0  10000k
+"""
+QUOTA_UNDER = """\
+Disk quotas for user nflandre (uid 22441):
+     Filesystem  blocks   quota   limit   grace   files   quota   limit   grace
+        nfs:/export/home
+                 23530M  24415M  97657M            9696       0  10000k
+"""
+
+
+def test_parse_quota_reads_used_and_limits_in_mb() -> None:
+    over = abaca.parse_quota(QUOTA_OVER)
+    assert over == abaca.Quota(83346, 24415, over_soft=True)
+    under = abaca.parse_quota(QUOTA_UNDER)
+    assert under == abaca.Quota(23530, 24415, over_soft=False)
+
+
+def test_assert_room_refuses_to_go_over_the_soft_limit() -> None:
+    quota = abaca.Quota(23530, 24415, over_soft=False)
+    abaca.assert_room(quota, need_mb=800)
+    with pytest.raises(abaca.QuotaError, match="soft"):
+        abaca.assert_room(quota, need_mb=900)
+    in_grace = abaca.Quota(100, 24415, over_soft=True)
+    with pytest.raises(abaca.QuotaError, match="soft"):
+        abaca.assert_room(in_grace, need_mb=1)
+
+
+def test_read_quota_queries_the_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(abaca, "_ssh", lambda _s, _c: completed(stdout=QUOTA_UNDER))
+    assert abaca.read_quota("sophia").used_mb == 23530
+
+
+def test_scratch_dir_is_removed_even_when_the_job_fails(tmp_path: Path) -> None:
+    scratch = tmp_path / "scratch"
+    with abaca.scratch_dir(scratch) as path:
+        (path / "shard.bin").write_bytes(b"x")
+        assert path.is_dir()
+    assert not scratch.exists()
+
+    def boom() -> None:
+        message = "boom"
+        raise RuntimeError(message)
+
+    with pytest.raises(RuntimeError, match="boom"), abaca.scratch_dir(scratch):
+        boom()
+    assert not scratch.exists()
+
+
+def test_gather_removes_each_source_only_after_a_verified_pull(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def fake_ssh(site: str, command: str) -> subprocess.CompletedProcess[str]:
+        calls.append((site, command))
+        return completed()
+
+    monkeypatch.setattr(abaca, "_ssh", fake_ssh)
+    abaca.gather(["nancy"], "sophia", "out/run", "out/all", remove_source=True)
+    assert calls == [
+        ("sophia", abaca.gather_line("nancy", "out/run", "out/all")),
+        ("nancy", "rm -rf out/run"),
+    ]
+
+
+def test_gather_keeps_the_source_when_a_pull_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def failing(site: str, command: str) -> subprocess.CompletedProcess[str]:
+        calls.append((site, command))
+        return subprocess.CompletedProcess([], 23, stdout="", stderr="link down")
+
+    monkeypatch.setattr(abaca, "_ssh", failing)
+    with pytest.raises(RuntimeError, match="link down"):
+        abaca.gather(["nancy"], "sophia", "out/run", "out/all", remove_source=True)
+    assert all(not command.startswith("rm") for _site, command in calls)
+
+
+def test_gather_refuses_to_remove_an_unsafe_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(abaca, "_ssh", lambda _s, _c: completed())
+    with pytest.raises(ValueError, match="unsafe"):
+        abaca.gather(["nancy"], "sophia", "../etc", "out/all", remove_source=True)
+
+
 def test_pacer_allows_at_most_the_budget_per_window() -> None:
     now = [0.0]
     slept: list[float] = []
