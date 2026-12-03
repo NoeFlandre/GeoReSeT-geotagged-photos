@@ -30,8 +30,8 @@ def hub_root(tmp_path: Path) -> Path:
     return root
 
 
-@pytest.fixture(autouse=True)
-def _no_pacing(monkeypatch):  # noqa: vulture (autouse, used by every test)
+@pytest.fixture(autouse=True)  # noqa: vulture (autouse, used by every test)
+def _no_pacing(monkeypatch):
     """Tests make no requests to the Hub: the pacer must not slow them down."""
     from georeset_photos import hub
 
