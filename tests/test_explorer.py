@@ -79,7 +79,7 @@ def test_plan_gives_each_photo_its_h3_cell_and_sorts_by_cell():
 
 
 def test_plan_credits_known_authors_and_links_their_pages():
-    rows = index_rows(platform=["wikimedia", "flickr"], photo_id=["abc", "7"])
+    rows = index_rows(platform=["wikimedia", "flickr"], photo_id=["abc", "7"], lat=[1.0, 2.0], lon=[1.0, 2.0])
     sources = pl.DataFrame(
         {
             "platform": ["wikimedia"],
@@ -193,8 +193,8 @@ def repo(hub_root, write_table, monkeypatch):
         {
             "platform": ["flickr"] * 3,
             "photo_id": ["1", "2", "3"],
-            "lat": [1.0, 1.0, 1.0],
-            "lon": [2.0, 2.0, 2.0],
+            "lat": [1.0, 40.0, 1.0],
+            "lon": [2.0, 40.0, 2.0],
             "license": ["CC BY 2.0", "CC0", "All Rights Reserved"],
             "status": ["ok"] * 3,
             "shard": [shard] * 3,
