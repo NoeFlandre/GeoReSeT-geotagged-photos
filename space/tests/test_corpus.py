@@ -17,7 +17,7 @@ def corpus(sample):
 
 def test_the_manifest_names_the_two_sizes_and_the_model(corpus):
     assert corpus.resolutions == [2, 3, 4, 5, 6] and corpus.resolution == 4
-    assert set(corpus.areas) == {"2", "3"}
+    assert set(corpus.areas) == {"2", "3", "4", "5", "6"}
     assert corpus.manifest["model"] == "microsoft/harrier-oss-v1-0.6b"
     assert corpus.relevant == 4
 

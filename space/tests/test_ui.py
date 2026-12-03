@@ -43,7 +43,7 @@ def test_a_comparison_shows_both_queries_and_their_closest_photos(explorer):
 def test_a_click_shows_the_cell_and_its_photos(explorer):
     world, panel = explorer.pick(CELL_A, {}, [])
     assert "2 photos in this cell" in panel
-    assert '"selected": "831fb4fffffffff"' in world
+    assert f'"selected": "{CELL_A}"' in world
 
 
 def test_a_click_on_an_empty_place_says_so(explorer):
