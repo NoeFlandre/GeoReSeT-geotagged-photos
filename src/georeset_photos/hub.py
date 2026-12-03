@@ -267,8 +267,11 @@ def stage(table: pa.Table, work: Path, folder: str, name: str) -> Path:
 
 
 def _paced_open(fs: HubFs, path: str) -> Any:
-    """Open a file of the Hub through the file system, paced: the file system makes two requests (a HEAD for
-    its size, then the GET), and both count against the Hub's limit."""
+    """Open a file of the Hub through the file system, paced.
+
+    The file system makes two requests (a HEAD for its size, then the GET), and both count against the
+    Hub's limit.
+    """
     PACER.wait()
     PACER.wait()
     return fs.open(path, "rb")
