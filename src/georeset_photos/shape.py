@@ -227,23 +227,32 @@ def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
     Returns the number of parts written. Run it once the sweep has finished.
     """
     paths = hub.list_files(api, "shape360/")
+    adds = _merged_parts(fs, paths, work)
+    hub.commit(api, adds, [], "shape360: consolidate the flagged photos into a few parts")
+    added = {repo for _, repo in adds}
+    _remove_in_batches(api, [path for path in paths if path not in added])
+    return len(adds)
+
+
+def _merged_parts(fs: HubFs, paths: list[str], work: Path) -> list[tuple[Path, str]]:
+    """The parts of each source's viewer files, written under work: (local file, Hub path)."""
     by_source: dict[str, list[str]] = {}
     for path in paths:
         by_source.setdefault(path.split("/")[1], []).append(path)
     adds: list[tuple[Path, str]] = []
     for source, files in sorted(by_source.items()):
-        tables = hub.read_each(fs, files)
-        for number, table in enumerate(_parts(tables)):
+        for number, table in enumerate(_parts(hub.read_each(fs, files))):
             name = subset_name(number)
             local = scan.write_parquet(table, work / "shape360_parts" / source / name)
             adds.append((local, f"shape360/{source}/{name}"))
-    hub.commit(api, adds, [], "shape360: consolidate the flagged photos into a few parts")
-    added = {repo for _, repo in adds}
-    stale = [path for path in paths if path not in added]
+    return adds
+
+
+def _remove_in_batches(api: HubApi, stale: list[str]) -> None:
+    """Remove the files in commits of DELETE_BATCH each."""
     for number, start in enumerate(range(0, len(stale), DELETE_BATCH), start=1):
         batch = stale[start : start + DELETE_BATCH]
         hub.commit(api, [], batch, f"shape360: remove the per-shard files merged into the parts ({number})")
-    return len(adds)
 
 
 def _repair_cli(api: HubApi, fs: HubFs) -> None:  # pragma: no cover
