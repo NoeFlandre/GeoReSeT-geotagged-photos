@@ -2,6 +2,8 @@ import io
 import json
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 import polars as pl
 import pytest
 from fakes import FakeHub
@@ -322,6 +324,20 @@ def test_a_part_without_files_of_its_own_returns_no_photos(repo):
     keys = pl.DataFrame({"platform": ["flickr"], "photo_id": ["1"]})
     empty = explorer.read_captions(repo, files, keys, REV, part=(5, 8))
     assert empty.columns == explorer.KEYS and empty.height == 0
+
+
+def test_a_read_is_one_request_at_the_revision(repo, monkeypatch):
+    seen = []
+    monkeypatch.setattr(hub, "fetch_bytes", lambda path, revision=None: seen.append((path, revision)) or _parquet())
+    frame = explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
+    assert seen == [("index/part-00000.parquet", REV)]
+    assert frame.columns == ["platform"]
+
+
+def _parquet() -> bytes:
+    out = io.BytesIO()
+    pq.write_table(pa.table({"platform": ["flickr"]}), out)
+    return out.getvalue()
 
 
 def test_every_read_waits_for_the_pacer(repo, monkeypatch):

@@ -340,8 +340,8 @@ class Pacer:
 PACER = Pacer(READ_PER_SECOND)
 
 
-def fetch_bytes(path: str, token: str | None = None) -> bytes:
-    """A whole file of the Hub in one GET request, paced by PACER, and retried on 429 by _retried.
+def fetch_bytes(path: str, token: str | None = None, revision: str | None = None) -> bytes:
+    """A whole file of the Hub in one GET request, at `revision` or on main, paced by PACER, retried on 429.
 
     The file system makes a HEAD request before each read too, so this makes half the requests. The retries
     are not left to huggingface_hub: each one would be a request the Hub counts against the limit.
@@ -351,7 +351,7 @@ def fetch_bytes(path: str, token: str | None = None) -> bytes:
         PACER.wait()
         response = get_session().request(
             "GET",
-            hf_hub_url(REPO, path, repo_type="dataset"),
+            hf_hub_url(REPO, path, repo_type="dataset", revision=revision),
             headers=build_hf_headers(token=token),
             timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT,
         )

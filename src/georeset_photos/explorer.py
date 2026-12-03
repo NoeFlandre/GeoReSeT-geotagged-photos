@@ -40,6 +40,7 @@ from typing import Any
 import h3
 import numpy as np
 import polars as pl
+import pyarrow.parquet as pq
 from PIL import Image, UnidentifiedImageError
 
 from georeset_photos import attribution, hub, layout, shards
@@ -149,16 +150,17 @@ def vectors(keys: pl.DataFrame, table: pl.DataFrame) -> np.ndarray:
 # folders at a time and joined on platform and photo_id, so any file layout of theirs works.
 
 
-# Every open of a file on the Hub is two requests (a HEAD and a GET). The quota is shared by every job of the
-# account, so each process opens at most OPENS_PER_SECOND files a second.
-OPENS_PER_SECOND = float(os.environ.get("EXPLORER_OPENS_PER_SECOND", "5"))
-_PACER = hub.Pacer(OPENS_PER_SECOND)
+# Each read of a file on the Hub is one GET request. The Hub's quota is shared by every job of the account, so
+# each process starts at most REQUESTS_PER_SECOND requests a second.
+REQUESTS_PER_SECOND = float(os.environ.get("EXPLORER_REQUESTS_PER_SECOND", "10"))
+_PACER = hub.Pacer(REQUESTS_PER_SECOND)
 
 
 def read(fs: HubFs, path: str, columns: list[str], revision: str) -> pl.DataFrame:
-    """Some columns of one Parquet file of the dataset at `revision`, paced."""
+    """Some columns of one Parquet file of the dataset at `revision`, in one paced GET."""
     _PACER.wait()
-    return pl.DataFrame(hub.read_columns(fs, path, columns, revision=revision))
+    data = hub.fetch_bytes(path, revision=revision)
+    return pl.DataFrame(pq.read_table(io.BytesIO(data), columns=columns))
 
 
 def read_matching(
