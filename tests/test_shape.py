@@ -8,6 +8,7 @@ from PIL import Image
 from tables import data_shard, put
 
 from georeset_photos import shape
+from georeset_photos.schema import SHAPE_FLAGS_DIR
 
 
 def _png(pixels: np.ndarray) -> bytes:
@@ -109,7 +110,7 @@ def test_sweep_of_a_shard_without_a_flagged_photo_uploads_only_the_flags(tmp_pat
     source = put(tmp_path / "src" / "a.parquet", data_shard([("mapillary", "1", _square())]))
     api = FakeHub(hub_root, {"data/mapillary/shard-00000.parquet": source})
     assert shape.sweep(api, api, tmp_path / "work").height == 1
-    assert [path for path, _ in api.uploads] == [f"{shape.FLAGS_DIR}/part-00000.parquet"]
+    assert [path for path, _ in api.uploads] == [f"{SHAPE_FLAGS_DIR}/part-00000.parquet"]
 
 
 def test_read_flags_is_empty_before_the_first_sweep(hub_root):
@@ -143,7 +144,7 @@ def test_parts_group_tables_up_to_the_part_size(monkeypatch):
     assert [t.num_rows for t in shape._parts(tables)] == [1, 1, 1]
 
 
-def test_consolidate_merges_the_shard_files_per_source_in_one_commit(tmp_path, hub_root):
+def test_consolidate_merges_the_shard_files_per_source(tmp_path, hub_root):
     files = {
         "shape360/mapillary/shard-00000.parquet": _viewer_file(
             tmp_path / "a.parquet", "mapillary", ["1", "2"]
@@ -161,3 +162,26 @@ def test_consolidate_merges_the_shard_files_per_source_in_one_commit(tmp_path, h
     merged = pq.read_table(hub_root / "shape360/mapillary/subset-00000.parquet")
     assert merged["photo_id"].to_pylist() == ["1", "2", "3"]
     assert {"width", "height", "score"} <= set(merged.column_names)
+
+
+def test_consolidate_adds_the_parts_first_then_removes_the_files_in_batches(tmp_path, hub_root, monkeypatch):
+    files = {
+        "shape360/mapillary/shard-00000.parquet": _viewer_file(
+            tmp_path / "a.parquet", "mapillary", ["1", "2"]
+        ),
+        "shape360/mapillary/shard-00001.parquet": _viewer_file(tmp_path / "b.parquet", "mapillary", ["3"]),
+        "shape360/flickr/shard-00002.parquet": _viewer_file(tmp_path / "c.parquet", "flickr", ["4"]),
+    }
+    api = FakeHub(hub_root, files)
+    commits = []
+    real_commit = shape.hub.commit
+
+    def record(api_, adds, deletes, message, **kwargs):
+        commits.append((len(adds), len(deletes)))
+        real_commit(api_, adds, deletes, message, **kwargs)
+
+    monkeypatch.setattr(shape.hub, "commit", record)
+    monkeypatch.setattr(shape, "DELETE_BATCH", 2)
+    assert shape.consolidate(api, api, tmp_path / "work") == 2
+    assert commits == [(2, 0), (0, 2), (0, 1)]
+    assert sorted(api.deletes) == sorted(files)

@@ -28,7 +28,7 @@ from huggingface_hub.utils import build_hf_headers, get_session, hf_raise_for_st
 
 from georeset_photos.config import hf_token
 from georeset_photos.download import FINAL_STATUSES
-from georeset_photos.schema import shard_name, shard_number
+from georeset_photos.schema import part_name, shard_name, shard_number
 
 REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
 COMMIT_BYTES = 1_000_000_000
@@ -255,7 +255,7 @@ def table_parts(table: pa.Table, folder: str, work: Path) -> list[tuple[Path, st
     starts = range(0, max(1, table.num_rows), rows)
     parts = []
     for number, start in enumerate(starts):
-        name = f"part-{number:05d}.parquet"
+        name = part_name(number)
         local = write_parquet(table.slice(start, rows), work / folder / name)
         parts.append((local, f"{folder}/{name}"))
     return parts
@@ -266,10 +266,21 @@ def stage(table: pa.Table, work: Path, folder: str, name: str) -> Path:
     return write_parquet(table, work / folder / name)
 
 
+def _paced_open(fs: HubFs, path: str) -> Any:
+    """Open a file of the Hub through the file system, paced.
+
+    The file system makes two requests (a HEAD for its size, then the GET), and both count against the
+    Hub's limit.
+    """
+    PACER.wait()
+    PACER.wait()
+    return fs.open(path, "rb")
+
+
 def read_columns(fs: HubFs, path: str, columns: list[str], revision: str | None = None) -> pa.Table:
     """Read some columns of one Parquet file on the Hub, at `revision` (a commit, a tag) or on main."""
     repo = f"{REPO}@{revision}" if revision else REPO
-    with fs.open(f"datasets/{repo}/{path}", "rb") as handle:
+    with _paced_open(fs, f"datasets/{repo}/{path}") as handle:
         return pq.read_table(handle, columns=columns)
 
 
@@ -303,13 +314,13 @@ def each[T](paths: list[str], one: Callable[[str], T], workers: int = READ_WORKE
 
 def read_table(fs: HubFs, path: str) -> pa.Table:
     """Read a whole Parquet file on the Hub, metadata included."""
-    with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
+    with _paced_open(fs, f"datasets/{REPO}/{path}") as handle:
         return pq.read_table(handle)
 
 
 def read_bytes(fs: HubFs, path: str) -> bytes:
     """A whole file of the Hub as bytes, in one download (no ranged reads, which the Hub may refuse)."""
-    with fs.open(f"datasets/{REPO}/{path}", "rb") as handle:
+    with _paced_open(fs, f"datasets/{REPO}/{path}") as handle:
         return handle.read()
 
 

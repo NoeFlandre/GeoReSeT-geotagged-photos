@@ -129,3 +129,25 @@ def test_the_filter_controls_offer_the_platforms_and_the_detail(explorer):
 def test_a_search_at_the_coarse_detail_lists_its_cells(explorer):
     _, panel, _ = explorer.search("a", [], resolution=2)
     assert "closest photo" in panel
+
+
+@pytest.mark.parametrize(
+    ("platforms", "licences", "label"),
+    [
+        ([], [], "all photos"),
+        (["flickr"], [], "Flickr photos"),
+        (["flickr", "mapillary", "inaturalist"], [], "Flickr, Mapillary and iNaturalist photos"),
+        ([], ["CC BY 2.0"], "photos under CC BY 2.0"),
+        (["flickr"], ["CC BY 2.0", "CC BY-SA 4.0"], "Flickr photos under CC BY 2.0 or CC BY-SA 4.0"),
+    ],
+)
+def test_the_pca_is_named_for_its_platforms_and_licences(platforms, licences, label):
+    assert ui.pca_label(platforms, licences) == label
+
+
+def test_the_map_state_names_the_pca_of_the_filters(explorer):
+    import json
+
+    state = json.loads(ui.map_value(explorer.corpus, ["flickr", "inaturalist"], []))
+    assert state["pca_label"] == "Flickr and iNaturalist photos"
+    assert sorted(c[2] for c in state["cells"]) == ["#000000", "#ff0000"]

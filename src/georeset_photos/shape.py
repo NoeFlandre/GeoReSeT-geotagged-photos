@@ -7,12 +7,17 @@ columns. Photos scoring within [SCORE_LOW, SCORE_HIGH] are flagged, and their ro
 shape360. These limits were fitted to 15 photos labelled by eye (8 panoramas, 7 not) and are not validated
 on a larger set: review the subset before trusting it.
 
+The sweep reads every stored shard that the flags table does not cover yet, so new fetches are included and
+a rerun resumes where it stopped. The flags table is committed as parts every CHECKPOINT_SHARDS shards, so a
+crash loses little.
+
 Run:  HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos shape
 """
 
 from __future__ import annotations
 
 import io
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -23,12 +28,12 @@ import polars as pl
 import pyarrow as pa
 from PIL import Image
 
-from georeset_photos import hub, scan
+from georeset_photos import hub
 from georeset_photos.config import work_root
-from georeset_photos.hub import HubApi, HubFs
-from georeset_photos.schema import subset_name
+from georeset_photos.hub import CommitBuffer, HubApi, HubFs
+from georeset_photos.schema import FEATURES, SHAPE_FLAGS_DIR, subset_name
 
-FLAGS_DIR = "meta/shape360_flags"
+CHECKPOINT_SHARDS = 100
 MIN_WIDTH = 400
 RATIO_TOLERANCE = 0.02
 SCORE_LOW = 1.5
@@ -84,13 +89,14 @@ def _subset(
     subset = subset.append_column("width", pa.array(widths, pa.int32()))
     subset = subset.append_column("height", pa.array(heights, pa.int32()))
     subset = subset.append_column("score", pa.array(scores, pa.float64()))
-    return scan.with_features(
-        subset,
-        {
-            "width": {"dtype": "int32", "_type": "Value"},
-            "height": {"dtype": "int32", "_type": "Value"},
-            "score": {"dtype": "float64", "_type": "Value"},
-        },
+    features = {
+        **FEATURES,
+        "width": {"dtype": "int32", "_type": "Value"},
+        "height": {"dtype": "int32", "_type": "Value"},
+        "score": {"dtype": "float64", "_type": "Value"},
+    }
+    return subset.replace_schema_metadata(
+        {b"huggingface": json.dumps({"info": {"features": features}}).encode()}
     )
 
 
@@ -178,23 +184,56 @@ def check(table: pa.Table, shard: str) -> tuple[pl.DataFrame, pa.Table | None]:
     return _flag_rows(table, shard, sizes, candidates, scores), _flagged_subset(table, sizes, scores)
 
 
-SCAN = scan.Scan(
-    flags_dir=FLAGS_DIR,
-    schema=FLAGS_SCHEMA,
-    subset_prefix="shape360/",
-    message="shape360",
-    check=check,
-)
-
-
 def read_flags(api: HubApi, fs: HubFs) -> pl.DataFrame:
-    """The shape flags table on the Hub (empty when there is none yet)."""
-    return scan.read_flags(api, fs, SCAN)
+    """The shape flags table on the Hub, read from its parts (empty when there is none yet)."""
+    paths = hub.list_files(api, f"{SHAPE_FLAGS_DIR}/")
+    if not paths:
+        return pl.DataFrame(schema=FLAGS_SCHEMA)
+    return pl.concat([pl.DataFrame(table) for table in hub.read_each(fs, paths)], rechunk=False)
+
+
+def _pending(api: HubApi, flags: pl.DataFrame) -> list[str]:
+    """Shards on the Hub that the flags table does not cover yet."""
+    seen = set(flags["shard"].unique().to_list()) if flags.height else set()
+    return [shard for shard in hub.list_shards(api) if shard not in seen]
+
+
+def _stage_subsets(fs: HubFs, shards: list[str], work: Path, publish: CommitBuffer) -> list[pl.DataFrame]:
+    """Check `shards`, stage each viewer subset to publish, and return the flags rows of each shard."""
+    frames = []
+    for start in range(0, len(shards), hub.READ_BATCH):
+        batch = shards[start : start + hub.READ_BATCH]
+        for table, shard in zip(hub.read_each(fs, batch), batch, strict=True):
+            rows, subset = check(table, shard)
+            frames.append(rows)
+            if subset is not None:
+                source, name = shard.split("/")[1], Path(shard).name
+                local = hub.write_parquet(subset, work / Path(SHAPE_FLAGS_DIR).name / source / name)
+                publish.add(local, f"shape360/{source}/{name}")
+    return frames
+
+
+def _checkpoint(
+    api: HubApi, fs: HubFs, flags: pl.DataFrame, shards: list[str], work: Path, publish: CommitBuffer
+) -> pl.DataFrame:
+    """Check `shards`, stage their subset files, add their flags, and commit the table as parts."""
+    merged = pl.concat([flags, *_stage_subsets(fs, shards, work, publish)], how="vertical")
+    publish.flush()
+    parts = hub.table_parts(merged.to_arrow(), SHAPE_FLAGS_DIR, work / "flags")
+    kept = {repo for _, repo in parts}
+    stale = [path for path in hub.list_files(api, f"{SHAPE_FLAGS_DIR}/") if path not in kept]
+    hub.commit(api, parts, stale, "shape360: flags")
+    return merged
 
 
 def sweep(api: HubApi, fs: HubFs, work: Path) -> pl.DataFrame:
-    """Check every shard not yet in the shape flags table."""
-    return scan.sweep(api, fs, SCAN, work)
+    """Check every shard not yet in the shape flags table. Returns the full flags table."""
+    flags = read_flags(api, fs)
+    pending = _pending(api, flags)
+    publish = CommitBuffer(api, "shape360: subset of flagged photos")
+    for start in range(0, len(pending), CHECKPOINT_SHARDS):
+        flags = _checkpoint(api, fs, flags, pending[start : start + CHECKPOINT_SHARDS], work, publish)
+    return flags
 
 
 PART_BYTES = 30_000_000
@@ -216,24 +255,43 @@ def _parts(tables: list[pa.Table]) -> list[pa.Table]:
     return groups
 
 
-def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
-    """Merge the per-shard viewer files of shape360 into a few parts per source, in one atomic commit.
+DELETE_BATCH = 900  # the Hub takes about 1,000 operations a commit
 
+
+def consolidate(api: HubApi, fs: HubFs, work: Path) -> int:
+    """Merge the per-shard viewer files of shape360 into a few parts per source.
+
+    The parts are added first, in one commit. The files they replace are removed afterwards, in batches of
+    DELETE_BATCH, so every commit stays under the Hub's operation limit and no row goes missing from the Hub.
     Returns the number of parts written. Run it once the sweep has finished.
     """
     paths = hub.list_files(api, "shape360/")
+    adds = _merged_parts(fs, paths, work)
+    hub.commit(api, adds, [], "shape360: consolidate the flagged photos into a few parts")
+    added = {repo for _, repo in adds}
+    _remove_in_batches(api, [path for path in paths if path not in added])
+    return len(adds)
+
+
+def _merged_parts(fs: HubFs, paths: list[str], work: Path) -> list[tuple[Path, str]]:
+    """The parts of each source's viewer files, written under work: (local file, Hub path)."""
     by_source: dict[str, list[str]] = {}
     for path in paths:
         by_source.setdefault(path.split("/")[1], []).append(path)
     adds: list[tuple[Path, str]] = []
     for source, files in sorted(by_source.items()):
-        tables = hub.read_each(fs, files)
-        for number, table in enumerate(_parts(tables)):
+        for number, table in enumerate(_parts(hub.read_each(fs, files))):
             name = subset_name(number)
-            local = scan.write_parquet(table, work / "shape360_parts" / source / name)
+            local = hub.write_parquet(table, work / "shape360_parts" / source / name)
             adds.append((local, f"shape360/{source}/{name}"))
-    hub.commit(api, adds, paths, "shape360: consolidate the flagged photos into a few parts")
-    return len(adds)
+    return adds
+
+
+def _remove_in_batches(api: HubApi, stale: list[str]) -> None:
+    """Remove the files in commits of DELETE_BATCH each."""
+    for number, start in enumerate(range(0, len(stale), DELETE_BATCH), start=1):
+        batch = stale[start : start + DELETE_BATCH]
+        hub.commit(api, [], batch, f"shape360: remove the per-shard files merged into the parts ({number})")
 
 
 def _repair_cli(api: HubApi, fs: HubFs) -> None:  # pragma: no cover

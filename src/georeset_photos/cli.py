@@ -59,16 +59,6 @@ COMMANDS: dict[str, Command] = {
         "H3 overlap and duplicate photos between the camera-trap sources (reads the Hub; writes the report)",
         takes_options=True,
     ),
-    "renumber": Command(
-        "georeset_photos.renumber",
-        "renumber the shard files to 0..n-1 per platform, iNat parts as shards (server-side copies)",
-        takes_options=True,
-    ),
-    "migrate-parts": Command(
-        "georeset_photos.migrate_parts",
-        "move the flags and the card caches to folders of parts, and rename the shape360 parts (one-off)",
-        takes_options=False,
-    ),
     "pack": Command(
         "georeset_photos.pack",
         "fold the small per-shard files of the derived tables into packs, on a Hub pull request (CPU)",

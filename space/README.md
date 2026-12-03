@@ -33,6 +33,8 @@ described each photo in a paragraph.
   in pink on the map. Pick which model's captions to search.
 - **Compare captions.** Read the two captions of a photo side by side, with their length and how much they agree.
   Jump to the photos where the two models agree least, or most.
+- **PCA.** Colour each place by the first three principal components of its photos' mean caption vector: similar
+  colours, similar photos. It is computed for the platforms and licences you keep, at every zoom.
 
 ## How it works
 
