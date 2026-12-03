@@ -9,18 +9,25 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 import pytest
+import h3
 from PIL import Image
 
 # Paris, Paris, Sydney, and a photo near the date line.
 LATS = [48.85, 48.86, -33.86, 0.0]
 LONS = [2.35, 2.36, 151.2, 179.9]
-CELLS = ["831fb4fffffffff", "831fb4fffffffff", "83be0efffffffff", "835f84fffffffff"]
+RESOLUTIONS = (2, 3, 4, 5, 6)
+# The fixture's counts stand for the whole dataset: each photo counts this many times.
+SCALE = 10
 
 
 def webp(colour: tuple[int, int, int]) -> bytes:
     out = io.BytesIO()
     Image.new("RGB", (8, 6), colour).save(out, "WEBP")
     return out.getvalue()
+
+
+def cell_of(lat: float, lon: float, resolution: int) -> str:
+    return h3.latlng_to_cell(lat, lon, resolution)
 
 
 def write_sample(folder: Path, n: int = 4) -> Path:
@@ -33,7 +40,8 @@ def write_sample(folder: Path, n: int = 4) -> Path:
             "lon": LONS[:n],
             "license_name": ["CC BY 2.0", "CC BY-SA 4.0", "CC BY-NC", "CC BY-SA 3.0"][:n],
             "license_url": ["https://creativecommons.org/licenses/by/2.0/"] * n,
-            "cell": CELLS[:n],
+            "cell": [cell_of(a, b, 4) for a, b in zip(LATS[:n], LONS[:n], strict=True)],
+            **{f"cell_r{r}": [cell_of(a, b, r) for a, b in zip(LATS[:n], LONS[:n], strict=True)] for r in RESOLUTIONS if r != 4},
             "page": [f"https://example.org/{i}" for i in range(n)],
             "credit": [
                 "Author on Flickr",
@@ -56,7 +64,32 @@ def write_sample(folder: Path, n: int = 4) -> Path:
     np.save(folder / "vectors-lfm.npy", eye[[0, 2, 1, 3][:n]])
     meta = {"dataset": "NoeFlandre/GeoReSeT-geotagged-photos", "revision": "abc", "planned": n, "photos": n}
     (folder / "meta.json").write_text(json.dumps(meta | {"platforms": {"flickr": 1}}))
+    write_counts_and_means(folder, photos, eye + eye[[0, 2, 1, 3][:n]])
     return folder
+
+
+def write_counts_and_means(folder: Path, photos: pl.DataFrame, vectors: np.ndarray) -> None:
+    """The fixture's counts and full-data means, per resolution and cell, scaled to stand for the dataset."""
+    rows = []
+    for r in RESOLUTIONS:
+        column = "cell" if r == 4 else f"cell_r{r}"
+        for (cell, platform), n in photos.group_by(column, "platform").len().iter_rows():
+            rows.append((r, cell, platform, n * SCALE))
+    pl.DataFrame(rows, schema=["resolution", "cell", "platform", "photos"], orient="row").write_parquet(
+        folder / "counts.parquet"
+    )
+    means = []
+    for r in RESOLUTIONS:
+        column = "cell" if r == 4 else f"cell_r{r}"
+        for cell, group in photos.with_row_index("row").group_by(column, maintain_order=True):
+            rows_of = group["row"].to_list()
+            mean = vectors[rows_of].mean(axis=0)
+            means.append((r, cell[0], len(rows_of) * SCALE, (mean / np.linalg.norm(mean)).astype(np.float32).tolist()))
+    pl.DataFrame(
+        means,
+        schema={"resolution": pl.UInt8, "cell": pl.String, "photos": pl.Int64, "vector": pl.List(pl.Float32)},
+        orient="row",
+    ).write_parquet(folder / "means.parquet")
 
 
 @pytest.fixture
