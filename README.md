@@ -198,7 +198,6 @@ PYTHONPATH=src uv run python -m georeset_photos verify
 | `space/` | the [explorer Space](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer): map, search, caption comparison (its own README) |
 | `src/georeset_photos/shape.py` | the 360° shape check; its flags in `meta/shape360_flags/` |
 | `src/georeset_photos/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
-| `src/georeset_photos/renumber.py`, `migrate_parts.py` | one-offs in progress (see STATUS.md) |
 | `scripts/g5k/` | job scripts: dispatcher, worker, site preparation, CPU steps; `caption-env/` (vLLM) |
 | `dataset/TEMPLATE.md` | prose of the dataset card |
 | `tests/` | tests, no network (an in-memory hub in `tests/fakes.py`) |

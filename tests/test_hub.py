@@ -407,7 +407,7 @@ def test_fetch_bytes_gets_one_file_at_a_revision_with_the_token(monkeypatch):
     requests = []
 
     class Session:
-        def request(self, method, url, *, headers, timeout):
+        def request(self, method, url, *, headers, **_):
             requests.append((method, url, headers["authorization"]))
             return httpx2.Response(200, content=b"parquet", request=httpx2.Request(method, url))
 
