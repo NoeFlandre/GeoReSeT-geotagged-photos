@@ -309,7 +309,7 @@ MAP = """<div class="gx-wrap"><div class="gx-map"></div>
 <div class="gx-legend"></div></div>"""
 
 
-def blocks(explorer: Explorer) -> gr.Blocks:
+def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; checked in a browser
     """The whole page."""
     corpus = explorer.corpus
 
@@ -405,6 +405,6 @@ THEME = gr.themes.Base(
 DARK = "() => document.body.classList.add('dark')"  # the explorers are dark whatever the system theme
 
 
-def launch(demo: gr.Blocks) -> None:
+def launch(demo: gr.Blocks) -> None:  # pragma: no cover - serves the page; the Space runs it
     """Serve ``demo`` with the explorers' dark theme and style."""
     demo.launch(theme=THEME, css=ASSETS.joinpath("style.css").read_text(), js=DARK)

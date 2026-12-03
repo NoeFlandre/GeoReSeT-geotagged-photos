@@ -56,6 +56,12 @@ def test_search_returns_each_photo_once_with_its_better_caption(corpus):
     assert hits["score"][0] == pytest.approx(1.0)
 
 
+def test_a_licence_filter_keeps_the_photos_of_that_licence(corpus):
+    query = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    hits = corpus.search(query, k=10, licences=["CC BY 2.0"])
+    assert hits["license_name"].unique().to_list() == ["CC BY 2.0"]
+
+
 def test_search_respects_the_filters(corpus):
     query = np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float32)
     assert corpus.search(query, k=10, platforms=["mapillary"])["platform"].to_list() == ["mapillary"]
@@ -103,3 +109,9 @@ def test_per_cell_counts_the_matches_of_each_cell(corpus):
     hits = pl.DataFrame({"cell": [CELL_A, CELL_A, CELL_B], "score": [0.9, 0.5, 0.2]})
     counted = corpus.per_cell(hits.rename({"cell": "cell"}), resolution=3)
     assert counted.row(0) == (CELL_A, 2, pytest.approx(0.9))
+
+
+def test_a_query_is_embedded_behind_the_corpus_instruction():
+    from photos_explorer.search import INSTRUCTION, instructed
+
+    assert instructed("  rice terraces ") == INSTRUCTION + "rice terraces"

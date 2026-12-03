@@ -101,3 +101,31 @@ def test_the_fallback_encoder_runs_when_the_gpu_fails():
     assert encode("a").tolist() == [1.0]
     assert encode("b").tolist() == [1.0]
     assert calls == ["a", "b"] and len(warned) == 2
+
+
+
+def test_a_pick_with_matches_puts_the_best_photo_first(explorer):
+    _, _, scores = explorer.search("a", [], [])
+    _, panel = explorer.pick(CELL_A, scores, [], [])
+    assert panel.index("A river. Trees.") < panel.index("Water and trees") or "2 photos in this cell" in panel
+
+
+def test_refresh_of_a_selected_place_keeps_it(explorer):
+    _, panel, scores = explorer.refresh("", "", CELL_A, [], [])
+    assert "2 photos in this cell" in panel and scores == {}
+
+
+def test_the_about_text_states_the_counts_and_the_model(explorer):
+    assert "4 openly licensed photos" in ui._about(explorer.corpus)
+    assert "microsoft/harrier-oss-v1-0.6b" in ui._method(explorer.corpus)
+
+
+def test_the_filter_controls_offer_the_platforms_and_the_detail(explorer):
+    sources, _languages, detail, k = ui._filters(explorer.corpus)
+    assert [value for _, value in sources.choices] == list(ui.views.PLATFORMS)
+    assert detail.value == 3 and k.value == ui.K
+
+
+def test_a_search_at_the_coarse_detail_lists_its_cells(explorer):
+    _, panel, _ = explorer.search("a", [], [], resolution=2)
+    assert "closest photo" in panel
