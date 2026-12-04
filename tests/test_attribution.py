@@ -90,6 +90,15 @@ def test_a_credit_without_an_author_points_to_the_source_page():
     assert attribution.credit("mapillary", "") == "© Mapillary contributors"
 
 
+def test_licence_text_in_the_author_field_points_to_the_source_page_instead():
+    boilerplate = (
+        "© Ra Boe / Wikipedia This file has been released under a license which is incompatible with ..."
+    )
+    assert attribution.credit("wikimedia", boilerplate) == "Author on Wikimedia Commons"
+    name = "Jeffrey Pang from Berkeley, CA, USA"
+    assert attribution.credit("wikimedia", name) == f"{name}, via Wikimedia Commons"
+
+
 def test_an_unknown_platform_has_no_credit():
     with pytest.raises(KeyError):
         attribution.credit("myspace", None)
