@@ -1,5 +1,11 @@
 # GeoReSeT geotagged photos
 
+[![CI](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-geotagged-photos?color=blue)](LICENSE)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
+[![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--geotagged--photos-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+
 ![How the dataset is made](dataset/assets/pipeline.png)
 
 Recovers the photos behind the public links of the geotagged photo table of the GeoReSeT corpus, stores them as
@@ -214,6 +220,8 @@ make mutate    # mutation testing with mutmut
 ```
 
 Run them on a Grid'5000 node too, for example in an Abaca CPU job.
+
+How to report a problem, set up and send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Part of GeoReSeT
 
