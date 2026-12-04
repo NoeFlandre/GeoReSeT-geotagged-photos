@@ -13,9 +13,10 @@ metadata of each score shard and in dataset/landscape_thresholds.json.
 Each embedding shard gives a score shard, scores/<source>/shard-NNNNN.parquet (platform, photo_id,
 score_landscape), overwritten by this version. The iNaturalist photos are read from embeddings/inaturalist.
 
-Run (Grid'5000 CPU node):
-  HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos landscape-score [--source S] [--part K/N]
-  HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos landscape-score --thresholds
+Run (Grid'5000 CPU node)::
+
+    HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos landscape-score [--source S] [--part K/N]
+    HF_TOKEN=... RECOVERY_ROOT=... python -m georeset_photos landscape-score --thresholds
 """
 
 from __future__ import annotations

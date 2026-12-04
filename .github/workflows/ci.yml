@@ -1,4 +1,5 @@
-# The same checks as `make check`: lint, types, tests at 100% coverage and CRAP.
+# `make check` on every supported Python and the hero drawing. The `check` job at the end
+# passes only if every other job passed: it is the one required status check.
 # Heavy jobs (labelling, embedding, publishing) run on Grid'5000, never here.
 name: CI
 
@@ -15,18 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  test:
+    name: make check (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           version: "0.11.32"
           enable-cache: true
       - run: uv sync --locked
       - run: make check
-
+      - name: Coverage summary
+        run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
   hero:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -34,11 +43,22 @@ jobs:
       run:
         working-directory: tools/hero
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: tools/hero/package-lock.json
       - run: npm ci
       - run: npm test
+
+  check:
+    if: always()
+    needs: [test, hero]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed
+        run: |
+          for result in ${{ join(needs.*.result, ' ') }}; do
+            test "$result" = success
+          done
