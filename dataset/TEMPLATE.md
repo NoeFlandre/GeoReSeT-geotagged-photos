@@ -1,6 +1,8 @@
 ---
 pretty_name: GeoReSeT geotagged photos
 license: other
+size_categories:
+- 1M<n<10M
 task_categories:
 - image-to-text
 - image-feature-extraction
@@ -13,38 +15,41 @@ tags:
 - image-captioning
 - photos
 configs:
-- config_name: mapillary
-  data_files: "data/mapillary/*.parquet"
+- config_name: photos
+  data_files: "data/*/*.parquet"
+  default: true
 - config_name: flickr
   data_files: "data/flickr/*.parquet"
 - config_name: inaturalist
   data_files: "data/inaturalist/*.parquet"
-- config_name: captions_gemma-4-E4B-it
-  data_files: "captions/gemma-4-E4B-it/*/*.parquet"
+- config_name: iwildcam
+  data_files: "data/iwildcam/*.parquet"
+- config_name: mapillary
+  data_files: "data/mapillary/*.parquet"
+- config_name: snapshotusa
+  data_files: "data/snapshotusa/*.parquet"
+- config_name: wikimedia
+  data_files: "data/wikimedia/*.parquet"
+- config_name: wildlife_insights
+  data_files: "data/wildlife_insights/*.parquet"
+- config_name: wildobs
+  data_files: "data/wildobs/*.parquet"
+- config_name: index
+  data_files: "index/*.parquet"
 - config_name: embeddings
   data_files: "embeddings/*/*.parquet"
+- config_name: scores
+  data_files: "scores/*/*.parquet"
+- config_name: shape360
+  data_files: "shape360/*/*.parquet"
+- config_name: captions_gemma-4-E4B-it
+  data_files: "captions/gemma-4-E4B-it/*/*.parquet"
 - config_name: captions_LFM3-VL-2B
   data_files: "captions/LFM3-VL-2B/*/*.parquet"
 - config_name: caption_embeddings_gemma-4-E4B-it
   data_files: "caption_embeddings/gemma-4-E4B-it/*/*.parquet"
 - config_name: caption_embeddings_LFM3-VL-2B
   data_files: "caption_embeddings/LFM3-VL-2B/*/*.parquet"
-- config_name: scores
-  data_files: "scores/*/*.parquet"
-- config_name: shape360
-  data_files: "shape360/*/*.parquet"
-- config_name: wikimedia
-  data_files: "data/wikimedia/*.parquet"
-- config_name: wildobs
-  data_files: "data/wildobs/*.parquet"
-- config_name: wildlife_insights
-  data_files: "data/wildlife_insights/*.parquet"
-- config_name: iwildcam
-  data_files: "data/iwildcam/*.parquet"
-- config_name: snapshotusa
-  data_files: "data/snapshotusa/*.parquet"
-- config_name: index
-  data_files: "index/*.parquet"
 ---
 
 # GeoReSeT geotagged photos
@@ -53,6 +58,9 @@ configs:
 
 **Explore the photos** on a map, search them and compare their captions in the
 [GeoReSeT Photos Explorer](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer) Space.
+
+**How much do the captions say?** [GeoReSeT Corpus Assessment](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)
+measures how well an LLM or a nearest-neighbour vote recovers the habitat and land cover under each photo from its captions.
 
 Geotagged outdoor photos from Flickr, Mapillary and the iNaturalist landscape subset, and from other platforms, each with its coordinates, its license,
 an image embedding and a written description.
@@ -345,3 +353,15 @@ Every photo keeps its own license, in `license`. Reuse a photo under its license
 - Links rot: a stored photo stays here, a missing one may be gone at the source. Signed Mapillary links have expired.
 
 Code: [NoeFlandre/GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos)
+
+## Citation
+
+```bibtex
+@misc{{flandre2026georesetphotos,
+  author       = {{Flandre, No{{\'e}}}},
+  title        = {{GeoReSeT geotagged photos}},
+  year         = {{2026}},
+  publisher    = {{Hugging Face}},
+  howpublished = {{\url{{https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos}}}}
+}}
+```

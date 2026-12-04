@@ -156,3 +156,9 @@ def test_the_map_state_names_the_pca_of_the_filters(explorer):
     state = json.loads(ui.map_value(explorer.corpus, ["flickr", "inaturalist"]))
     assert state["pca_label"] == "Flickr and iNaturalist photos"
     assert sorted(c[2] for c in state["cells"]) == ["#000000", "#ff0000"]
+
+
+def test_the_page_offers_only_the_search_as_an_api(explorer):
+    api = ui.blocks(explorer).get_api_info()
+    assert list(api["named_endpoints"]) == ["/search"]
+    assert api["unnamed_endpoints"] == {}

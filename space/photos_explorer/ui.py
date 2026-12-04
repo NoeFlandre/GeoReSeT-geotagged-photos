@@ -327,6 +327,9 @@ MAP = f"""<div class="gx-wrap"><div class="gx-map" data-zoom="{START_ZOOM}"></di
 <div class="gx-legend"></div></div>"""
 
 
+PRIVATE = "private"  # an event the page uses that is not part of its API
+
+
 def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; checked in a browser
     """The whole page."""
     corpus = explorer.corpus
@@ -374,31 +377,40 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
 
         filters = [sources, detail]
         search = (explorer.run, [query, other, *filters, k], [world, panel, scores])
-        query.submit(*search)
-        other.submit(*search)
+        query.submit(*search, api_name="search")  # the one API endpoint; the page's other events stay private
+        other.submit(*search, api_visibility=PRIVATE)
         for chip in chips:
-            chip.click(lambda text=chip.value: text, outputs=query).then(*search)
+            chip.click(lambda text=chip.value: text, outputs=query, api_visibility=PRIVATE).then(
+                *search, api_visibility=PRIVATE
+            )
         for control in (*filters, k):
-            control.change(explorer.refresh, [query, other, selected, *filters, k], [world, panel, scores])
+            control.change(
+                explorer.refresh,
+                [query, other, selected, *filters, k],
+                [world, panel, scores],
+                api_visibility=PRIVATE,
+            )
 
         def pick(
             scores: Scores, sources: list[str], resolution: int, evt: gr.EventData
         ) -> tuple[str, str, str]:
             return (*explorer.pick(evt.cell, scores, sources, resolution), evt.cell)
 
-        world.pick(pick, [scores, *filters], [world, panel, selected])
+        world.pick(pick, [scores, *filters], [world, panel, selected], api_visibility=PRIVATE)
 
         def similar(sources: list[str], resolution: int, evt: gr.EventData) -> tuple[str, str]:
             return explorer.similar(evt.cell, sources, resolution)
 
-        world.similar(similar, filters, [world, panel])
+        world.similar(similar, filters, [world, panel], api_visibility=PRIVATE)
 
         def zoom(evt: gr.EventData) -> int:
             return resolution_for_zoom(evt.zoom)
 
-        world.zoom(zoom, None, detail)
-        surprise.click(explorer.surprise, filters, [world, panel, scores, selected])
-        clear.click(explorer.clear, filters, [world, panel, scores, selected, query, other])
+        world.zoom(zoom, None, detail, api_visibility=PRIVATE)
+        surprise.click(explorer.surprise, filters, [world, panel, scores, selected], api_visibility=PRIVATE)
+        clear.click(
+            explorer.clear, filters, [world, panel, scores, selected, query, other], api_visibility=PRIVATE
+        )
     return demo
 
 

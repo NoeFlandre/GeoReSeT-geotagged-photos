@@ -1,5 +1,5 @@
 ---
-title: GeoReSeT photos explorer
+title: GeoReSeT Photos Explorer
 emoji: 🌍
 colorFrom: yellow
 colorTo: pink
