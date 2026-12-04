@@ -6,10 +6,10 @@ import io
 import json
 from pathlib import Path
 
+import h3
 import numpy as np
 import polars as pl
 import pytest
-import h3
 from PIL import Image
 
 # Paris, Paris, Sydney, and a photo near the date line.
@@ -41,7 +41,11 @@ def write_sample(folder: Path, n: int = 4) -> Path:
             "license_name": ["CC BY 2.0", "CC BY-SA 4.0", "CC BY-NC", "CC BY-SA 3.0"][:n],
             "license_url": ["https://creativecommons.org/licenses/by/2.0/"] * n,
             "cell": [cell_of(a, b, 4) for a, b in zip(LATS[:n], LONS[:n], strict=True)],
-            **{f"cell_r{r}": [cell_of(a, b, r) for a, b in zip(LATS[:n], LONS[:n], strict=True)] for r in RESOLUTIONS if r != 4},
+            **{
+                f"cell_r{r}": [cell_of(a, b, r) for a, b in zip(LATS[:n], LONS[:n], strict=True)]
+                for r in RESOLUTIONS
+                if r != 4
+            },
             "page": [f"https://example.org/{i}" for i in range(n)],
             "credit": [
                 "Author on Flickr",
@@ -84,7 +88,9 @@ def write_counts_and_means(folder: Path, photos: pl.DataFrame, vectors: np.ndarr
         for cell, group in photos.with_row_index("row").group_by(column, maintain_order=True):
             rows_of = group["row"].to_list()
             mean = vectors[rows_of].mean(axis=0)
-            means.append((r, cell[0], len(rows_of) * SCALE, (mean / np.linalg.norm(mean)).astype(np.float32).tolist()))
+            means.append(
+                (r, cell[0], len(rows_of) * SCALE, (mean / np.linalg.norm(mean)).astype(np.float32).tolist())
+            )
     pl.DataFrame(
         means,
         schema={"resolution": pl.UInt8, "cell": pl.String, "photos": pl.Int64, "vector": pl.List(pl.Float32)},

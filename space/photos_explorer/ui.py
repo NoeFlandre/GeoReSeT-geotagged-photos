@@ -180,9 +180,7 @@ class Explorer:
         compare = lean.select("cell", "lean").rows()
         return map_value(self.corpus, platforms, compare=compare), panel, {}
 
-    def similar(
-        self, cell: str, platforms: Sequence[str], resolution: int | None = None
-    ) -> tuple[str, str]:
+    def similar(self, cell: str, platforms: Sequence[str], resolution: int | None = None) -> tuple[str, str]:
         """The map with the places that read like ``cell`` glowing, and one photo of each.
 
         Only at the map's own cells: the places are described on them.
@@ -374,17 +372,13 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
 
         world.pick(pick, [scores, *filters], [world, panel, selected])
 
-        def similar(
-            sources: list[str], resolution: int, evt: gr.EventData
-        ) -> tuple[str, str]:
+        def similar(sources: list[str], resolution: int, evt: gr.EventData) -> tuple[str, str]:
             return explorer.similar(evt.cell, sources, resolution)
 
         world.similar(similar, filters, [world, panel])
         surprise.click(explorer.surprise, filters, [world, panel, scores, selected])
         clear.click(explorer.clear, filters, [world, panel, scores, selected, query, other])
     return demo
-
-
 
 
 THEME = gr.themes.Base(

@@ -145,7 +145,9 @@ class Corpus:
         )
         return out.sort("relevant", descending=True).select("cell", "relevant", "pca", "platform").rows()
 
-    def similar(self, cell: str, platforms: Sequence[str] = (), k: int = 40, resolution: int | None = None) -> pl.DataFrame:
+    def similar(
+        self, cell: str, platforms: Sequence[str] = (), k: int = 40, resolution: int | None = None
+    ) -> pl.DataFrame:
         """The ``k`` places at ``resolution`` the platforms keep whose photos read most like ``cell``'s.
 
         Returns ``cell`` and ``similarity``, closest first.
@@ -154,7 +156,10 @@ class Corpus:
         if (resolution, cell) not in self._places:
             return _no_places()
         cells = self._kept_places(cell, resolution, platforms)
-        scores = np.array([self._places[(resolution, c)] @ self._places[(resolution, cell)] for c in cells], dtype=np.float32)
+        scores = np.array(
+            [self._places[(resolution, c)] @ self._places[(resolution, cell)] for c in cells],
+            dtype=np.float32,
+        )
         order = np.argsort(-scores, kind="stable")[:k]
         return pl.DataFrame({"cell": [cells[i] for i in order], "similarity": scores[order]}, schema=_SIMILAR)
 
@@ -223,7 +228,13 @@ class Corpus:
         info.update({p: rows.filter(pl.col("platform") == p).height for p in PLATFORMS})
         return info
 
-    def sample_in_cell(self, cell: str, rng: np.random.Generator, platforms: Sequence[str] = (), resolution: int | None = None) -> pl.DataFrame:
+    def sample_in_cell(
+        self,
+        cell: str,
+        rng: np.random.Generator,
+        platforms: Sequence[str] = (),
+        resolution: int | None = None,
+    ) -> pl.DataFrame:
         """Up to ``SHOWN_PER_CELL`` photos of ``cell``, drawn at random: a coarse cell has many."""
         rows = self.in_cell(cell, platforms, resolution)
         if rows.height <= SHOWN_PER_CELL:
