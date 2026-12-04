@@ -81,15 +81,13 @@ def map_value(
     cell and whether to fly to it; the places that read like it; and a comparison.
     """
     resolution = corpus.resolution if resolution is None else resolution
-    scope = corpus.pca_scope(platforms)
-    state = _state(corpus, platforms, scope, scores, selected, focus, similar, resolution)
+    state = _state(corpus, platforms, scores, selected, focus, similar, resolution)
     return json.dumps({**state, "compare": compare or []})
 
 
 def _state(
     corpus: Corpus,
     platforms: Sequence[str],
-    scope: str | None,
     scores: Scores | None,
     selected: str | None,
     focus: bool,
@@ -100,13 +98,20 @@ def _state(
     return {
         "resolution": resolution,
         "cells": corpus.layers(platforms, resolution),
-        "pca_scope": scope,
-        "pca_label": None if scope is None else "all photos",
+        "pca_label": pca_label(platforms),
         "matches": _matches(corpus, scores, resolution),
         "selected": selected,
         "focus": selected if focus else None,
         "similar": similar or [],
     }
+
+
+def pca_label(platforms: Sequence[str]) -> str:
+    """What the PCA shown is of: "a, b and c photos" for the platforms a filter keeps, or all photos."""
+    named = [label for key, label in views.PLATFORMS.items() if key in platforms]
+    if not named:
+        return "all photos"
+    return (named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]) + " photos"
 
 
 def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:
@@ -283,7 +288,7 @@ instruction, then matched against each photo's two captions (Gemma 4 E4B and LFM
 with its better score. Each hexagon is an [H3](https://h3geo.org) cell of resolution {resolution}."""
 
 
-def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown, gr.Slider]:
+def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
     """Platforms as pills, the size of the cells, and how many matches a search keeps."""
     detail = gr.Dropdown(
         [(f"{corpus.areas[str(r)]} km² per cell", r) for r in corpus.resolutions],

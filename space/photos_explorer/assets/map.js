@@ -97,12 +97,12 @@ function overlayLayers(id, data, fill, radius) {
   ];
 }
 
-// PCA is offered when the filters have one of their own; otherwise its button is off and the map shows density.
+// PCA is offered when the filter keeps two places to colour; otherwise its button is off and the map shows density.
 function offerPca() {
-  const off = state().pca_scope === null;
+  const off = !state().cells.some((d) => d[2]);
   const button = element.querySelector('.gx-layers button[data-layer="pca"]');
   button.disabled = off;
-  button.title = off ? "PCA needs no platform filter" : "";
+  button.title = off ? "Too few places for a PCA of these platforms" : "";
   if (off && layer === "pca") switchLayer("density");
 }
 
