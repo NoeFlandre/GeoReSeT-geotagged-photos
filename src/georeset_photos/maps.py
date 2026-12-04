@@ -25,6 +25,7 @@ import h3.api.basic_int as h3_int
 import numpy as np
 import polars as pl
 from huggingface_hub import hf_hub_download
+from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import PolyCollection
 from matplotlib.colors import LinearSegmentedColormap, LogNorm
@@ -136,13 +137,13 @@ def _polygons(geojson: dict[str, Any]) -> list[np.ndarray]:
     return polygons
 
 
-def _land(ax) -> None:
+def _land(ax: Axes) -> None:
     ax.add_collection(
         PolyCollection(_polygons(json.loads(LAND.read_text())), facecolors=EMPTY, edgecolors="none")
     )
 
 
-def _extent(ax) -> None:
+def _extent(ax: Axes) -> None:
     """Equal Earth over the maps' latitudes, no axes."""
     x = equal_earth(np.array([-180.0, 180.0]), np.zeros(2))[0]
     _, y = equal_earth(np.zeros(2), np.array(LATITUDES, dtype=float))
@@ -152,12 +153,12 @@ def _extent(ax) -> None:
     ax.axis("off")
 
 
-def _draw(ax, cells: np.ndarray, colours: np.ndarray) -> None:
+def _draw(ax: Axes, cells: np.ndarray, colours: np.ndarray) -> None:
     rings, owners = cell_rings(cells)
     ax.add_collection(PolyCollection(rings, facecolors=colours[owners], edgecolors="none"))
 
 
-def _caption(fig, text: str) -> None:
+def _caption(fig: Figure, text: str) -> None:
     fig.text(0.5, 0.04, textwrap.fill(text, 150), ha="center", va="top", color=TEXT_SECONDARY, fontsize=9)
 
 

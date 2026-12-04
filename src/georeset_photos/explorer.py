@@ -439,7 +439,9 @@ class CellMeans:
     adds to its photo's (cell, platform) at every resolution, so the means cover every photo of the dataset.
     """
 
-    def __init__(self, photo_cells: pl.DataFrame, dims: int, resolutions: Sequence[int] = CELL_RESOLUTIONS):
+    def __init__(
+        self, photo_cells: pl.DataFrame, dims: int, resolutions: Sequence[int] = CELL_RESOLUTIONS
+    ) -> None:
         self.resolutions = list(resolutions)
         self.groups: dict[int, pl.DataFrame] = {}
         photos = photo_cells.select(KEYS)

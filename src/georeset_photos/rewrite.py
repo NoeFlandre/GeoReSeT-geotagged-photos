@@ -6,6 +6,7 @@ for the shards of the photos above the cap, the shape360 flags and the index par
 
 from __future__ import annotations
 
+import argparse
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -111,7 +112,9 @@ def rewrite(
     return counts
 
 
-def _targets(api, args, drops) -> tuple[list[str], list[str]]:  # pragma: no cover
+def _targets(
+    api: HubApi, args: argparse.Namespace, drops: Iterable[tuple[str, str, str]]
+) -> tuple[list[str], list[str]]:  # pragma: no cover
     """The shards of this part with their repo paths, or with --only-index the index parts and the flags.
 
     The index is rewritten last, by its own run: until then every part selects the same photos.
@@ -124,7 +127,7 @@ def _targets(api, args, drops) -> tuple[list[str], list[str]]:  # pragma: no cov
     return mine, [path for shard in mine for path in shard_paths(shard)]
 
 
-def _part_shards(drops, part: tuple[int, int]) -> list[str]:
+def _part_shards(drops: Iterable[tuple[str, str, str]], part: tuple[int, int]) -> list[str]:
     from georeset_photos import shards
 
     return [s for s in dropped_shards(drops) if shards.in_part(s.rsplit("/", 1)[1], part)]
@@ -135,8 +138,6 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
     Run as `python -m georeset_photos rewrite-cap --part K/N` for each part, then `--only-index` last.
     """
-    import argparse
-
     from georeset_photos import cap, shards
     from georeset_photos.config import job_work
 

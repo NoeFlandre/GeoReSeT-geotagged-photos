@@ -15,6 +15,7 @@ from pathlib import Path
 import h3.api.basic_int as h3_int
 
 from georeset_photos.cap import located
+from georeset_photos.hub import HubApi, HubFs
 
 CAP = 1000  # photos per H3 cell, as in the iNaturalist subset
 RESOLUTION = 5
@@ -67,7 +68,7 @@ def markdown(summary: dict[str, dict[str, int]], cap: int = CAP) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_cells(api, fs) -> list[tuple[str, int]]:  # pragma: no cover
+def read_cells(api: HubApi, fs: HubFs) -> list[tuple[str, int]]:  # pragma: no cover
     """(platform, H3 cell) of every stored photo of the index, read part by part."""
     from georeset_photos import hub
     from georeset_photos.index import INDEX_PREFIX

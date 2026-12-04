@@ -43,7 +43,7 @@ def select_drops(
     return dropped
 
 
-def _index_rows(api, fs) -> Iterator[dict]:  # pragma: no cover
+def _index_rows(api: hub.HubApi, fs: hub.HubFs) -> Iterator[dict]:  # pragma: no cover
     """Every row of the index on the Hub, for the columns the cap needs."""
     from georeset_photos.index import INDEX_PREFIX
 
@@ -57,12 +57,12 @@ def located(row: dict) -> bool:
     return row["status"] == "ok" and row["lat"] is not None and row["lon"] is not None
 
 
-def _located_rows(api, fs) -> list[dict]:  # pragma: no cover
+def _located_rows(api: hub.HubApi, fs: hub.HubFs) -> list[dict]:  # pragma: no cover
     """The index rows that are stored and have coordinates."""
     return [row for row in _index_rows(api, fs) if located(row)]
 
 
-def dropped_photos(api, fs) -> list[tuple[str, str, str]]:  # pragma: no cover
+def dropped_photos(api: hub.HubApi, fs: hub.HubFs) -> list[tuple[str, str, str]]:  # pragma: no cover
     """(platform, photo id, shard) of every photo above the cap, read from the index on the Hub."""
     import h3.api.basic_int as h3_int
 

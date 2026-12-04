@@ -108,7 +108,7 @@ class Extremes:
         }
 
 
-def _captions(axes) -> list[list[str]]:
+def _captions(axes: list[list[tuple[float, str, str]]]) -> list[list[str]]:
     return [[caption for _, _, caption in axis] for axis in axes]
 
 
