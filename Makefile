@@ -1,4 +1,11 @@
-.PHONY: check lint dead-code duplicates type test crap mutate space docs hero copies
+.PHONY: sync format check lint dead-code duplicates type test crap mutate space docs hero copies
+
+sync:
+	uv sync
+
+format:
+	uv run ruff format .
+	uv run ruff check --fix .
 
 check: lint type crap space docs
 
