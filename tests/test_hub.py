@@ -417,3 +417,55 @@ def test_fetch_bytes_gets_one_file_at_a_revision_with_the_token(monkeypatch):
     assert method == "GET"
     assert url.endswith(f"/datasets/{REPO}/resolve/v1.0/index/part-00000.parquet")
     assert authorization == "Bearer hf_test"
+
+
+class _Status(Exception):
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.response = type("Response", (), {"status_code": status})()
+
+
+def _snapshots(monkeypatch, *errors):
+    """Fake snapshot_download: raises `errors` in turn, then returns its local_dir; records each call."""
+    calls, pending = [], list(errors)
+
+    def snapshot(repo_id, **kwargs):
+        calls.append((repo_id, kwargs))
+        if pending:
+            raise pending.pop(0)
+        return str(kwargs["local_dir"])
+
+    monkeypatch.setattr(hub, "snapshot_download", snapshot)
+    return calls
+
+
+def test_download_folders_fetches_the_folders_once_at_a_revision(monkeypatch, tmp_path):
+    calls = _snapshots(monkeypatch)
+    local = hub.download_folders(["index", "caption_embeddings"], tmp_path / "hub", "abc123", sleep=print)
+    [(repo, kwargs)] = calls
+    assert local == tmp_path / "hub" and repo == REPO
+    assert kwargs["repo_type"] == "dataset" and kwargs["revision"] == "abc123"
+    assert kwargs["allow_patterns"] == ["index/*", "caption_embeddings/*"]
+    assert kwargs["local_dir"] == tmp_path / "hub"
+
+
+def test_download_folders_backs_off_and_resumes_after_a_timeout_or_a_rate_limit(monkeypatch, tmp_path):
+    calls = _snapshots(monkeypatch, TimeoutError("read"), _Status(429), _Status(502))
+    waits = []
+    assert hub.download_folders(["index"], tmp_path, "abc", sleep=waits.append) == tmp_path
+    assert len(calls) == 4 and waits == [2, 4, 8]
+
+
+def test_download_folders_raises_a_permanent_error_at_once(monkeypatch, tmp_path):
+    calls = _snapshots(monkeypatch, _Status(404))
+    waits = []
+    with pytest.raises(_Status):
+        hub.download_folders(["index"], tmp_path, "abc", sleep=waits.append)
+    assert len(calls) == 1 and waits == []
+
+
+def test_download_folders_gives_up_after_its_attempts(monkeypatch, tmp_path):
+    calls = _snapshots(monkeypatch, *[TimeoutError("read")] * 3)
+    with pytest.raises(TimeoutError):
+        hub.download_folders(["index"], tmp_path, "abc", attempts=3, sleep=lambda _: None)
+    assert len(calls) == 3
