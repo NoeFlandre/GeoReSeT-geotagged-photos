@@ -25,7 +25,6 @@ from georeset_photos.schema import LANDSCAPE, part_name
 
 ROWS_PER_PART = INDEX_ROWS_PER_PART
 FIRST_PART = 63  # the platform index parts are part-00000 to part-00062; the iNaturalist parts follow
-OLD_AND_NEW = ("inat_landscape", "inaturalist")
 SOURCE = "NoeFlandre/inat-landscape-filtering"
 SOURCE_FILE = "data/all/part-00000.parquet"
 SOURCE_COLUMNS = ["photo_id", "url_medium", "latitude", "longitude", "observed_on", "license"]
@@ -33,12 +32,12 @@ SAMPLE = 5  # examples printed per difference
 
 
 def known_photo_ids(tables: Iterable[pa.Table]) -> set[str]:
-    """The photo ids of the iNaturalist rows of the index, under either platform name."""
+    """The photo ids of the iNaturalist rows of the index."""
     known: set[str] = set()
     for table in tables:
         platforms = table["platform"].to_pylist()
         photo_ids = table["photo_id"].to_pylist()
-        known.update(str(i) for p, i in zip(platforms, photo_ids, strict=True) if p in OLD_AND_NEW)
+        known.update(str(i) for p, i in zip(platforms, photo_ids, strict=True) if p == LANDSCAPE)
     return known
 
 
@@ -171,7 +170,7 @@ def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
 
     api, fs = hub.connect()
     index = ids_of(
-        hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id"]), platforms=OLD_AND_NEW
+        hub.read_each(fs, hub.list_files(api, INDEX_PREFIX), ["platform", "photo_id"]), platforms=(LANDSCAPE,)
     )
     stored = ids_of(hub.read_each(fs, hub.list_files(api, f"data/{LANDSCAPE}/"), ["photo_id"]))
     embedded = ids_of(hub.read_each(fs, hub.list_files(api, f"embeddings/{LANDSCAPE}/"), ["photo_id"]))
@@ -186,7 +185,7 @@ def gap_main(argv: list[str] | None = None) -> None:  # pragma: no cover
     print(
         {
             "index_rows_new_parts": row_counts(
-                hub.read_each(fs, new_parts, ["platform", "photo_id"]), platforms=OLD_AND_NEW
+                hub.read_each(fs, new_parts, ["platform", "photo_id"]), platforms=(LANDSCAPE,)
             )
         },
         flush=True,
@@ -205,7 +204,7 @@ def status_split(tables: Iterable[pa.Table], stored: set[str]) -> dict[str, dict
             strict=True,
         )
         for platform, photo_id, status in rows:
-            if platform in OLD_AND_NEW:
+            if platform == LANDSCAPE:
                 (inside if str(photo_id) in stored else outside)[status] += 1
     return {"stored": dict(inside), "not_stored_in_data": dict(outside)}
 
