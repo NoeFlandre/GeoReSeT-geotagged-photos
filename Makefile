@@ -1,7 +1,5 @@
 .PHONY: check lint dead-code duplicates type test crap mutate space docs hero
 
-export PYTHONPATH := src
-
 check: lint type crap space docs
 
 lint: dead-code duplicates
