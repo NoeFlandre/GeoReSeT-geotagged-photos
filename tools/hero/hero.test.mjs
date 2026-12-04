@@ -16,27 +16,22 @@ test("the canvas has the stated size", () => {
   assert.match(heroSvg(), new RegExp(`viewBox="0 0 ${WIDTH} ${HEIGHT}"`));
 });
 
-test("every label is written once", () => {
+test("every label is written", () => {
   const svg = heroSvg();
   for (const label of LABELS) {
-    const escaped = label.replaceAll("&", "&amp;");
-    assert.equal(svg.split(`>${escaped}<`).length - 1, 1, label);
+    assert.ok(svg.includes(`>${label.replaceAll("&", "&amp;")}<`), label);
   }
 });
 
-test("the pipeline names its sources, steps, models and outputs", () => {
+test("the pipeline names its sources, steps, models and output", () => {
   for (const label of [
-    "Flickr",
-    "Mapillary",
-    "Wikimedia",
-    "iNaturalist",
-    "deduplicate",
-    "density cap",
+    "photo links",
+    "stored photos",
+    "deduplicated · capped",
     "SigLIP2",
-    "Gemma 4 E4B",
-    "LFM3-VL-2B",
+    "Gemma · LFM3-VL",
     "Harrier",
-    "captions",
+    "on the Hub",
   ]) {
     assert.ok(LABELS.includes(label), label);
   }

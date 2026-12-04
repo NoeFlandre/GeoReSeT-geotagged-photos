@@ -1,42 +1,78 @@
-// The hero image of the dataset card: the whole pipeline, hand-drawn with rough.js.
+// The hero image of the dataset card: the whole pipeline in hand-drawn icons (rough.js).
 //
-// Photo links from eight platforms become stored photos (deduplicated, density-capped
-// per H3 cell, each with its license); models add an embedding, a landscape score,
-// two captions and their embeddings; everything lands on the Hub, joined on the photo.
-// The style is shared with the GeoReSeT-Corpus-Assessment card, so the two read as a set.
+// Photo links from eight platforms become stored photos (deduplicated, capped per H3
+// cell); SigLIP2 embeds and scores each photo, Gemma and LFM3-VL caption it, Harrier
+// embeds the captions, and every table lands on the Hub, joined on the photo.
 // `heroSvg()` returns a self-contained SVG (the font is embedded); run this file to
 // render it to PNG, the format the Hugging Face card shows:
 //
 //   npm ci && npm run build
+//
+// The style is shared with the GeoReSeT-Corpus-Assessment card, so the two read as a set.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
 import rough from "roughjs/bundled/rough.esm.js";
 
-export const WIDTH = 1600;
-export const HEIGHT = 620;
+export const WIDTH = 1460;
+export const HEIGHT = 420;
 const PALETTE = 64;
 
-const INK = "#2b2b2b";
-const STROKE = { strokeWidth: 2.5, roughness: 1.2 };
-const MUTED = "#6b6b6b";
-const FILLS = {
-  text: "#7aa7e0",
-  photo: "#f2a65a",
-  predict: "#b18be0",
-  truth: "#7cc48a",
-  score: "#f0cf4f",
+// Field notebook: warm earth tones on paper, soft hatching, a handwritten hand.
+const STYLE = {
+  background: "#fbf6ec",
+  ink: "#3b2f2a",
+  muted: "#7a6a5c",
+  paper: "#fffdf8",
+  fills: {
+    text: "#4f7cac",
+    photo: "#d0663a",
+    predict: "#8e5f9e",
+    truth: "#6f9a55",
+    score: "#e0a526",
+  },
+  hatching: {
+    fillStyle: "hachure",
+    hachureGap: 6,
+    fillWeight: 1.6,
+    hachureAngle: -41,
+  },
+  roughness: 1.5,
+  strokeWidth: 2.2,
+  font: "Patrick Hand",
 };
 
-// One shape or label of the drawing. Kept as data so the labels can be listed.
-const box = (x, y, w, h, fill) => ({ kind: "box", x, y, w, h, fill });
-const card = (x, y, w, h) => ({ kind: "card", x, y, w, h });
-const pill = (x, y, w, fill) => ({ kind: "pill", x, y, w, fill });
+// One shape or label of the drawing, kept as data so the labels can be listed.
+// A shape's ``fill`` is a role of STYLE.fills (hatched), "paper", "ink" or none;
+// ``solid`` fills a small shape flat, where hatching would be noise.
+const box = (x, y, w, h, fill, options = {}) => ({
+  kind: "box",
+  x,
+  y,
+  w,
+  h,
+  fill,
+  ...options,
+});
+const ellipse = (x, y, w, h, fill, options = {}) => ({
+  kind: "ellipse",
+  x,
+  y,
+  w,
+  h,
+  fill,
+  ...options,
+});
+const polygon = (points, fill) => ({ kind: "polygon", points, fill });
+const line = (points, strokeWidth = STYLE.strokeWidth) => ({
+  kind: "line",
+  points,
+  strokeWidth,
+});
 const arrow = (points) => ({ kind: "arrow", points });
-const line = (points) => ({ kind: "line", points });
-const dot = (x, y) => ({ kind: "dot", x, y });
-const text = (x, y, value, size = 26, options = {}) => ({
+const dot = (x, y, size = 14) => ({ kind: "dot", x, y, size });
+const text = (x, y, value, size, options = {}) => ({
   kind: "text",
   x,
   y,
@@ -44,88 +80,155 @@ const text = (x, y, value, size = 26, options = {}) => ({
   size,
   ...options,
 });
+const title = (x, y, value) => text(x, y, value, 28, { bold: true });
+const caption = (x, y, value) => text(x, y, value, 19, { muted: true });
+
+// --- Icons: (x, y) is the top-left corner of each ----------------------------
+
+const globeIcon = (x, y) => [
+  ellipse(x + 70, y + 70, 130, 130, "text"),
+  ellipse(x + 70, y + 70, 60, 130),
+  line([
+    [x + 8, y + 70],
+    [x + 132, y + 70],
+  ]),
+  polygon(
+    [
+      [x + 98, y + 34],
+      [x + 126, y + 34],
+      [x + 112, y + 72],
+    ],
+    "ink",
+  ),
+  ellipse(x + 112, y + 30, 34, 34, "paper"),
+];
+
+const photosIcon = (x, y) => [
+  box(x + 30, y, 130, 100, "paper"),
+  box(x + 15, y + 14, 130, 100, "paper"),
+  box(x, y + 28, 130, 100, "photo"),
+  box(x + 12, y + 40, 106, 76, "paper"),
+  polygon(
+    [
+      [x + 16, y + 112],
+      [x + 50, y + 70],
+      [x + 72, y + 94],
+      [x + 88, y + 80],
+      [x + 114, y + 112],
+    ],
+    "photo",
+  ),
+  ellipse(x + 96, y + 58, 18, 18, "score", { solid: true }),
+];
+
+const eyeIcon = (x, y) => [
+  polygon(
+    [
+      [x, y + 50],
+      [x + 40, y + 16],
+      [x + 110, y + 16],
+      [x + 150, y + 50],
+      [x + 110, y + 84],
+      [x + 40, y + 84],
+    ],
+    "predict",
+  ),
+  ellipse(x + 75, y + 50, 56, 56, "paper"),
+  dot(x + 75, y + 50, 22),
+];
+
+const bubbleIcon = (x, y) => [
+  polygon(
+    [
+      [x + 40, y + 88],
+      [x + 28, y + 122],
+      [x + 72, y + 92],
+    ],
+    "predict",
+  ),
+  ellipse(x + 75, y + 55, 150, 100, "predict"),
+  ...[-30, 0, 30].map((dx) => dot(x + 75 + dx, y + 55)),
+];
+
+const vectorIcon = (x, y) => [
+  box(x + 20, y, 110, 100, "paper"),
+  ...[30, 75, 50, 90, 20, 60].map((w, k) =>
+    box(x + 30, y + 10 + k * 14, w, 10, "predict", { solid: true }),
+  ),
+];
+
+const hubIcon = (x, y) => [
+  box(x, y + 20, 150, 110, "score"),
+  ellipse(x + 75, y + 130, 150, 40, "score"),
+  ellipse(x + 75, y + 20, 150, 40, "paper"),
+  line(
+    [
+      [x, y + 65],
+      [x + 150, y + 65],
+    ],
+    1.6,
+  ),
+];
 
 const SCENE = [
-  // Where the photos come from: public links with coordinates, on eight platforms.
-  box(40, 130, 360, 360, FILLS.text),
-  text(220, 178, "photo links", 34, { bold: true }),
-  text(220, 214, "8 platforms · with coordinates", 21, { color: MUTED }),
-  pill(68, 240, 145, FILLS.text),
-  text(140, 271, "Flickr"),
-  pill(227, 240, 145, FILLS.text),
-  text(300, 271, "Mapillary"),
-  pill(68, 300, 145, FILLS.text),
-  text(140, 331, "Wikimedia"),
-  pill(227, 300, 145, FILLS.text),
-  text(300, 331, "iNaturalist"),
-  pill(68, 360, 304, FILLS.text),
-  text(220, 391, "4 camera-trap sets"),
-  text(220, 452, "iNaturalist: landscape subset", 20, { color: MUTED }),
-
+  // Where the photos come from, and the photos kept.
+  ...globeIcon(60, 140),
+  title(130, 320, "photo links"),
+  caption(130, 348, "8 platforms"),
   arrow([
-    [410, 310],
-    [440, 298],
-    [470, 310],
+    [220, 210],
+    [300, 210],
   ]),
-
-  // The photos themselves, cleaned.
-  box(480, 130, 320, 360, FILLS.photo),
-  text(640, 178, "stored photos", 34, { bold: true }),
-  text(640, 214, "each keeps its license", 21, { color: MUTED }),
-  card(505, 236, 270, 70),
-  text(640, 268, "download", 28, { bold: true }),
-  text(640, 293, "Parquet shards", 20, { color: MUTED }),
-  card(505, 320, 270, 70),
-  text(640, 352, "deduplicate", 28, { bold: true }),
-  text(640, 377, "one row per photo", 20, { color: MUTED }),
-  card(505, 404, 270, 70),
-  text(640, 436, "density cap", 28, { bold: true }),
-  text(640, 461, "per H3 cell", 20, { color: MUTED }),
-
+  ...photosIcon(330, 145),
+  title(410, 320, "stored photos"),
+  caption(410, 348, "deduplicated · capped"),
+  // Every stored photo goes to the image model and the two captioners; the captions are embedded.
+  line([
+    [500, 210],
+    [550, 210],
+  ]),
+  dot(550, 210),
   arrow([
-    [810, 310],
-    [840, 298],
-    [870, 310],
+    [550, 210],
+    [590, 90],
+    [640, 70],
   ]),
-
-  // What the models add to each photo.
-  box(880, 60, 330, 500, FILLS.predict),
-  text(1045, 108, "models", 34, { bold: true }),
-  text(1045, 142, "on Grid'5000 GPUs", 21, { color: MUTED }),
-  card(905, 164, 280, 76),
-  text(1045, 200, "SigLIP2", 30, { bold: true }),
-  text(1045, 228, "embedding · landscape score", 20, { color: MUTED }),
-  card(905, 254, 280, 76),
-  text(1045, 290, "Gemma 4 E4B", 30, { bold: true }),
-  text(1045, 318, "caption, prompt caption-v2", 20, { color: MUTED }),
-  card(905, 344, 280, 76),
-  text(1045, 380, "LFM3-VL-2B", 30, { bold: true }),
-  text(1045, 408, "second caption, same prompt", 20, { color: MUTED }),
-  card(905, 434, 280, 76),
-  text(1045, 470, "Harrier", 30, { bold: true }),
-  text(1045, 498, "caption embedding", 20, { color: MUTED }),
-
   arrow([
-    [1220, 310],
-    [1250, 298],
-    [1280, 310],
+    [550, 210],
+    [640, 210],
   ]),
-
-  // The dataset: one config per table, all joined on the photo.
-  box(1290, 60, 270, 500, FILLS.score),
-  text(1425, 108, "on the Hub", 34, { bold: true }),
-  text(1425, 142, "joined on the photo", 21, { color: MUTED }),
-  pill(1318, 170, 214, FILLS.score),
-  text(1425, 201, "photos"),
-  pill(1318, 232, 214, FILLS.score),
-  text(1425, 263, "captions"),
-  pill(1318, 294, 214, FILLS.score),
-  text(1425, 325, "embeddings"),
-  pill(1318, 356, 214, FILLS.score),
-  text(1425, 387, "landscape scores"),
-  pill(1318, 418, 214, FILLS.score),
-  text(1425, 449, "maps per H3 cell"),
-  text(1425, 520, "+ explorer Space", 21, { color: MUTED }),
+  arrow([
+    [550, 210],
+    [590, 330],
+    [640, 350],
+  ]),
+  ...eyeIcon(660, 20),
+  title(950, 66, "SigLIP2"),
+  caption(950, 94, "embedding · landscape score"),
+  ...bubbleIcon(660, 150),
+  title(950, 206, "Gemma · LFM3-VL"),
+  caption(950, 234, "two captions"),
+  ...vectorIcon(650, 300),
+  title(950, 346, "Harrier"),
+  caption(950, 374, "caption embeddings"),
+  // Everything lands in one dataset.
+  arrow([
+    [1110, 75],
+    [1170, 120],
+    [1205, 170],
+  ]),
+  arrow([
+    [1140, 215],
+    [1200, 215],
+  ]),
+  arrow([
+    [1110, 355],
+    [1170, 310],
+    [1205, 260],
+  ]),
+  ...hubIcon(1230, 135),
+  title(1305, 330, "on the Hub"),
+  caption(1305, 358, "joined on the photo"),
 ];
 
 /** Every label of the drawing, in drawing order. */
@@ -135,82 +238,89 @@ export const LABELS = SCENE.filter((item) => item.kind === "text").map(
 
 /** Return the drawing as an SVG document; ``seed`` fixes the hand-drawn strokes. */
 export function heroSvg(seed = 7) {
-  const generator = rough.generator({ options: { seed, stroke: INK } });
+  const generator = rough.generator({
+    options: {
+      seed,
+      stroke: STYLE.ink,
+      roughness: STYLE.roughness,
+      strokeWidth: STYLE.strokeWidth,
+    },
+  });
   const body = SCENE.map((item) => draw(generator, item)).join("\n");
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}">
-<style>${fontFace()}text{font-family:"Patrick Hand",cursive;text-anchor:middle;fill:${INK}}</style>
-<rect width="${WIDTH}" height="${HEIGHT}" fill="#ffffff"/>
+<style>${fontFace()}text{font-family:"${STYLE.font}",cursive;text-anchor:middle}</style>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="${STYLE.background}"/>
 ${body}
 </svg>
 `;
 }
 
+function fillOptions(fill, solid = false) {
+  if (!fill) return {};
+  const flat = { paper: STYLE.paper, ink: STYLE.ink }[fill];
+  if (flat) return { fill: flat, fillStyle: "solid" };
+  const colour = STYLE.fills[fill];
+  return solid
+    ? { fill: colour, fillStyle: "solid" }
+    : { fill: colour, ...STYLE.hatching };
+}
+
 function draw(generator, item) {
+  const options = fillOptions(item.fill, item.solid);
   switch (item.kind) {
     case "box":
       return paths(
         generator,
-        generator.rectangle(item.x, item.y, item.w, item.h, {
-          fill: item.fill,
-          fillStyle: "hachure",
-          hachureGap: 11,
-          fillWeight: 1.2,
-          strokeWidth: 2,
-          roughness: 1.4,
-        }),
+        generator.rectangle(item.x, item.y, item.w, item.h, options),
       );
-    case "card":
+    case "ellipse":
       return paths(
         generator,
-        generator.rectangle(item.x, item.y, item.w, item.h, {
-          fill: "#ffffff",
-          fillStyle: "solid",
-          strokeWidth: 2,
-          roughness: 1.4,
+        generator.ellipse(item.x, item.y, item.w, item.h, {
+          ...options,
+          ...(item.dashed ? { strokeLineDash: [8, 8] } : {}),
         }),
       );
-    case "pill":
+    case "polygon":
+      return paths(generator, generator.polygon(item.points, options));
+    case "line":
       return paths(
         generator,
-        generator.rectangle(item.x, item.y, item.w, 44, {
-          fill: "#ffffff",
-          fillStyle: "solid",
-          stroke: item.fill,
-          strokeWidth: 2.5,
-          roughness: 1.1,
+        generator.linearPath(item.points, { strokeWidth: item.strokeWidth }),
+      );
+    case "dot":
+      return paths(
+        generator,
+        generator.circle(item.x, item.y, item.size, {
+          ...fillOptions("ink"),
+          roughness: 0.6,
         }),
       );
     case "arrow":
       return arrowPaths(generator, item.points);
-    case "dot":
-      return paths(
-        generator,
-        generator.circle(item.x, item.y, 14, {
-          fill: INK,
-          fillStyle: "solid",
-          roughness: 0.8,
-        }),
-      );
-    case "line":
-      return paths(generator, generator.linearPath(item.points, STROKE));
     default:
       return label(item);
   }
 }
+
+// Coordinates to a tenth of a pixel: hatching can differ in the last float digit
+// from run to run, and the file is smaller.
+const rounded = (d) =>
+  d.replace(/-?\d+\.\d+/g, (number) => Number(number).toFixed(1));
 
 function paths(generator, drawable) {
   return generator
     .toPaths(drawable)
     .map(
       (path) =>
-        `<path d="${path.d}" stroke="${path.stroke}" stroke-width="${path.strokeWidth}" fill="${path.fill ?? "none"}"/>`,
+        `<path d="${rounded(path.d)}" stroke="${path.stroke}" stroke-width="${path.strokeWidth}" fill="${path.fill ?? "none"}"/>`,
     )
     .join("");
 }
 
-// A curved shaft through ``points`` and a two-stroke head on the last one.
+// A shaft through ``points`` (curved through three) and a two-stroke head.
 function arrowPaths(generator, points) {
-  const options = STROKE;
+  const options = { strokeWidth: STYLE.strokeWidth - 0.5 };
   const [tipX, tipY] = points.at(-1);
   const [fromX, fromY] = points.at(-2);
   const angle = Math.atan2(tipY - fromY, tipX - fromX);
@@ -219,17 +329,20 @@ function arrowPaths(generator, points) {
     tipY - 18 * Math.sin(angle + turn),
   ];
   return [
-    generator.curve(points, options),
+    points.length > 2
+      ? generator.curve(points, options)
+      : generator.linearPath(points, options),
     generator.linearPath([barb(0.45), [tipX, tipY], barb(-0.45)], options),
   ]
     .map((drawable) => paths(generator, drawable))
     .join("");
 }
 
-function label({ x, y, value, size, bold = false, color = INK }) {
+function label({ x, y, value, size, bold = false, muted = false }) {
   const weight = bold ? ' font-weight="700"' : "";
+  const colour = muted ? STYLE.muted : STYLE.ink;
   const safe = value.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
-  return `<text x="${x}" y="${y}" font-size="${size}" fill="${color}"${weight}>${safe}</text>`;
+  return `<text x="${x}" y="${y}" font-size="${size}" fill="${colour}"${weight}>${safe}</text>`;
 }
 
 // Patrick Hand (SIL Open Font License), embedded so the SVG renders the same
@@ -239,11 +352,11 @@ function fontFace() {
     "@fontsource/patrick-hand/files/patrick-hand-latin-400-normal.woff2",
   );
   const data = readFileSync(file).toString("base64");
-  return `@font-face{font-family:"Patrick Hand";src:url(data:font/woff2;base64,${data}) format("woff2")}`;
+  return `@font-face{font-family:"${STYLE.font}";src:url(data:font/woff2;base64,${data}) format("woff2")}`;
 }
 
 /** Render the drawing to ``output``: a PNG at twice the size, for sharp screens,
- * cut to 64 colours, which keeps the look at a quarter of the bytes. */
+ * cut to 64 colours, which keeps the look at a fraction of the bytes. */
 async function render(output) {
   const { chromium } = await import("playwright");
   const { default: UPNG } = await import("upng-js");
