@@ -43,15 +43,10 @@ command line or the dataset layout, a minor one for a new feature, a patch for a
 
 1. In a pull request, set the new version in `pyproject.toml`, in `__version__` in the package's `__init__.py`
    and in `CITATION.cff` (a test keeps the three equal), then run `uv lock`.
-2. Once it is merged, tag `main` and push the tag:
-
-   ```bash
-   git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z
-   ```
-
-3. The Release workflow checks the tag against `pyproject.toml`, builds the sdist and the wheel, and publishes
-   a GitHub release with notes generated from the merged pull requests.
-4. Edit the release notes: add a few lines of highlights, and name the dataset revision on the Hub that this
+2. Once it is merged, run the Release workflow on `main` from the Actions tab. It tags the commit `vX.Y.Z`,
+   builds the sdist and the wheel, and publishes a GitHub release with notes generated from the merged pull
+   requests. It fails if that version is already released.
+3. Edit the release notes: add a few lines of highlights, and name the dataset revision on the Hub that this
    code produced (for example `NoeFlandre/<dataset>@v2.5`).
 
 ## Code of conduct
