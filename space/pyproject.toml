@@ -36,6 +36,10 @@ dev = [
 package = false
 default-groups = ["dev"]
 
+[tool.ty.analysis]
+# The query encoder's imports, from the `gpu` group: ty passes with or without it installed.
+allowed-unresolved-imports = ["torch", "transformers", "spaces"]
+
 [tool.ruff]
 extend = "../pyproject.toml"
 

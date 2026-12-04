@@ -107,13 +107,18 @@ convention = "google"
 [tool.ty.environment]
 extra-paths = ["space"]  # the Space reads what `georeset_photos explorer` writes; tests check both ends
 
+[tool.ty.analysis]
+# Imported only inside the GPU steps: the `embed` group (torch, transformers) and the Grid'5000 caption
+# environment (vllm). ty passes with or without them installed.
+allowed-unresolved-imports = ["torch", "transformers", "vllm"]
+
 # --- Dead code (YAGNI) and duplicate code (DRY) ---------------------------------
 
 [tool.vulture]
 paths = ["src", "tests", "tools"]
 min_confidence = 60
-# Entry points that the CLI reaches by name (cli.COMMANDS).
-ignore_names = ["queue_main", "gap_main"]
+# Entry points that the CLI reaches by name (cli.COMMANDS), and autouse fixtures that every test uses.
+ignore_names = ["queue_main", "gap_main", "_no_pacing", "_offline"]
 
 [tool.pylint.similarities]
 min-similarity-lines = 4

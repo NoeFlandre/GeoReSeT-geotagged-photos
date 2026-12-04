@@ -56,8 +56,8 @@ class SiglipEncoder:  # pragma: no cover
     """SigLIP2 image encoder in bfloat16, on the first CUDA device when there is one, else on CPU."""
 
     def __init__(self, name: str = MODEL) -> None:
-        import torch  # ty: ignore[import-not-found]
-        from transformers import AutoModel, AutoProcessor  # ty: ignore[import-not-found]
+        import torch
+        from transformers import AutoModel, AutoProcessor
 
         self._torch = torch
         self._device = "cuda" if torch.cuda.is_available() else "cpu"
