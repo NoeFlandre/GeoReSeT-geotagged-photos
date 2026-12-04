@@ -410,7 +410,7 @@ def generate_completions(
     llm: Any, inputs: list, seeds: list[int], max_new_tokens: int, sampling: dict | None = None
 ) -> list[Completion]:
     """One completion per input, each sampled with its own seed. `llm` is a vLLM engine (see load_engine)."""
-    from vllm import SamplingParams  # ty: ignore[import-not-found]
+    from vllm import SamplingParams
 
     settings = sampling or GEMMA_SAMPLING
     params = [SamplingParams(**settings, max_tokens=max_new_tokens, seed=seed) for seed in seeds]
@@ -425,7 +425,7 @@ def generate_completions(
 
 def load_engine(model_dir: Path, sizes: Tuning) -> Any:  # pragma: no cover
     """A vLLM engine for the model files in `model_dir`, sized to the GPU."""
-    from vllm import LLM  # ty: ignore[import-not-found]
+    from vllm import LLM
 
     return LLM(
         model=str(model_dir),
@@ -447,7 +447,7 @@ class VllmCaptioner:  # pragma: no cover
     """
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
-        from transformers import AutoProcessor  # ty: ignore[import-not-found]
+        from transformers import AutoProcessor
 
         self._processor = AutoProcessor.from_pretrained(str(model_dir))
         self._llm = load_engine(model_dir, sizes)
@@ -510,7 +510,7 @@ class LfmCaptioner:  # pragma: no cover
     """
 
     def __init__(self, prompt: str, model_dir: Path, sizes: Tuning) -> None:
-        from transformers import AutoProcessor  # ty: ignore[import-not-found]
+        from transformers import AutoProcessor
 
         self._processor = AutoProcessor.from_pretrained(str(model_dir), trust_remote_code=True)
         self._llm = load_engine(model_dir, sizes)

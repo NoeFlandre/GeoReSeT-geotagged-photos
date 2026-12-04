@@ -16,7 +16,7 @@ import argparse
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -56,11 +56,11 @@ class HarrierEncoder:  # pragma: no cover
     """Harrier with transformers: left-padded batches, last-token pooling, bfloat16 on a GPU when possible."""
 
     def __init__(self, name: str = MODEL) -> None:
-        import torch  # ty: ignore[import-not-found]
-        from transformers import AutoModel, AutoTokenizer  # ty: ignore[import-not-found]
+        import torch
+        from transformers import AutoModel, AutoTokenizer
 
         self.torch = torch
-        self.tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left")
+        self.tokenizer: Any = AutoTokenizer.from_pretrained(name, padding_side="left")  # stubs: maybe None
         cuda = torch.cuda.is_available()
         dtype = torch.bfloat16 if cuda and torch.cuda.is_bf16_supported() else torch.float32
         self.model = AutoModel.from_pretrained(name, dtype=dtype).eval()

@@ -175,8 +175,8 @@ def score_shard(
 
 def load_prompts(name: str = embed.MODEL) -> Prompts:  # pragma: no cover
     """The text embeddings of PROMPTS and the scale and bias of the model, as SigLIP computes its logits."""
-    import torch  # ty: ignore[import-not-found]
-    from transformers import AutoModel, AutoProcessor  # ty: ignore[import-not-found]
+    import torch
+    from transformers import AutoModel, AutoProcessor
 
     processor = AutoProcessor.from_pretrained(name)
     model = AutoModel.from_pretrained(name).eval()
