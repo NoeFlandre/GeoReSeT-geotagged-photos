@@ -29,10 +29,11 @@ const SOURCES = {
 };
 const GLOW = { blend: true, blendColorOperation: "add", blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one" };
 
+const box = element.querySelector(".gx-map");
 const map = new maplibregl.Map({
-  container: element.querySelector(".gx-map"),
+  container: box,
   style: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-  center: [10, 28], zoom: 1.4, minZoom: 1, maxZoom: 9,
+  center: [10, 28], zoom: Number(box.dataset.zoom), minZoom: 1, maxZoom: 9,
   attributionControl: { compact: true }, renderWorldCopies: false,
 });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
