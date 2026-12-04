@@ -107,7 +107,13 @@ def source_page(platform: str, photo_id: str) -> str:
     return entry.page.format(id=photo_id) if entry.page else entry.home
 
 
+MAX_AUTHOR = 80  # longer author fields hold licence text, not a name (Wikimedia Commons)
+
+
 def credit(platform: str, author: str | None) -> str:
-    """The credit line of a photo: its author when known, else what the platform asks for."""
+    """The credit line of a photo: its author when known, else what the platform asks for.
+
+    An author field longer than ``MAX_AUTHOR`` is licence text: the credit then points to the source page.
+    """
     entry = PLATFORMS[platform]
-    return f"{author}, via {entry.name}" if author else entry.anonymous
+    return f"{author}, via {entry.name}" if author and len(author) <= MAX_AUTHOR else entry.anonymous
