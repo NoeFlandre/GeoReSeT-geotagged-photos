@@ -62,9 +62,6 @@ camera-traps-audit    H3 overlap and duplicates between the camera-trap sources 
 gaps                  stored photos with no caption, per platform and shard
 inat-index            index rows of the iNaturalist photos not stored
 inat-gap              the iNaturalist photo ids of the index, the images and the embeddings
-inat-duplicates       photos listed twice in the iNaturalist embeddings and scores
-inat-dedupe           keep one row per iNaturalist photo in the embeddings and scores
-index-recovered       mark the recovered Mapillary photos as stored in the index
 drop                  delete one platform: index rows, files and images
 purge                 drop the photos whose index row names a missing shard
 ```
@@ -171,8 +168,8 @@ oarsub -q abaca -p gpu_count=0 -l core=8,walltime=4:00 -O georeset-work/logs/%jo
     -E georeset-work/logs/%jobid%.err "bash georeset/scripts/g5k/cpu_job.sh embed --source mapillary --part 0/8 --budget-minutes 200"
 ```
 
-`scripts/g5k/when_done.sh "JOB IDS" COMMAND` waits until the given jobs have ended, then runs COMMAND. Use it to run
-`index-recovered` once a copy job that rewrites the index has finished.
+`scripts/g5k/when_done.sh "JOB IDS" COMMAND` waits until the given jobs have ended, then runs COMMAND, for example
+`card` once a job that rewrites the index has finished.
 
 Any other command runs the same way, for example `card`:
 
@@ -182,7 +179,7 @@ oarsub -q abaca -p gpu_count=0 -l host=1,walltime=1:00 -O georeset-work/logs/%jo
 ```
 
 For example `landscape-score`, `landscape-mosaic preview --out <preview folder>`, `landscape-mosaic publish`,
-`card`, `verify`, `index-recovered --expected 2000`, and `mapillary-fetch --limit 2000` (with the Graph API token
+`card`, `verify` and `mapillary-fetch --limit 2000` (with the Graph API token
 in `<token file>`, mode 600).
 
 ### The explorer Space
@@ -224,7 +221,7 @@ uv run georeset-photos verify
 | `src/georeset_photos/hub.py` | every read and write on the dataset repo; batched commits |
 | `src/georeset_photos/manifest.py`, `landscape.py` | the photos with a public link; the iNaturalist landscape subset |
 | `src/georeset_photos/download.py`, `fetch.py` | one download with retries; shards of images |
-| `src/georeset_photos/mapillary_fetch.py`, `index_recovered.py` | the mapillary:// photos through the Graph API |
+| `src/georeset_photos/mapillary_fetch.py` | the mapillary:// photos through the Graph API |
 | `src/georeset_photos/embed.py`, `landscape_embeddings.py` | SigLIP2 embeddings |
 | `src/georeset_photos/landscape_score.py`, `landscape_mosaic.py` | landscape score and its mosaics |
 | `src/georeset_photos/caption.py`, `model.txt`, `prompts/` | the caption worker, the model revision, the prompts |

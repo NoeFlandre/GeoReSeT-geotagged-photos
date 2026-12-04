@@ -116,11 +116,6 @@ COMMANDS: dict[str, Command] = {
         "capped fetch of the mapillary:// photos (Graph API)",
         takes_options=True,
     ),
-    "index-recovered": Command(
-        "georeset_photos.index_recovered",
-        "mark the recovered Mapillary photos as stored in the index",
-        takes_options=True,
-    ),
     "landscape-score": Command(
         "georeset_photos.landscape_score",
         "landscape score of the embedded photos (one prompt)",
@@ -144,16 +139,6 @@ COMMANDS: dict[str, Command] = {
         "georeset_photos.explorer",
         "the sample of the explorer Space: plan, thumbs, assemble",
         takes_options=True,
-    ),
-    "inat-dedupe": Command(
-        "georeset_photos.inat_dedupe",
-        "keep one row per iNaturalist photo in the embeddings and scores (rewrites the parts)",
-        takes_options=True,
-    ),
-    "inat-duplicates": Command(
-        "georeset_photos.inat_duplicates",
-        "photos listed twice in the iNaturalist embeddings and scores, against the index",
-        takes_options=False,
     ),
     "gaps": Command(
         "georeset_photos.gaps", "stored photos with no caption, per platform and shard", takes_options=False
