@@ -23,6 +23,8 @@ RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes: the sample is drawn at H3 4 a
 RESOLUTION = 4  # the sample's own cells, and the map's default
 MIN_CELL_PHOTOS = 5  # cells with fewer photos are left off the map: too sparse to read
 CANDIDATES = 2_000  # vector scores kept per search, before the best per photo
+SHOWN_PER_CELL = 24  # photos listed for a cell, drawn at random when it has more
+_SIMILAR = {"cell": pl.String, "similarity": pl.Float32}  # the columns of ``Corpus.similar``
 PLATFORMS = (
     "flickr",
     "inaturalist",
@@ -33,6 +35,11 @@ PLATFORMS = (
     "iwildcam",
     "wildlife_insights",
 )
+
+
+def _no_places() -> pl.DataFrame:
+    """No similar places: a cell without a mean, or too sparse to have one."""
+    return pl.DataFrame(schema=_SIMILAR)
 
 
 def _filter(frame: pl.DataFrame, platforms: Sequence[str] | None) -> pl.DataFrame:
