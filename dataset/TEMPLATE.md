@@ -49,6 +49,11 @@ configs:
 
 # GeoReSeT geotagged photos
 
+![How the dataset is made: photo links from eight platforms are stored, deduplicated and capped per H3 cell; SigLIP2 embeds and scores each photo, Gemma 4 E4B and LFM3-VL-2B caption it, Harrier embeds the captions; every table is published here, joined on the photo.](assets/pipeline.png)
+
+**Explore the photos** on a map, search them and compare their captions in the
+[GeoReSeT Photos Explorer](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer) Space.
+
 Geotagged outdoor photos from Flickr, Mapillary and the iNaturalist landscape subset, and from other platforms, each with its coordinates, its license,
 an image embedding and a written description.
 

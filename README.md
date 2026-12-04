@@ -1,5 +1,7 @@
 # GeoReSeT geotagged photos
 
+![How the dataset is made](dataset/assets/pipeline.png)
+
 Recovers the photos behind the public links of the geotagged photo table of the GeoReSeT corpus, stores them as
 Parquet on the Hugging Face Hub, and describes each one: SigLIP2 embeddings, a landscape score, and a one-paragraph
 caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5000.fr); a laptop only needs ssh.
@@ -200,6 +202,7 @@ PYTHONPATH=src uv run python -m georeset_photos verify
 | `src/georeset_photos/cap.py`, `platform_density.py`, `camera_traps_audit.py` | density cap; audits in `meta/audits/` |
 | `scripts/g5k/` | job scripts: dispatcher, worker, site preparation, CPU steps; `caption-env/` (vLLM) |
 | `dataset/TEMPLATE.md` | prose of the dataset card |
+| `tools/hero/`, `dataset/assets/pipeline.png` | the hand-drawn pipeline at the top of the card (Node, rough.js; `make hero`) |
 | `tests/` | tests, no network (an in-memory hub in `tests/fakes.py`) |
 | `tools/crap.py` | CRAP score per function |
 

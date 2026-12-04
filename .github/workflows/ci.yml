@@ -26,3 +26,19 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: make check
+
+  hero:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/hero
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/hero/package-lock.json
+      - run: npm ci
+      - run: npm test

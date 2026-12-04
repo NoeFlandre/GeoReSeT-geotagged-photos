@@ -25,6 +25,7 @@ from georeset_photos.schema import LANDSCAPE, SHAPE_FLAGS_DIR
 from georeset_photos.shape import in_band
 
 CARD_DIR = Path("dataset")
+HERO = "assets/pipeline.png"  # drawn by tools/hero, uploaded with the card
 TOP_LICENSES = 8
 NO_SHAPE = pl.DataFrame(schema={"platform": pl.String, "candidate": pl.Boolean, "score": pl.Float64})
 NO_SCORES = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64})
@@ -591,7 +592,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
             buffer.add(local, repo_path)
         buffer.flush()
         hub.commit(api, [], deletes, "Remove the stale parts of the card caches")
-        hub.commit(api, [(card, "README.md")], [], "Update the dataset card")
+        hub.commit(api, [(card, "README.md"), (CARD_DIR / HERO, HERO)], [], "Update the dataset card")
 
 
 if __name__ == "__main__":
