@@ -179,7 +179,7 @@ def work_queue(
     site: WorkSite,
     job: str,
     encoder: Encoder,
-    fs,
+    fs: HubFs,
     *,
     model: str = layout.GEMMA,
     deadline: float | None = None,

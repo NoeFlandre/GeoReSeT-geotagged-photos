@@ -407,7 +407,7 @@ def work(
 
 
 def generate_completions(
-    llm, inputs: list, seeds: list[int], max_new_tokens: int, sampling: dict | None = None
+    llm: Any, inputs: list, seeds: list[int], max_new_tokens: int, sampling: dict | None = None
 ) -> list[Completion]:
     """One completion per input, each sampled with its own seed. `llm` is a vLLM engine (see load_engine)."""
     from vllm import SamplingParams  # ty: ignore[import-not-found]
@@ -423,7 +423,7 @@ def generate_completions(
     ]
 
 
-def load_engine(model_dir: Path, sizes: Tuning):  # pragma: no cover
+def load_engine(model_dir: Path, sizes: Tuning) -> Any:  # pragma: no cover
     """A vLLM engine for the model files in `model_dir`, sized to the GPU."""
     from vllm import LLM  # ty: ignore[import-not-found]
 

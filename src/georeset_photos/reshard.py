@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import polars as pl
+import pyarrow as pa
 import pyarrow.parquet as pq
 
 from georeset_photos import hub, layout
@@ -77,7 +78,9 @@ def _split_companion(fs: HubFs, original: str, pieces: list[tuple[str, set[str]]
     return Companion(original, table.num_rows, tuple(split))
 
 
-def _stage_pieces(table, source: str, budget: int, numbers: Iterator[int], work: Path):
+def _stage_pieces(
+    table: pa.Table, source: str, budget: int, numbers: Iterator[int], work: Path
+) -> tuple[list[tuple[Path, str]], list[tuple[str, set[str]]], list[tuple[str, str]]]:
     """Write the pieces of one original locally.
 
     Returns the staged pieces, the photos of each piece and the repo path of each photo's new home.
@@ -95,7 +98,12 @@ def _stage_pieces(table, source: str, budget: int, numbers: Iterator[int], work:
 
 
 def _companions(
-    fs: HubFs, path: str, source: str, photos_of_piece: list[tuple[str, set[str]]], work: Path, companions
+    fs: HubFs,
+    path: str,
+    source: str,
+    photos_of_piece: list[tuple[str, set[str]]],
+    work: Path,
+    companions: frozenset[str],
 ) -> tuple[Companion, ...]:
     """The companion files of one original (the captions and embeddings that are in `companions`), split."""
     name = Path(path).name

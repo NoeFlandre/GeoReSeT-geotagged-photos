@@ -362,7 +362,7 @@ def _write_thresholds_cli(api: HubApi, fs: HubFs) -> None:  # pragma: no cover
     print(write_thresholds(THRESHOLDS_PATH, scores), flush=True)
 
 
-def _calibrate_cli(api: HubApi, fs: HubFs, prompts) -> None:  # pragma: no cover
+def _calibrate_cli(api: HubApi, fs: HubFs, prompts: Prompts) -> None:  # pragma: no cover
     calibration, sample, photos, counts = calibrate(api, fs, prompts)
     write_calibration(CALIBRATION_PATH, calibration, shards=sample, photos=photos)
     print(json.dumps({"photos": photos, "strongest_negative": counts.tolist()}), flush=True)

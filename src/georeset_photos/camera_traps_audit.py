@@ -137,7 +137,7 @@ def markdown(data: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def read_photos(api, fs, source: str) -> list[Photo]:  # pragma: no cover
+def read_photos(api: hub.HubApi, fs: hub.HubFs, source: str) -> list[Photo]:  # pragma: no cover
     """The stored photos of one source, read shard by shard: only their hash and coordinates are kept."""
     found: list[Photo] = []
     for path in hub.list_shards(api, source):
