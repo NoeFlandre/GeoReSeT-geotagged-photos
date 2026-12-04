@@ -1,4 +1,4 @@
-.PHONY: check lint dead-code duplicates type test crap 
+.PHONY: check lint dead-code duplicates type test crap
 
 check: lint type test crap
 
@@ -20,4 +20,3 @@ test:
 
 crap: test
 	uv run python ../tools/crap.py coverage.json 6
-

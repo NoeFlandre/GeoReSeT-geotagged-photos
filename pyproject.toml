@@ -5,12 +5,31 @@ description = "Recover the photos behind the GeoReSeT geotagged photo table and 
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [{ name = "Noé Flandre", email = "noe.flandre@inria.fr" }]
+keywords = ["geolocated text", "OpenStreetMap", "land use", "remote sensing", "dataset", "Hugging Face Hub"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
+]
 requires-python = ">=3.13"
 dependencies = [
     "huggingface-hub>=2.3.0",
     "polars>=2.0.0",
     "pyarrow>=26.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/NoeFlandre/GeoReSeT-geotagged-photos"
+Repository = "https://github.com/NoeFlandre/GeoReSeT-geotagged-photos"
+Issues = "https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/issues"
+Dataset = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos"
 
 [tool.uv]
 package = false

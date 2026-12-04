@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A problem with the data
+    url: https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos/discussions
+    about: Report a wrong row, a missing file or a dataset card error on the dataset page.
