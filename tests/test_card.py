@@ -2,6 +2,7 @@ from datetime import date
 from pathlib import Path
 
 import polars as pl
+import yaml
 from fakes import FakeHub
 from tables import card_index
 
@@ -355,3 +356,21 @@ def test_the_card_opens_with_the_pipeline_drawing_and_the_explorer_space():
     assert "![" in top and f"]({card.HERO})" in top
     assert "(https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer)" in top
     assert (card.CARD_DIR / card.HERO).is_file()
+
+
+def test_the_card_front_matter_opens_with_every_photo_as_its_default_config():
+    front = yaml.safe_load((card.CARD_DIR / "TEMPLATE.md").read_text(encoding="utf-8").split("---\n", 2)[1])
+    assert front["size_categories"] == ["1M<n<10M"]
+    first = front["configs"][0]
+    assert first == {"config_name": "photos", "data_files": "data/*/*.parquet", "default": True}
+    names = [config["config_name"] for config in front["configs"]]
+    platforms = names[1 : names.index("index")]
+    assert platforms == sorted(platforms)
+
+
+def test_the_card_links_the_assessment_and_ends_with_its_citation():
+    text = card.render(INDEX, (card.CARD_DIR / "TEMPLATE.md").read_text(encoding="utf-8"), date(2026, 12, 4))
+    assert "(https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)" in text
+    assert "\n## Citation\n\n```bibtex\n@misc{flandre2026georesetphotos," in text
+    assert text.rstrip().endswith("}}\n}\n```")
+    assert "No{\\'e}" in text
