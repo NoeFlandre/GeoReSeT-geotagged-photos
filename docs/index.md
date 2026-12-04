@@ -8,5 +8,5 @@ Every step is a command, `python -m georeset_photos <command>`; the
 [README](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos#pipeline) lists them in order. Heavy steps run on
 Grid'5000 through the [abaca helper](abaca.md).
 
-Start with the [status and handoff](status.md) page for what is done and what is next. The
+Start with the [status](status.md) page for what is done and what is next. The
 [reference](reference.md) documents every module.

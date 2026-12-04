@@ -12,36 +12,62 @@
 ![How the dataset is made](dataset/assets/pipeline.png)
 
 Recovers the photos behind the public links of the geotagged photo table of the GeoReSeT corpus, stores them as
-Parquet on the Hugging Face Hub, and describes each one: SigLIP2 embeddings, a landscape score, and a one-paragraph
-caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5000.fr); a laptop only needs ssh.
+Parquet on the Hugging Face Hub, and describes each one: a SigLIP2 embedding, a landscape score, two one-paragraph
+captions (Gemma 4 E4B-it and LFM3-VL-2B) and their Harrier embeddings. All the heavy work runs on
+[Grid'5000](https://www.grid5000.fr).
 
 - Dataset: [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos)
 - Source photo table and cluster viewer data (read only): the `NoeFlandre/ananthu-data` bucket on the Hub
 
-**Work in progress and what is left: [docs/status.md](docs/status.md).** Read it first.
+What is done and what is next: [docs/status.md](docs/status.md).
 
 ## Pipeline
 
 ```
-manifest          every photo with a public https link                       -> manifest.parquet (local)
-landscape         the iNaturalist landscape subset, as manifest rows (source inaturalist)
-fetch             download per source, shards of about 40 MB of images       -> data/<source>/shard-NNNNN.parquet
-mapillary-fetch   the mapillary:// rows through the Graph API, capped         -> data/mapillary/shard-NNNNN.parquet
-index-recovered   mark the stored photos that have an embedding as embedded in the index (one pass)
-embed             SigLIP2 embedding of each stored photo (CPU jobs on Abaca)  -> embeddings/<source>/shard-NNNNN.parquet
-landscape-embeddings  the subset's embeddings, copied read only             -> embeddings/inaturalist/part-NNNNN.parquet
-reshard           split any Parquet file above 50 MB, same rows              -> replaces the big files, one commit per group
-index             status of every photo of the source table                 -> index/part-NNNNN.parquet
-shape             2:1 shape and edge check of the stored images              -> shape360/
-landscape-score   landscape score of each embedded photo (one prompt)        -> scores/<source>/shard-NNNNN.parquet (iNaturalist: part-NNNNN)
-landscape-mosaic  three thresholds per source, one mosaic each               -> assets/scores_landscape_<source>.jpg
-dispatch          caption workers on Grid'5000 GPUs until every shard is done -> captions/<source>/shard-NNNNN.parquet
-caption           one caption worker (run by dispatch, one GPU)
-pack              fold small per-shard files into packs, on a Hub pull request -> <folder>/<source>/shards-AAAAA-BBBBB.parquet (iNaturalist: parts-)
-maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
-card              dataset card, statistics computed from the index           -> README.md of the dataset
-explorer          the sample of the explorer Space (plan, thumbs, assemble, publish) -> the Space and its data/
-verify            every file under 50 MB, one file per shard number, each photo once -> report, exit status 1 on failure
+# Photos
+manifest              every photo with a public https link                        -> manifest.parquet (local)
+landscape             the iNaturalist landscape subset, as manifest rows (source inaturalist)
+fetch                 download per source, shards of about 40 MB of images        -> data/<source>/shard-NNNNN.parquet
+mapillary-fetch       the mapillary:// rows through the Graph API, capped          -> data/mapillary/shard-NNNNN.parquet
+platform-density      photos per H3 cell of each platform against the cap of 1,000 (report)
+cap                   the photos above the cap of 1,000 per H3 cell, seeded (no change on the Hub)
+rewrite-cap           remove those photos from the shards, the index and the flags
+index                 status of every photo of the source table                   -> index/part-NNNNN.parquet
+shape                 2:1 shape and edge check of the stored images               -> meta/shape360/
+
+# Image embeddings and landscape score
+embed                 SigLIP2 embedding of each stored photo                      -> embeddings/<source>/shard-NNNNN.parquet
+landscape-embeddings  the subset's embeddings, copied read only                   -> embeddings/inaturalist/part-NNNNN.parquet
+inat-port             one iNaturalist embedding file, float16 at unit length
+landscape-score       landscape score of each embedded photo (one prompt)         -> scores/<source>/shard-NNNNN.parquet
+landscape-mosaic      three thresholds per source, one mosaic each                -> assets/scores_landscape_<source>.jpg
+
+# Captions, by Gemma 4 E4B-it and LFM3-VL-2B
+dispatch              caption workers on Grid'5000 GPUs until every shard is done -> captions/<model>/<source>/shard-NNNNN.parquet
+caption               one caption worker (run by dispatch, one GPU)
+caption-embed         Harrier embedding of each caption                           -> caption_embeddings/<model>/<source>/
+caption-embed-queue   the same, for the shards of a site queue (GPU)
+caption-pca           PCA maps of the caption embeddings, per platform            -> assets/
+
+# Publication
+pack                  fold small per-shard files into packs, on a Hub pull request
+reshard               split any Parquet file above 50 MB, same rows               -> replaces the big files, one commit per group
+maps                  two maps (counts, PCA) of each subset, landscape and platforms -> assets/*.png
+card                  dataset card, statistics computed from the index            -> README.md of the dataset
+explorer              the sample of the explorer Space (plan, thumbs, assemble, publish) -> the Space and its data repository
+verify                every file under 50 MB, one file per shard number, each photo once -> report, exit status 1 on failure
+
+# Audits and repairs
+camera-traps-audit    H3 overlap and duplicates between the camera-trap sources (report)
+gaps                  stored photos with no caption, per platform and shard
+inat-index            index rows of the iNaturalist photos not stored
+inat-gap              the iNaturalist photo ids of the index, the images and the embeddings
+inat-duplicates       photos listed twice in the iNaturalist embeddings and scores
+inat-dedupe           keep one row per iNaturalist photo in the embeddings and scores
+dedupe                keep one copy of each iNaturalist photo stored in several shards
+index-recovered       mark the recovered Mapillary photos as stored in the index
+drop                  delete one platform: index rows, files and images
+purge                 drop the photos whose index row names a missing shard
 ```
 
 Every step is a command: `python -m georeset_photos <command>`. `python -m georeset_photos` lists them, and
@@ -233,11 +259,13 @@ It has three repositories, each with its dataset on the Hugging Face Hub:
 
 | Repository | Dataset | What it does |
 |---|---|---|
-| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance, translated and embedded. |
-| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos and describes each one: embeddings, a landscape score and a caption. |
-| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates the corpus: how well an LLM recovers the EUNIS habitat classes of a place from its text. |
+| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance by two LLMs, translated to English and embedded. |
+| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos from public platforms and describes each one: two captions, their embeddings and a landscape score. |
+| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates both: how well an LLM or a nearest-neighbour vote recovers the EUNIS habitat or WorldCover land cover of a place from its sentences or its photo captions. |
 
-All heavy computation runs on [Grid'5000](https://www.grid5000.fr).
+The corpus and the photos are built independently; the assessment reads both, each pinned to a fixed revision.
+All heavy computation runs on [Grid'5000](https://www.grid5000.fr). Each repository's `docs/status.md` says what is
+done and what is next; open items are GitHub issues labelled `pending`.
 
 ## Citation
 

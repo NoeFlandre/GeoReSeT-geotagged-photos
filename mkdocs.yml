@@ -7,7 +7,7 @@ theme:
   features: [content.code.copy]
 nav:
   - Overview: index.md
-  - Status and handoff: status.md
+  - Status: status.md
   - Abaca helper: abaca.md
   - Reference: reference.md
 plugins:
