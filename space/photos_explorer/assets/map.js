@@ -9,7 +9,8 @@
 // The layer buttons colour the cells by sentence density (log scale, additive blending: dense places glow),
 // by PCA or by platform. On top, from `props.value` (JSON): a search's matches, the places that
 // read like the selected one, or a comparison of two queries, each with a dot per cell so they show at world
-// zoom; and the selected cell. Clicking a cell triggers `pick`; "Places like this" triggers `similar`.
+// zoom; and the selected cell. Clicking a cell triggers `pick`; "Places like this" triggers `similar`; a zoom
+// triggers `zoom`, from which the server picks the Detail size.
 const { MapboxOverlay, H3HexagonLayer, ScatterplotLayer } = deck;
 const RAMP = [[42, 10, 74], [106, 27, 154], [194, 24, 91], [255, 90, 54], [255, 176, 0], [255, 243, 176]];
 const MATCH = [255, 61, 139];
@@ -173,6 +174,7 @@ element.querySelectorAll(".gx-layers button").forEach((button) => {
   });
 });
 element.querySelector(".gx-alike").addEventListener("click", () => trigger("similar", { cell: state().selected }));
+map.on("zoomend", () => trigger("zoom", { zoom: map.getZoom() }));
 
 map.on("load", () => {
   labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;

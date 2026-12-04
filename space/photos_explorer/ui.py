@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 
 from photos_explorer import views
-from photos_explorer.corpus import Corpus
+from photos_explorer.corpus import Corpus, resolution_for_zoom
 
 DATASET = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos"
 SAMPLE = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Photos-Explorer-data"
@@ -219,9 +219,12 @@ class Explorer:
             selected = cell if self.corpus.has_cell(cell, resolution) else None
             world = map_value(self.corpus, platforms, scores, selected, resolution=resolution)
             return world, NOTHING_HERE
-        rows = self.corpus.in_cell(cell, platforms, resolution)
-        if scores:
-            rows = rows.join(_hits(self.corpus, scores).select("row", "score"), on="row", how="left")
+        if not scores:
+            rows = self.corpus.sample_in_cell(cell, self.rng, platforms, resolution)
+        else:
+            rows = self.corpus.in_cell(cell, platforms, resolution).join(
+                _hits(self.corpus, scores).select("row", "score"), on="row", how="left"
+            )
             rows = rows.sort("score", descending=True, nulls_last=True, maintain_order=True)
         panel = views.cell_header(info, rows.height) + self._cards(rows)
         world = map_value(self.corpus, platforms, scores, cell, focus, resolution=resolution)
@@ -294,7 +297,8 @@ def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
         [(f"{corpus.areas[str(r)]} km² per cell", r) for r in corpus.resolutions],
         value=corpus.resolution,
         label="Detail",
-        info="Size of the hexagons.",
+        info="Size of the hexagons: it follows the map's zoom.",
+        interactive=False,
         scale=2,
     )
     sources = gr.CheckboxGroup(
@@ -381,6 +385,11 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
             return explorer.similar(evt.cell, sources, resolution)
 
         world.similar(similar, filters, [world, panel])
+
+        def zoom(evt: gr.EventData) -> int:
+            return resolution_for_zoom(evt.zoom)
+
+        world.zoom(zoom, None, detail)
         surprise.click(explorer.surprise, filters, [world, panel, scores, selected])
         clear.click(explorer.clear, filters, [world, panel, scores, selected, query, other])
     return demo
