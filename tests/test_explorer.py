@@ -274,9 +274,17 @@ class FakeSpaceApi:
         self.uploads.append(kwargs)
 
 
+def _sample(tmp_path):
+    """A sample folder holding only its meta.json."""
+    sample = tmp_path / "sample"
+    sample.mkdir()
+    (sample / "meta.json").write_text(json.dumps({"revision": REV, "photos": 1234}))
+    return sample
+
+
 def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     api = FakeSpaceApi()
-    explorer.publish(api, tmp_path / "code", tmp_path / "sample", "me/space", REV)
+    explorer.publish(api, tmp_path / "code", _sample(tmp_path), "me/space", REV)
     code, data = api.uploads
     assert api.created[0] == ("me/space", {"repo_type": "space", "space_sdk": "gradio", "exist_ok": True})
     assert api.hardware == [("me/space", "zero-a10g")]
@@ -290,6 +298,23 @@ def test_publish_sends_the_code_then_the_sample_to_the_space(tmp_path):
     assert data["repo_id"] == explorer.SAMPLE_REPO and data["repo_type"] == "dataset"
     assert data["folder_path"] == tmp_path / "sample"
     assert REV in data["commit_message"]
+
+
+def test_publish_leaves_python_bytecode_out_of_the_space(tmp_path):
+    api = FakeSpaceApi()
+    explorer.publish(api, tmp_path / "code", None, "me/space", REV)
+    assert api.uploads[0]["ignore_patterns"] == ["**/__pycache__/**", "*.pyc"]
+
+
+def test_publish_gives_the_sample_a_card_naming_its_revision_and_files(tmp_path):
+    sample = _sample(tmp_path)
+    explorer.publish(FakeSpaceApi(), tmp_path / "code", sample, "me/space", REV)
+    card = (sample / "README.md").read_text()
+    assert card.startswith("---\nlicense: other\npretty_name: GeoReSeT Photos Explorer data\n")
+    assert f"at revision\n`{REV[:7]}`" in card
+    assert "1,234 photos" in card
+    for name in ("photos.parquet", "thumbs.parquet", "vectors-lfm.npy", "means.parquet", "meta.json"):
+        assert f"`{name}`" in card
 
 
 def test_publish_without_a_sample_sends_only_the_code(tmp_path):
