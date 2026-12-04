@@ -81,8 +81,11 @@ def _places(means: pl.DataFrame, platforms: Sequence[str], resolution: int) -> d
     """The unit mean caption vector of each place at ``resolution`` over the photos of ``platforms``.
 
     It pools the full-data means per platform, weighted by their photos; no filter keeps every platform.
-    Places with fewer than ``MIN_CELL_PHOTOS`` such photos are left out.
+    Places with fewer than ``MIN_CELL_PHOTOS`` such photos are left out. Means of one cell over every platform
+    (an older sample) have none for a filter.
     """
+    if platforms and "platform" not in means.columns:
+        return {}
     rows = _filter(means.filter(pl.col("resolution") == resolution), platforms)
     if rows.is_empty():
         return {}
