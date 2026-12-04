@@ -41,7 +41,7 @@ pack              fold small per-shard files into packs, on a Hub pull request -
 maps              two maps (counts, PCA) of each subset, landscape and platforms -> dataset/assets/*.png
 card              dataset card, statistics computed from the index           -> README.md of the dataset
 explorer          the sample of the explorer Space (plan, thumbs, assemble, publish) -> the Space and its data/
-verify            every file under 50 MB, every photo stored once            -> report, exit status 1 on failure
+verify            every file under 50 MB, one file per shard number, each photo once -> report, exit status 1 on failure
 ```
 
 Every step is a command: `python -m georeset_photos <command>`. `python -m georeset_photos` lists them, and
