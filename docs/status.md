@@ -4,7 +4,7 @@ What is done and what is next. Last update: 2026-12-04. Open items are GitHub is
 
 ## Done
 
-Published on the Hub as [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos):
+Published on the Hub as [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos), tag `v1.1`:
 
 - **Photos:** recovered from eight platforms, at most 1,000 per H3 cell, stored as Parquet shards under 50 MB, with an index of every photo of the source table.
 - **Per photo:** a SigLIP2 image embedding, a landscape score, two captions (Gemma 4 E4B-it and LFM3-VL-2B) and the Harrier embedding of each caption.
@@ -15,4 +15,4 @@ Published on the Hub as [`NoeFlandre/GeoReSeT-geotagged-photos`](https://hugging
 
 ## Next
 
-1. Tag the dataset v1.0 on the Hub: the layout, the card and the code are final.
+Nothing is pending: new work starts as a GitHub issue.
