@@ -10,7 +10,6 @@ keywords = ["geolocated text", "OpenStreetMap", "land use", "remote sensing", "d
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
