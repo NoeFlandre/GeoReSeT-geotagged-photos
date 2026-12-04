@@ -123,6 +123,8 @@ def test_main_reads_the_hub_and_uploads_the_card(tmp_path, monkeypatch, hub_root
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text(TEMPLATE, encoding="utf-8")
+    (dataset / "assets").mkdir()
+    (dataset / card.HERO).write_bytes(b"png")
     hub = FakeHub(hub_root, {"index/part-00000.parquet": part})
     monkeypatch.setenv("HF_TOKEN", "hf_test")
     monkeypatch.setattr(card, "CARD_DIR", dataset)
@@ -131,7 +133,7 @@ def test_main_reads_the_hub_and_uploads_the_card(tmp_path, monkeypatch, hub_root
     monkeypatch.setattr(hub_module, "fetch_bytes", lambda path, token=None: hub_module.read_bytes(hub, path))
     card.main([])
     assert "5 2 5 40.0%" in (dataset / "README.md").read_text(encoding="utf-8")
-    assert hub.uploads == [("README.md", "Update the dataset card")]
+    assert hub.uploads == [("README.md", "Update the dataset card"), (card.HERO, "Update the dataset card")]
 
 
 def test_main_without_upload_writes_the_card_only(tmp_path, monkeypatch, hub_root):
@@ -345,3 +347,11 @@ def test_cached_scores_read_only_the_score_shards_whose_blob_changed(tmp_path, h
     changed: list[tuple[Path, str]] = []
     assert scores(changed).height == 1
     assert [path for _, path in changed] == [cache]
+
+
+def test_the_card_opens_with_the_pipeline_drawing_and_the_explorer_space():
+    lines = (card.CARD_DIR / "TEMPLATE.md").read_text(encoding="utf-8").split("---\n", 2)[2].splitlines()
+    top = "\n".join(lines[:8])
+    assert "![" in top and f"]({card.HERO})" in top
+    assert "(https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Photos-Explorer)" in top
+    assert (card.CARD_DIR / card.HERO).is_file()

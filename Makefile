@@ -1,4 +1,4 @@
-.PHONY: check lint dead-code duplicates type test crap mutate space
+.PHONY: check lint dead-code duplicates type test crap mutate space hero
 
 export PYTHONPATH := src
 
@@ -30,3 +30,7 @@ mutate:
 # The Space in space/ has its own environment (space/.venv: Python 3.12, Gradio) and the same checks.
 space:
 	env -u UV_PROJECT_ENVIRONMENT $(MAKE) -C space check
+
+# The pipeline drawing at the top of the dataset card (Node, rough.js): test it and render dataset/assets/pipeline.png.
+hero:
+	cd tools/hero && npm ci && npm test && npm run build

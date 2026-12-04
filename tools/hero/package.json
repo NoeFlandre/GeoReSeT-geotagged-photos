@@ -1,0 +1,18 @@
+{
+  "name": "georeset-photos-hero",
+  "private": true,
+  "description": "Draws the hand-drawn pipeline at the top of the dataset card.",
+  "type": "module",
+  "scripts": {
+    "build": "node hero.mjs ../../dataset/assets/pipeline.png",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@fontsource/patrick-hand": "5.3.0",
+    "roughjs": "4.6.6"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "upng-js": "2.1.0"
+  }
+}
