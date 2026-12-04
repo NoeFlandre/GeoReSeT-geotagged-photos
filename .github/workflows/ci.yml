@@ -1,5 +1,6 @@
-# `make check` on every supported Python, the hero drawing and the package build. The `check` job at the end
-# passes only if every other job passed: it is the one required status check.
+# `make check` on every supported Python, the hero drawing, the package build, and the files copied from
+# GeoReSeT-Corpus. The `check` job at the end passes only if every other job passed: it is the one required
+# status check.
 # Heavy jobs (labelling, embedding, publishing) run on Grid'5000, never here.
 name: CI
 
@@ -68,9 +69,22 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  copies:
+    name: copies match GeoReSeT-Corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: make copies
+
   check:
     if: always()
-    needs: [test, build, hero]
+    needs: [test, build, hero, copies]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

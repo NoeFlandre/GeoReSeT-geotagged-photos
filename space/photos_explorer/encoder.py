@@ -1,6 +1,5 @@
 """Query encoding: on a ZeroGPU when one is free, else on the CPU, slower but always there.
 
-Adapted from the GeoReSeT Corpus Explorer's ``explorer/encoder.py`` (GeoReSeT-Corpus main, 4851216).
 ZeroGPU gives each visitor a daily GPU quota; past it (or when no GPU is free) the GPU call fails. Then the
 query is encoded on the CPU by a second copy of the model, loaded the first time it is needed, and the visitor
 is told why the search is slower.
