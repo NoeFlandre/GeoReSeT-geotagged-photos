@@ -48,33 +48,19 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
 
 
 def _pca_colours(means: np.ndarray) -> list[str]:
-    """Each row's three principal components, stretched over the 0-255 channels, as hex colours."""
+    """Each row's first three principal components as a hex colour.
+
+    Each channel is stretched between its 2nd and 98th percentile. An axis points to where its largest loading
+    is positive, so that close filters get close colours; a flat axis stays at 0.
+    """
     centred = means - means.mean(axis=0)
-    _, _, parts = np.linalg.svd(centred, full_matrices=False)
-    coords = centred @ parts[:3].T
-    low, high = np.percentile(coords, 1, axis=0), np.percentile(coords, 99, axis=0)
-    channels = np.clip((coords - low) / np.maximum(high - low, 1e-12), 0, 1) * 255
-    return [f"#{int(r):02x}{int(g):02x}{int(b):02x}" for r, g, b in channels.round().astype(int)]
-
-
-_SIMILAR = {"cell": pl.String, "similarity": pl.Float32}
-
-
-ZOOM_TO_RESOLUTION = ((2.5, 2), (3.5, 3), (4.5, 4), (5.5, 5))  # map zoom below which each Detail size is shown
-SHOWN_PER_CELL = 24  # photos listed for a cell: a coarse cell has many, so a random few are shown
-
-
-def resolution_for_zoom(zoom: float) -> int:
-    """The Detail size for a map zoom: coarser when zoomed out, finer when zoomed in."""
-    for limit, resolution in ZOOM_TO_RESOLUTION:
-        if zoom < limit:
-            return resolution
-    return max(RESOLUTIONS)
-
-
-def _no_places() -> pl.DataFrame:
-    """No place is alike: an empty table of the similar places' columns."""
-    return pl.DataFrame(schema=_SIMILAR)
+    _, spread, axes = np.linalg.svd(centred, full_matrices=False)
+    axes = axes[:3] * (spread[:3, None] > 1e-6 * spread[0])
+    axes *= np.where(axes[np.arange(len(axes)), np.abs(axes).argmax(axis=1)] < 0, -1, 1)[:, None]
+    scores = np.pad(centred @ axes.T, ((0, 0), (0, 3 - len(axes))))
+    low, high = np.percentile(scores, [2, 98], axis=0)
+    channels = np.clip((scores - low) / np.where(high > low, high - low, 1), 0, 1) * 255
+    return [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in channels.round().astype(int)]
 
 
 def _place_pca_at(places: dict, resolution: int) -> list[tuple[str, str]]:
