@@ -33,10 +33,12 @@ EXAMPLES = (
 K = 200  # matches shown by default
 START_ZOOM = 1.4  # the map's opening zoom: the whole world
 START = resolution_for_zoom(START_ZOOM)  # the Detail size the page opens at, the one of that zoom
+AUTO = "auto"  # the Detail choice that follows the zoom
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No photo here matches these filters.</p>'
 NOT_SIMILAR = (
-    '<p class="gx-empty">Places like this are found at the map\'s own detail: zoom in to use them.</p>'
+    '<p class="gx-empty">Places like this are found at the map\'s own detail: '
+    "pick it under Detail, or zoom to it.</p>"
 )
 NO_SURPRISE = (
     '<p class="gx-empty">No photo matches these filters, so there is nothing to surprise you with.</p>'
@@ -301,11 +303,11 @@ with its better score. Each hexagon is an [H3](https://h3geo.org) cell of resolu
 def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
     """Platforms as pills, the size of the cells, and how many matches a search keeps."""
     detail = gr.Dropdown(
-        [(f"{corpus.areas[str(r)]} km² per cell", r) for r in corpus.resolutions],
-        value=START,
+        [("Auto, by zoom", AUTO)]
+        + [(f"{corpus.areas[str(r)]} km² per cell", str(r)) for r in corpus.resolutions],
+        value=AUTO,
         label="Detail",
-        info="Size of the hexagons: it follows the map's zoom.",
-        interactive=False,
+        info="Size of the hexagons: by zoom, or pinned.",
         scale=2,
     )
     sources = gr.CheckboxGroup(
@@ -337,6 +339,8 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
     with gr.Blocks(title="GeoReSeT Photos Explorer", fill_width=True) as demo:
         scores = gr.State({})
         selected = gr.State(None)
+        current = gr.State(START)  # the detail the map shows
+        auto = gr.State(True)  # whether zoom sets the detail
         with gr.Row(elem_id="gx-hero"):
             gr.Markdown(
                 "# GeoReSeT Photos Explorer\nWhat the land looks like, photo by photo, everywhere on Earth."
@@ -375,7 +379,7 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
         with gr.Accordion("About, method, download and cite", open=False, elem_id="gx-about"):
             gr.Markdown(_about(corpus))
 
-        filters = [sources, detail]
+        filters = [sources, current]
         search = (explorer.run, [query, other, *filters, k], [world, panel, scores])
         query.submit(*search, api_name="search")  # the one API endpoint; the page's other events stay private
         other.submit(*search, api_visibility=PRIVATE)
@@ -383,13 +387,19 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
             chip.click(lambda text=chip.value: text, outputs=query, api_visibility=PRIVATE).then(
                 *search, api_visibility=PRIVATE
             )
-        for control in (*filters, k):
-            control.change(
-                explorer.refresh,
-                [query, other, selected, *filters, k],
-                [world, panel, scores],
-                api_visibility=PRIVATE,
-            )
+        redraw = (explorer.refresh, [query, other, selected, *filters, k], [world, panel, scores])
+        for control in (sources, k):
+            control.change(*redraw, api_visibility=PRIVATE)
+
+        def set_detail(choice: str) -> tuple:
+            """The Detail choice: auto leaves the detail to the zoom; a size pins it."""
+            if choice == AUTO:
+                return gr.skip(), True
+            return int(choice), False
+
+        detail.change(set_detail, [detail], [current, auto], api_visibility=PRIVATE).then(
+            *redraw, api_visibility=PRIVATE
+        )
 
         def pick(
             scores: Scores, sources: list[str], resolution: int, evt: gr.EventData
@@ -403,10 +413,17 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
 
         world.similar(similar, filters, [world, panel], api_visibility=PRIVATE)
 
-        def zoom(evt: gr.EventData) -> int:
-            return resolution_for_zoom(evt.zoom)
+        def zoom(sources: list[str], scores: Scores, is_auto: bool, shown: int, evt: gr.EventData) -> tuple:
+            """The map at the detail of the new zoom, when the Detail is automatic and that detail is new.
 
-        world.zoom(zoom, None, detail, api_visibility=PRIVATE)
+            The old selection is for the old cells, so it goes.
+            """
+            resolution = resolution_for_zoom(evt.zoom)
+            if not is_auto or resolution == shown:
+                return gr.skip(), gr.skip(), gr.skip()
+            return map_value(corpus, sources, scores, resolution=resolution), resolution, None
+
+        world.zoom(zoom, [sources, scores, auto, current], [world, current, selected], api_visibility=PRIVATE)
         surprise.click(explorer.surprise, filters, [world, panel, scores, selected], api_visibility=PRIVATE)
         clear.click(
             explorer.clear, filters, [world, panel, scores, selected, query, other], api_visibility=PRIVATE

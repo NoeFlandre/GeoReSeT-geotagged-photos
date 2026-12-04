@@ -169,3 +169,14 @@ def test_a_crowded_cell_lists_a_random_few(corpus, monkeypatch):
     monkeypatch.setattr("photos_explorer.corpus.SHOWN_PER_CELL", 1)
     rows = corpus.sample_in_cell(CELL_A, np.random.default_rng(0))
     assert rows.height == 1 and rows["cell"][0] == CELL_A
+
+
+def test_a_platform_filter_still_filters_the_map_when_the_means_are_per_cell_only(sample):
+    # The means of an older sample have no platform column: the filter keeps its cells, without a PCA.
+    means = pl.read_parquet(sample / "means.parquet")
+    pooled = means.group_by("resolution", "cell").agg(pl.col("photos").sum(), pl.col("vector").first())
+    pooled.write_parquet(sample / "means.parquet")
+    corpus = Corpus(sample)
+    rows = corpus.layers(["inaturalist"])
+    assert rows and {r[3] for r in rows} == {"inaturalist"} and all(r[2] is None for r in rows)
+    assert any(r[2] is not None for r in corpus.layers())
