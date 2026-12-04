@@ -12,7 +12,7 @@
     "roughjs": "4.6.6"
   },
   "devDependencies": {
-    "playwright": "1.63.0",
+    "playwright": "1.65.1",
     "upng-js": "2.1.0"
   }
 }
