@@ -158,11 +158,6 @@ COMMANDS: dict[str, Command] = {
     "gaps": Command(
         "georeset_photos.gaps", "stored photos with no caption, per platform and shard", takes_options=False
     ),
-    "dedupe": Command(
-        "georeset_photos.dedupe",
-        "keep one copy of each inaturalist photo stored in several shards",
-        takes_options=False,
-    ),
     "drop": Command(
         "georeset_photos.drop", "delete one platform: index rows, files and images", takes_options=True
     ),

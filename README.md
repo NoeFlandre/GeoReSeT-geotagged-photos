@@ -64,7 +64,6 @@ inat-index            index rows of the iNaturalist photos not stored
 inat-gap              the iNaturalist photo ids of the index, the images and the embeddings
 inat-duplicates       photos listed twice in the iNaturalist embeddings and scores
 inat-dedupe           keep one row per iNaturalist photo in the embeddings and scores
-dedupe                keep one copy of each iNaturalist photo stored in several shards
 index-recovered       mark the recovered Mapillary photos as stored in the index
 drop                  delete one platform: index rows, files and images
 purge                 drop the photos whose index row names a missing shard

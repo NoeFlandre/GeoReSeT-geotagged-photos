@@ -57,9 +57,9 @@ def test_rows_are_listed_for_the_photos_not_in_the_index_with_their_url_and_no_i
     assert row["embedded"] is True
 
 
-def test_known_photo_ids_are_the_inaturalist_rows_of_the_index_under_either_name():
+def test_known_photo_ids_are_the_inaturalist_rows_of_the_index():
     tables = [
-        pa.table({"platform": ["inat_landscape", "inaturalist", "flickr"], "photo_id": ["1", "2", "3"]}),
+        pa.table({"platform": ["inaturalist", "inaturalist", "flickr"], "photo_id": ["1", "2", "3"]}),
     ]
     assert inat_index.known_photo_ids(tables) == {"1", "2"}
 
@@ -103,10 +103,8 @@ def test_differences_count_the_ids_missing_on_each_side():
 
 
 def test_ids_of_keeps_only_the_given_platforms():
-    tables = [
-        pa.table({"platform": ["inat_landscape", "flickr", "inaturalist"], "photo_id": ["1", "2", "3"]})
-    ]
-    assert inat_index.ids_of(tables, platforms=("inat_landscape", "inaturalist")) == {"1", "3"}
+    tables = [pa.table({"platform": ["wikimedia", "flickr", "inaturalist"], "photo_id": ["1", "2", "3"]})]
+    assert inat_index.ids_of(tables, platforms=("wikimedia", "inaturalist")) == {"1", "3"}
 
 
 def test_ids_of_without_platforms_keeps_every_id():
