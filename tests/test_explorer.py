@@ -455,3 +455,25 @@ def test_finest_takes_the_smallest_hash_of_each_occupied_cell():
     )
     kept = explorer.finest(frame, resolution=6)
     assert sorted(kept["id"].to_list()) == ["a", "c"]
+
+
+def test_local_means_read_the_downloaded_index_and_caption_embeddings_of_both_models(tmp_path):
+    (tmp_path / "index").mkdir()
+    index_rows(photo_id=["1", "2"]).write_parquet(tmp_path / "index" / "part-00000.parquet")
+    index_rows(photo_id=["3"], lat=[-30.0]).write_parquet(tmp_path / "index" / "part-00001.parquet")
+    for model, vector in (("gemma-4-E4B-it", [1.0, 0.0]), ("LFM3-VL-2B", [0.0, 1.0])):
+        folder = tmp_path / "caption_embeddings" / model / "flickr"
+        folder.mkdir(parents=True)
+        pl.DataFrame(
+            {
+                "platform": ["flickr"] * 2,
+                "photo_id": ["1", "3"],
+                "embedding": [vector] * 2,
+                "shard": ["s"] * 2,
+            }
+        ).write_parquet(folder / "shards-00000-00001.parquet")
+    frame = explorer.local_means(tmp_path, dims=2, resolutions=(4,))
+    rows = {row["cell"]: row for row in frame.iter_rows(named=True)}
+    paris, south = h3.latlng_to_cell(48.85, 2.35, 4), h3.latlng_to_cell(-30.0, 2.35, 4)
+    assert set(rows) == {paris, south}
+    assert rows[paris]["photos"] == 2 and rows[paris]["vector"] == pytest.approx([0.5, 0.5])

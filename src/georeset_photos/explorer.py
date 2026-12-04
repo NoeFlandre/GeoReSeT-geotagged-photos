@@ -33,6 +33,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -541,15 +542,30 @@ def photo_cells(index: pl.DataFrame, resolutions: Sequence[int] = CELL_RESOLUTIO
     return rows.select(KEYS).with_columns(**cells)
 
 
-def _means(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
-    files = _files(api, args)
-    tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, args.workers, args.revision)
-    means = CellMeans(
-        photo_cells(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), dims=CAPTION_DIMS
+def local_means(
+    folder: Path, dims: int = CAPTION_DIMS, resolutions: Sequence[int] = CELL_RESOLUTIONS
+) -> pl.DataFrame:
+    """The ``CellMeans`` frame of a local copy of the dataset's ``index/`` and ``caption_embeddings/``.
+
+    The caption vectors are read a file at a time, so only one file's vectors are in memory.
+    """
+    index = pl.concat(
+        [pl.read_parquet(p, columns=INDEX_COLUMNS) for p in sorted((folder / "index").glob("*.parquet"))],
+        how="vertical_relaxed",
     )
-    for path in _under(files, "caption_embeddings/"):
-        means.add(read(fs, path, [*KEYS, "embedding"], args.revision))
-    _write(means.frame(), args.out / "means.parquet")
+    means = CellMeans(photo_cells(index, resolutions), dims=dims, resolutions=resolutions)
+    for path in sorted((folder / "caption_embeddings").rglob("*.parquet")):
+        means.add(pl.read_parquet(path, columns=[*KEYS, "embedding"]))
+    return means.frame()
+
+
+def _means(
+    _api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    # The caption embeddings (about 35 GB) are downloaded once to the node's work folder, then read there.
+    local = hub.download_folders(["index", "caption_embeddings"], work_root() / "means-hub", args.revision)
+    _write(local_means(local), args.out / "means.parquet")
+    shutil.rmtree(local)
 
 
 def _counts(

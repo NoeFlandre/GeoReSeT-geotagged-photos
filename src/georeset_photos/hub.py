@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Protocol
@@ -22,12 +22,13 @@ from huggingface_hub import (
     HfFileSystem,
     constants,
     hf_hub_url,
+    snapshot_download,
 )
 from huggingface_hub.errors import EntryNotFoundError
 from huggingface_hub.utils import build_hf_headers, get_session, hf_raise_for_status
 
 from georeset_photos.config import hf_token
-from georeset_photos.download import FINAL_STATUSES
+from georeset_photos.download import FINAL_STATUSES, backoff_s
 from georeset_photos.schema import part_name, shard_name, shard_number
 
 REPO = "NoeFlandre/GeoReSeT-geotagged-photos"
@@ -41,6 +42,7 @@ READ_RETRY_S = 30
 # One process stays under half of that, so the other jobs keep room.
 READ_PER_SECOND = 20.0
 READ_BATCH = 8
+DOWNLOAD_ATTEMPTS = 10
 
 
 class HubApi(Protocol):
@@ -85,6 +87,52 @@ class HubFs(Protocol):
 def _rate_limited(error: Exception) -> bool:
     """True for the Hub's 429 Too Many Requests (too many commits in the hour)."""
     return getattr(getattr(error, "response", None), "status_code", None) == 429
+
+
+def _transient(error: Exception) -> bool:
+    """True unless the Hub answered with a client error other than 429: a missing file stays missing."""
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    return status is None or status == 429 or status >= 500
+
+
+def download_folders(
+    folders: Sequence[str],
+    local_dir: Path,
+    revision: str,
+    *,
+    attempts: int = DOWNLOAD_ATTEMPTS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Path:
+    """Download every file under `folders` of the dataset at `revision` into `local_dir`, once; return it.
+
+    Read the files from `local_dir` afterwards: a step that reads a whole folder makes one request per file
+    once, instead of a GET per read that a slow answer of the Hub can kill. A timeout, a rate limit (429) or a
+    server error waits `backoff_s` and runs the download again, which skips the files already there. Other
+    errors are raised at once.
+    """
+
+    def download() -> Path:
+        snapshot_download(
+            REPO,
+            repo_type="dataset",
+            revision=revision,
+            local_dir=local_dir,
+            allow_patterns=[f"{folder}/*" for folder in folders],
+            max_workers=READ_WORKERS,
+            token=hf_token(),
+        )
+        return local_dir
+
+    for attempt in range(1, attempts):
+        try:
+            return download()
+        except Exception as error:
+            if not _transient(error):
+                raise
+            wait = backoff_s(attempt)
+            print(f"download of {', '.join(folders)} failed ({error!r}): again in {wait} s", flush=True)
+            sleep(wait)
+    return download()
 
 
 def _retried[T](
