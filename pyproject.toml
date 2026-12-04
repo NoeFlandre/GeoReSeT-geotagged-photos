@@ -31,8 +31,15 @@ Repository = "https://github.com/NoeFlandre/GeoReSeT-geotagged-photos"
 Issues = "https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/issues"
 Dataset = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos"
 
-[tool.uv]
-package = false
+[project.scripts]
+georeset-photos = "georeset_photos.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "georeset_photos"
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

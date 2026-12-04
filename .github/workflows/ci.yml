@@ -1,4 +1,4 @@
-# `make check` on every supported Python and the hero drawing. The `check` job at the end
+# `make check` on every supported Python, the hero drawing and the package build. The `check` job at the end
 # passes only if every other job passed: it is the one required status check.
 # Heavy jobs (labelling, embedding, publishing) run on Grid'5000, never here.
 name: CI
@@ -36,6 +36,22 @@ jobs:
       - run: make check
       - name: Coverage summary
         run: uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.11.32"
+          enable-cache: true
+      - run: uv build
+      - name: The wheel installs and imports
+        run: |
+          uv venv /tmp/wheel
+          uv pip install --python /tmp/wheel --no-deps dist/*.whl
+          /tmp/wheel/bin/python -c "import georeset_photos"
+
   hero:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -54,7 +70,7 @@ jobs:
 
   check:
     if: always()
-    needs: [test, hero]
+    needs: [test, build, hero]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

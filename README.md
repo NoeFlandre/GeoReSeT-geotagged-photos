@@ -1,6 +1,7 @@
 # GeoReSeT geotagged photos
 
 [![CI](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://img.shields.io/github/v/release/NoeFlandre/GeoReSeT-geotagged-photos)](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/releases)
 [![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-geotagged-photos?color=blue)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--geotagged--photos-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos)
@@ -180,12 +181,12 @@ credited with a link to its source page (`src/georeset_photos/attribution.py`); 
 ```bash
 uv sync
 export AUDIT_ROOT=/path/to/inputs RECOVERY_ROOT=/path/to/work HF_TOKEN=...
-PYTHONPATH=src uv run python -m georeset_photos manifest
-PYTHONPATH=src uv run python -m georeset_photos fetch --source mapillary --workers 16
-PYTHONPATH=src uv run python -m georeset_photos embed --source mapillary
-PYTHONPATH=src uv run python -m georeset_photos index
-PYTHONPATH=src uv run python -m georeset_photos card
-PYTHONPATH=src uv run python -m georeset_photos verify
+uv run georeset-photos manifest
+uv run georeset-photos fetch --source mapillary --workers 16
+uv run georeset-photos embed --source mapillary
+uv run georeset-photos index
+uv run georeset-photos card
+uv run georeset-photos verify
 ```
 
 ## Layout

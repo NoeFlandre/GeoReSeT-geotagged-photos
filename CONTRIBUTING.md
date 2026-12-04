@@ -38,9 +38,16 @@ and never on a laptop.
 
 ## Releases
 
-Versions follow [Semantic Versioning](https://semver.org). A release is a `vX.Y.Z` tag on `main`; its
-GitHub release lists the merged pull requests and names the dataset revision on the Hub that the code
-produced.
+Versions follow [Semantic Versioning](https://semver.org): a major version for a change that breaks the
+command line or the dataset layout, a minor one for a new feature, a patch for a fix.
+
+1. In a pull request, set the new version in `pyproject.toml`, in `__version__` in the package's `__init__.py`
+   and in `CITATION.cff` (a test keeps the three equal), then run `uv lock`.
+2. Once it is merged, run the Release workflow on `main` from the Actions tab. It tags the commit `vX.Y.Z`,
+   builds the sdist and the wheel, and publishes a GitHub release with notes generated from the merged pull
+   requests. It fails if that version is already released.
+3. Edit the release notes: add a few lines of highlights, and name the dataset revision on the Hub that this
+   code produced (for example `NoeFlandre/<dataset>@v2.5`).
 
 ## Code of conduct
 
