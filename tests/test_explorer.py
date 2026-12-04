@@ -1,6 +1,7 @@
 import io
 import json
 
+import h3
 import numpy as np
 import polars as pl
 import pyarrow as pa
@@ -28,33 +29,27 @@ def index_rows(**columns) -> pl.DataFrame:
     return pl.DataFrame(base | columns)
 
 
-def test_balanced_keeps_at_most_per_cell_photos_in_each_cell():
-    frame = pl.DataFrame(
-        {"cell": ["a"] * 10 + ["b"] * 2, "platform": ["flickr"] * 12, "photo_id": list("0123456789xy")}
-    )
-    sample = explorer.balanced(frame, per_cell=3, seed=0)
-    assert sample.group_by("cell").len().sort("cell")["len"].to_list() == [3, 2]
+def test_cap_is_the_largest_number_keeping_the_total_within_the_target():
+    sizes = np.array([10, 1, 3])
+    assert explorer.cap(sizes, 8) == 4  # 4 + 1 + 3 = 8 fits; 5 + 1 + 3 = 9 does not
+    assert np.minimum(sizes, 5).sum() > 8
 
 
-def test_balanced_takes_one_photo_of_each_platform_before_a_second_of_any():
+def test_the_solved_sample_keeps_the_smallest_hash_ids_of_each_cell_and_platform():
     frame = pl.DataFrame(
         {
-            "cell": ["a"] * 6,
-            "platform": ["flickr"] * 4 + ["mapillary", "inaturalist"],
-            "photo_id": list("012345"),
+            "cell": ["a"] * 4,
+            "platform": ["flickr"] * 4,
+            "id": ["d", "b", "c", "a"],
         }
     )
-    sample = explorer.balanced(frame, per_cell=3, seed=1)
-    assert sorted(sample["platform"].to_list()) == ["flickr", "inaturalist", "mapillary"]
+    kept = explorer.solved(frame, 2)
+    assert sorted(kept["id"].to_list()) == ["a", "b"]
 
 
-def test_balanced_is_the_same_for_the_same_seed_and_changes_with_it():
-    frame = pl.DataFrame(
-        {"cell": ["a"] * 50, "platform": ["flickr"] * 50, "photo_id": [str(i) for i in range(50)]}
-    )
-    first = explorer.balanced(frame, per_cell=5, seed=3)["photo_id"].to_list()
-    assert explorer.balanced(frame, per_cell=5, seed=3)["photo_id"].to_list() == first
-    assert explorer.balanced(frame, per_cell=5, seed=4)["photo_id"].to_list() != first
+def test_photo_ids_are_stable_hashes_not_random():
+    assert explorer.photo_id("flickr", "1") == explorer.photo_id("flickr", "1")
+    assert explorer.photo_id("flickr", "1") != explorer.photo_id("mapillary", "1")
 
 
 def test_plan_keeps_stored_openly_licensed_photos_with_their_credit():
@@ -62,7 +57,7 @@ def test_plan_keeps_stored_openly_licensed_photos_with_their_credit():
         license=["CC BY 2.0", "All Rights Reserved", "CC-BY-NC"],
         status=["ok", "ok", "http_404"],
     )
-    plan = explorer.plan(rows, per_cell=10, seed=0)
+    plan = explorer.plan(rows, target=10_000)
     assert plan.select("photo_id", "license_name", "license_url", "credit", "page").to_dicts() == [
         {
             "photo_id": "0",
@@ -76,14 +71,14 @@ def test_plan_keeps_stored_openly_licensed_photos_with_their_credit():
 
 def test_plan_gives_each_photo_its_h3_cell_and_sorts_by_cell():
     rows = index_rows(lat=[48.85, -33.86, 48.85], lon=[2.35, 151.2, 2.35])
-    plan = explorer.plan(rows, per_cell=10, seed=0)
+    plan = explorer.plan(rows, target=10_000)
     assert plan["cell"].to_list() == sorted(plan["cell"].to_list())
     assert plan["cell"].n_unique() == 2
     assert all(len(cell) == 15 for cell in plan["cell"].to_list())
 
 
 def test_plan_credits_known_authors_and_links_their_pages():
-    rows = index_rows(platform=["wikimedia", "flickr"], photo_id=["abc", "7"])
+    rows = index_rows(platform=["wikimedia", "flickr"], photo_id=["abc", "7"], lat=[1.0, 2.0], lon=[1.0, 2.0])
     sources = pl.DataFrame(
         {
             "platform": ["wikimedia"],
@@ -92,7 +87,7 @@ def test_plan_credits_known_authors_and_links_their_pages():
             "page": ["https://c.org/File:A"],
         }
     )
-    plan = explorer.plan(rows, per_cell=10, seed=0, sources=sources).sort("platform")
+    plan = explorer.plan(rows, target=10_000, sources=sources).sort("platform")
     assert plan.select("credit", "page").rows() == [
         ("Author on Flickr", "https://www.flickr.com/photo.gne?id=7"),
         ("Jane Doe, via Wikimedia Commons", "https://c.org/File:A"),
@@ -114,7 +109,7 @@ def test_wikimedia_sources_come_from_the_landmarks_attribution_file(tmp_path):
 
 def test_plan_drops_photos_without_coordinates():
     rows = index_rows(lat=[None, 10.0], lon=[1.0, 10.0])
-    assert explorer.plan(rows, per_cell=10, seed=0)["photo_id"].to_list() == ["1"]
+    assert explorer.plan(rows, target=10_000)["photo_id"].to_list() == ["1"]
 
 
 def jpeg(width: int, height: int) -> bytes:
@@ -168,6 +163,7 @@ def test_vectors_fail_when_a_photo_has_none():
 # Reading the dataset: a small repo in the fake hub.
 
 REV = "abc123"
+COUNTS = pl.DataFrame({"resolution": [3], "cell": ["x"], "platform": ["flickr"], "photos": [1]})
 
 
 def image_struct(data: bytes) -> dict:
@@ -196,8 +192,8 @@ def repo(hub_root, write_table, monkeypatch):
         {
             "platform": ["flickr"] * 3,
             "photo_id": ["1", "2", "3"],
-            "lat": [1.0, 1.0, 1.0],
-            "lon": [2.0, 2.0, 2.0],
+            "lat": [1.0, 40.0, 1.0],
+            "lon": [2.0, 40.0, 2.0],
             "license": ["CC BY 2.0", "CC0", "All Rights Reserved"],
             "status": ["ok"] * 3,
             "shard": [shard] * 3,
@@ -217,7 +213,7 @@ def repo(hub_root, write_table, monkeypatch):
 def test_build_plan_reads_the_index_and_the_scores_at_the_revision(repo):
     files = repo.list_repo_files(REPO, repo_type="dataset")
     plan = explorer.build_plan(repo, files, REV)
-    assert plan.select("photo_id", "score_landscape").rows() == [("1", 0.5), ("2", 0.25)]
+    assert sorted(plan.select("photo_id", "score_landscape").rows()) == [("1", 0.5), ("2", 0.25)]
     assert set(repo.revisions) == {REV}
 
 
@@ -228,7 +224,7 @@ def test_the_three_steps_build_the_files_of_the_space(repo, tmp_path):
     thumbs = pl.read_parquet(tmp_path / "thumbs" / "*.parquet")
     files = repo.list_repo_files(REPO, repo_type="dataset")
     captions = explorer.read_captions(repo, files, plan.select(explorer.KEYS), REV)
-    counts = explorer.assemble(plan, thumbs, captions, REV, tmp_path / "space")
+    counts = explorer.assemble(plan, thumbs, captions, COUNTS, REV, tmp_path / "space")
     assert counts == {"planned": 2, "photos": 1}
     photos = pl.read_parquet(tmp_path / "space" / "photos.parquet")
     assert photos.select("photo_id", "caption_gemma", "caption_lfm", "score_landscape", "credit").row(0) == (
@@ -255,7 +251,7 @@ def test_a_part_without_planned_shards_writes_nothing(repo, tmp_path):
 
 def test_the_command_line_names_the_step_the_revision_and_the_part():
     args = explorer._parser().parse_args(["thumbs", "--revision", REV, "--out", "w", "--part", "3/8"])
-    assert (args.step, args.revision, args.part, args.per_cell) == ("thumbs", REV, (3, 8), explorer.PER_CELL)
+    assert (args.step, args.revision, args.part, args.target) == ("thumbs", REV, (3, 8), explorer.SAMPLE)
 
 
 def test_the_work_folder_defaults_to_the_run_folder(monkeypatch):
@@ -363,3 +359,74 @@ def test_every_read_waits_for_the_pacer(repo, monkeypatch):
     monkeypatch.setattr(explorer, "_PACER", Recording())
     explorer.read(repo, "index/part-00000.parquet", ["platform"], REV)
     assert waits == [True]
+
+
+def test_cell_counts_count_every_open_photo_at_each_resolution():
+    index = index_rows(
+        platform=["flickr", "flickr", "mapillary", "flickr"],
+        license=["CC BY 2.0", "CC BY 2.0", "CC BY 2.0", "All Rights Reserved"],
+        lat=[1.0, 1.0, 1.0, 1.0],
+        lon=[2.0, 2.0, 2.0, 2.0],
+    )
+    counts = explorer.cell_counts(index, resolutions=(2, 3))
+    assert sorted(counts.rows()) == sorted(
+        [
+            (2, h3.latlng_to_cell(1.0, 2.0, 2), "flickr", 2),
+            (2, h3.latlng_to_cell(1.0, 2.0, 2), "mapillary", 1),
+            (3, h3.latlng_to_cell(1.0, 2.0, 3), "flickr", 2),
+            (3, h3.latlng_to_cell(1.0, 2.0, 3), "mapillary", 1),
+        ]
+    )
+
+
+def test_cell_means_average_the_unit_vectors_of_each_cell_and_platform_at_every_resolution():
+    cells = pl.DataFrame(
+        {
+            "platform": ["a", "a", "b", "b"],
+            "photo_id": ["1", "2", "3", "4"],
+            "cell": ["c1", "c1", "c1", "c2"],
+            "cell_r2": ["d1", "d1", "d1", "d1"],
+        }
+    )
+    means = explorer.CellMeans(cells, dims=2, resolutions=(2, 4))
+    means.add(
+        pl.DataFrame({"platform": ["a", "a"], "photo_id": ["1", "2"], "embedding": [[3.0, 0.0], [0.0, 2.0]]})
+    )
+    means.add(
+        pl.DataFrame({"platform": ["b", "x"], "photo_id": ["3", "9"], "embedding": [[0.0, 5.0], [1.0, 1.0]]})
+    )
+    frame = means.frame()
+    assert frame.schema == pl.Schema(
+        {
+            "resolution": pl.UInt8,
+            "cell": pl.String,
+            "platform": pl.String,
+            "photos": pl.Int64,
+            "vector": pl.List(pl.Float32),
+        }
+    )
+    rows = {(r, c, p): (n, v) for r, c, p, n, v in frame.rows()}
+    assert set(rows) == {(2, "d1", "a"), (2, "d1", "b"), (4, "c1", "a"), (4, "c1", "b")}  # c2 has no vector
+    # The mean of the unit vectors, not renormalised: weighted by photos, platforms pool into the cell's mean.
+    assert rows[(4, "c1", "a")][0] == 2 and rows[(4, "c1", "a")][1] == pytest.approx([0.5, 0.5])
+    assert rows[(2, "d1", "b")] == (1, pytest.approx([0.0, 1.0]))
+
+
+def test_photo_cells_give_each_open_located_stored_photo_its_cell_at_every_resolution():
+    index = index_rows(
+        photo_id=["1", "1", "2", "3", "4"],
+        license=["CC BY 2.0", "CC BY 2.0", "All Rights Reserved", "CC BY 2.0", "CC BY 2.0"],
+        status=["ok", "ok", "ok", "missing", "ok"],
+        lat=[1.0, 1.0, 1.0, 1.0, None],
+    )
+    cells = explorer.photo_cells(index, resolutions=(2, 4))
+    assert cells.rows() == [("flickr", "1", h3.latlng_to_cell(1.0, 2.35, 2), h3.latlng_to_cell(1.0, 2.35, 4))]
+    assert cells.columns == ["platform", "photo_id", "cell_r2", "cell"]
+
+
+def test_finest_takes_the_smallest_hash_of_each_occupied_cell():
+    frame = pl.DataFrame(
+        {"lat": [1.0, 1.0, 40.0], "lon": [2.0, 2.0, 40.0], "id": ["b", "a", "c"], "photo_id": ["x", "y", "z"]}
+    )
+    kept = explorer.finest(frame, resolution=6)
+    assert sorted(kept["id"].to_list()) == ["a", "c"]

@@ -29,6 +29,7 @@ Grid'5000:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -47,9 +48,11 @@ from georeset_photos import attribution, hub, layout, shards
 from georeset_photos.config import work_root
 from georeset_photos.hub import HubFs
 
-RESOLUTION = 3  # H3 cells of about 12,000 km2
-PER_CELL = 24
-SEED = 0
+FINEST = 6  # the finest Detail size: the sample takes one photo in each of its occupied cells
+CELL_RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes of the map: the sample has a cell column for each
+CAPTION_DIMS = 1024  # the dimensions of a caption vector (Harrier)
+RESOLUTION = 4  # the cells of the sample and of the map's own detail (H3 4, as in the corpus explorer)
+SAMPLE = 219_000  # photos in the sample, the cap per (cell, platform) is solved to this total
 THUMB_SIDE = 384
 THUMB_QUALITY = 70
 INDEX_COLUMNS = ["platform", "photo_id", "lat", "lon", "license", "status", "shard"]
@@ -57,16 +60,43 @@ MODELS = {"gemma": layout.GEMMA, "lfm": layout.LFM}
 KEYS = ["platform", "photo_id"]
 
 
-def balanced(frame: pl.DataFrame, per_cell: int, seed: int) -> pl.DataFrame:
-    """At most `per_cell` rows of each cell, drawn at random, one of each platform before a second of any."""
-    shuffled = frame.with_columns(_draw=pl.Series(np.random.default_rng(seed).random(frame.height)))
-    ranked = shuffled.with_columns(_turn=pl.col("_draw").rank("ordinal").over("cell", "platform"))
-    ordered = ranked.sort("cell", "_turn", "_draw").with_columns(_rank=pl.int_range(pl.len()).over("cell"))
-    return ordered.filter(pl.col("_rank") < per_cell).drop("_draw", "_turn", "_rank")
+def cap(sizes: np.ndarray, target: int) -> int:
+    """The largest per-group number keeping the total of ``min(size, cap)`` within ``target`` (1 at least)."""
+    low, high = 1, int(sizes.max())
+    while low < high:
+        mid = (low + high + 1) // 2
+        if np.minimum(sizes, mid).sum() <= target:
+            low = mid
+        else:
+            high = mid - 1
+    return low
 
 
-def _cells(lat: pl.Series, lon: pl.Series) -> pl.Series:
-    return pl.Series([h3.latlng_to_cell(a, b, RESOLUTION) for a, b in zip(lat, lon, strict=True)])
+def photo_id(platform: str, photo_id: str) -> str:
+    """A photo's hash: the draw takes the smallest of these, an unbiased draw with no random seed."""
+    return hashlib.sha256(f"{platform}/{photo_id}".encode()).hexdigest()
+
+
+def finest(frame: pl.DataFrame, resolution: int = FINEST) -> pl.DataFrame:
+    """One photo per occupied cell at ``resolution``, the smallest hash id; coarser cells are covered too."""
+    cells = _cells(frame["lat"], frame["lon"], resolution)
+    return (
+        frame.with_columns(_finest=cells)
+        .sort("id")
+        .unique("_finest", keep="first", maintain_order=True)
+        .drop("_finest")
+    )
+
+
+def solved(frame: pl.DataFrame, target: int) -> pl.DataFrame:
+    """At most ``cap`` photos per (cell, platform), the smallest hash ids, the cap solved to ``target``."""
+    keep = cap(frame.group_by("cell", "platform").len()["len"].to_numpy(), target)
+    ranked = frame.with_columns(rank=pl.col("id").rank("ordinal").over("cell", "platform"))
+    return ranked.filter(pl.col("rank") <= keep).drop("rank")
+
+
+def _cells(lat: pl.Series, lon: pl.Series, resolution: int = RESOLUTION) -> pl.Series:
+    return pl.Series([h3.latlng_to_cell(a, b, resolution) for a, b in zip(lat, lon, strict=True)])
 
 
 def _licensed(rows: pl.DataFrame) -> pl.DataFrame:
@@ -95,33 +125,38 @@ def wikimedia_sources(csv: Path | str) -> pl.DataFrame:
     )
 
 
-def plan(
-    index: pl.DataFrame, per_cell: int = PER_CELL, seed: int = SEED, sources: pl.DataFrame | None = None
-) -> pl.DataFrame:
-    """The photos of the sample: stored, openly licensed, located, balanced over H3 cells; sorted by cell.
+def plan(index: pl.DataFrame, target: int = SAMPLE, sources: pl.DataFrame | None = None) -> pl.DataFrame:
+    """The photos of the sample, sorted by cell.
+
+    They are stored, openly licensed and located, at most a cap per (H3 4 cell, platform), the cap solved to
+    ``target``.
 
     `sources` gives the author and page of photos the index lacks: platform, photo_id, author, page.
     """
     rows = index.filter(
         (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
     )
-    rows = _licensed(rows)
+    rows = _licensed(rows).unique(KEYS)
     rows = rows.with_columns(cell=_cells(rows["lat"], rows["lon"]))
-    sample = balanced(rows, per_cell, seed)
+    rows = rows.with_columns(id=pl.Series([photo_id(p, i) for p, i in rows.select(KEYS).iter_rows()]))
+    sample = finest(rows).drop("id")
+    sample = sample.with_columns(
+        **{f"cell_r{r}": _cells(sample["lat"], sample["lon"], r) for r in CELL_RESOLUTIONS if r != RESOLUTION}
+    )
     known = pl.DataFrame(schema=SOURCES_SCHEMA) if sources is None else sources
-    sample = sample.join(known, on=KEYS, how="left")
+    return _credited(sample.join(known, on=KEYS, how="left")).sort("cell", "platform", "photo_id")
+
+
+def _credited(sample: pl.DataFrame) -> pl.DataFrame:
+    """``sample`` with each photo's credit line and, where ``page`` is missing, its source page."""
     keys = zip(sample["platform"], sample["photo_id"], sample["author"], strict=True)
     lines, pages = zip(
         *((attribution.credit(p, a), attribution.source_page(p, i)) for p, i, a in keys), strict=True
     )
-    return (
-        sample.with_columns(
-            credit=pl.Series(lines, dtype=pl.String),
-            page=pl.col("page").fill_null(pl.Series(pages, dtype=pl.String)),
-        )
-        .drop("license", "status", "author")
-        .sort("cell", "platform", "photo_id")
-    )
+    return sample.with_columns(
+        credit=pl.Series(lines, dtype=pl.String),
+        page=pl.col("page").fill_null(pl.Series(pages, dtype=pl.String)),
+    ).drop("license", "status", "author")
 
 
 def thumbnail(data: bytes) -> bytes | None:
@@ -190,16 +225,43 @@ def build_plan(
     fs: HubFs,
     files: list[str],
     revision: str,
-    per_cell: int = PER_CELL,
+    target: int = SAMPLE,
     sources: pl.DataFrame | None = None,
     workers: int = hub.READ_WORKERS,
 ) -> pl.DataFrame:
     """The plan of the dataset at `revision` (whose files are `files`), with each photo's landscape score."""
     tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, workers, revision)
-    sample = plan(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed"), per_cell, sources=sources)
+    sample = plan(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed"), target, sources=sources)
     keys = sample.select(KEYS)
     scores = read_matching(fs, _under(files, "scores/"), ["score_landscape"], keys, revision, workers)
     return sample.join(scores.unique(KEYS), on=KEYS, how="left", maintain_order="left")
+
+
+COUNT_RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes of the explorer
+
+
+def cell_counts(index: pl.DataFrame, resolutions: Sequence[int] = COUNT_RESOLUTIONS) -> pl.DataFrame:
+    """Photos per cell and platform, at each resolution, over every openly licensed, located, stored photo.
+
+    Columns: ``resolution``, ``cell``, ``platform``, ``photos``.
+    """
+    rows = index.filter(
+        (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
+    )
+    rows = _licensed(rows).select("platform", "lat", "lon")
+    lat, lon = rows["lat"].to_list(), rows["lon"].to_list()
+    frames = []
+    for resolution in resolutions:
+        cells = pl.Series(
+            [h3.latlng_to_cell(a, b, resolution) for a, b in zip(lat, lon, strict=True)], dtype=pl.String
+        )
+        frames.append(
+            rows.select("platform")
+            .with_columns(cell=cells, resolution=pl.lit(resolution, pl.UInt8))
+            .group_by("resolution", "cell", "platform")
+            .agg(photos=pl.len())
+        )
+    return pl.concat(frames)
 
 
 def shard_thumbs(fs: HubFs, shard: str, wanted: pl.DataFrame, revision: str) -> pl.DataFrame:
@@ -280,7 +342,12 @@ def run_thumbs(
 
 
 def assemble(
-    plan_frame: pl.DataFrame, thumbs: pl.DataFrame, captions: pl.DataFrame, revision: str, out: Path
+    plan_frame: pl.DataFrame,
+    thumbs: pl.DataFrame,
+    captions: pl.DataFrame,
+    counts: pl.DataFrame,
+    revision: str,
+    out: Path,
 ) -> dict[str, int]:
     """The files of the Space: photos.parquet, thumbs.parquet, vectors-<model>.npy and meta.json.
 
@@ -291,6 +358,7 @@ def assemble(
     complete = pl.all_horizontal(pl.col(c).is_not_null() for c in extras.columns if c not in KEYS)
     photos = photos.filter(complete)
     _write(photos.select(*KEYS, "thumb"), out / "thumbs.parquet")
+    _write(counts, out / "counts.parquet")
     for short in MODELS:
         np.save(
             out / f"vectors-{short}.npy",
@@ -298,11 +366,11 @@ def assemble(
         )
     embeddings = [f"embedding_{short}" for short in MODELS]
     _write(photos.drop("thumb", "shard", *embeddings), out / "photos.parquet")
-    counts = {"planned": plan_frame.height, "photos": photos.height}
+    totals = {"planned": plan_frame.height, "photos": photos.height}
     platforms = dict(photos.group_by("platform").len().sort("platform").iter_rows())
-    meta = {"dataset": hub.REPO, "revision": revision, **counts, "platforms": platforms}
+    meta = {"dataset": hub.REPO, "revision": revision, **totals, "platforms": platforms}
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    return counts
+    return totals
 
 
 SPACE = "NoeFlandre/GeoReSeT-Photos-Explorer"
@@ -313,7 +381,9 @@ SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
 SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
 
 
-def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str) -> None:
+def publish(
+    api: Any, code: Path, sample: Path | None, space: str, revision: str, sample_repo: str = SAMPLE_REPO
+) -> None:
     """Send the Space its code (replacing the old one) and, if given, the sample to a dataset repo.
 
     The sample is too big for a Space (1 GB), so it goes to SAMPLE_REPO and the Space downloads it at startup.
@@ -330,9 +400,9 @@ def publish(api: Any, code: Path, sample: Path | None, space: str, revision: str
         commit_message="Code from GeoReSeT-geotagged-photos/space",
     )
     if sample is not None:
-        api.create_repo(SAMPLE_REPO, repo_type="dataset", exist_ok=True)
+        api.create_repo(sample_repo, repo_type="dataset", exist_ok=True)
         api.upload_folder(
-            repo_id=SAMPLE_REPO,
+            repo_id=sample_repo,
             repo_type="dataset",
             folder_path=sample,
             commit_message=f"Sample of {hub.REPO} at {revision}",
@@ -346,13 +416,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--out", type=Path, default=work_root() / "explorer", help="work folder shared by the steps"
     )
-    parser.add_argument("--per-cell", type=int, default=PER_CELL)
+    parser.add_argument("--target", type=int, default=SAMPLE, help="plan: photos in the sample")
     parser.add_argument(
         "--part", type=shards.parse_part, default=(0, 1), help="i/n: this job's part of the shards"
     )
     parser.add_argument("--workers", type=int, default=hub.READ_WORKERS, help="files read at once")
     parser.add_argument("--parts", type=int, default=8, help="all: thumbnail processes at once")
     parser.add_argument("--space", default=SPACE, help="publish: the Space to update")
+    parser.add_argument("--sample-repo", default=SAMPLE_REPO, help="publish: the dataset repo of the sample")
     parser.add_argument("--code-only", action="store_true", help="publish: send the code, not the sample")
     return parser
 
@@ -361,12 +432,111 @@ def _files(api: Any, args: argparse.Namespace) -> list[str]:  # pragma: no cover
     return api.list_repo_files(hub.REPO, repo_type="dataset", revision=args.revision)
 
 
+class CellMeans:
+    """Per resolution, cell and platform, the sum of its photos' unit caption vectors, added file by file.
+
+    ``photo_cells`` has KEYS and a column per resolution (``cell_column``), one row per photo. Each vector
+    adds to its photo's (cell, platform) at every resolution, so the means cover every photo of the dataset.
+    """
+
+    def __init__(self, photo_cells: pl.DataFrame, dims: int, resolutions: Sequence[int] = CELL_RESOLUTIONS):
+        self.resolutions = list(resolutions)
+        self.groups: dict[int, pl.DataFrame] = {}
+        photos = photo_cells.select(KEYS)
+        for resolution in self.resolutions:
+            column = cell_column(resolution)
+            groups = photo_cells.select(cell=column, platform="platform").unique().sort("cell", "platform")
+            self.groups[resolution] = groups
+            index = photo_cells.select(cell=column, platform="platform").join(
+                groups.with_row_index(f"i{resolution}"),
+                on=["cell", "platform"],
+                how="left",
+                maintain_order="left",
+            )
+            photos = photos.with_columns(index[f"i{resolution}"])
+        self.photos = photos
+        self.sums = {r: np.zeros((g.height, dims)) for r, g in self.groups.items()}
+        self.counts = {r: np.zeros(g.height, dtype=np.int64) for r, g in self.groups.items()}
+
+    def add(self, embeddings: pl.DataFrame) -> None:
+        """Add a batch of caption vectors (KEYS and ``embedding``), skipping photos not in the photo table."""
+        joined = embeddings.join(self.photos, on=KEYS, how="inner")
+        vectors = np.asarray(joined["embedding"].to_list(), dtype=np.float64).reshape(joined.height, -1)
+        vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+        for resolution in self.resolutions:
+            index = joined[f"i{resolution}"].to_numpy()
+            np.add.at(self.sums[resolution], index, vectors)
+            self.counts[resolution] += np.bincount(index, minlength=self.groups[resolution].height)
+
+    def frame(self) -> pl.DataFrame:
+        """One row per resolution, cell and platform with photos.
+
+        Columns: ``resolution``, ``cell``, ``platform``, ``photos`` and ``vector``, the mean of their unit
+        caption vectors. The mean is not brought back to unit length, so the rows of a cell's platforms pool,
+        weighted by ``photos``, into the mean of any set of its platforms.
+        """
+        frames = []
+        for resolution in self.resolutions:
+            keep = self.counts[resolution] > 0
+            counts = self.counts[resolution][keep]
+            means = self.sums[resolution][keep] / counts[:, None]
+            frames.append(
+                self.groups[resolution]
+                .filter(pl.Series(keep))
+                .select(
+                    resolution=pl.lit(resolution, pl.UInt8),
+                    cell="cell",
+                    platform="platform",
+                    photos=pl.Series(counts, dtype=pl.Int64),
+                    vector=pl.Series(means.astype(np.float32).tolist(), dtype=pl.List(pl.Float32)),
+                )
+            )
+        return pl.concat(frames)
+
+
+def cell_column(resolution: int) -> str:
+    """The column of the photo's cell at ``resolution``: ``cell`` for the sample's own size."""
+    return "cell" if resolution == RESOLUTION else f"cell_r{resolution}"
+
+
+def photo_cells(index: pl.DataFrame, resolutions: Sequence[int] = CELL_RESOLUTIONS) -> pl.DataFrame:
+    """Every open, located, stored photo: its key and its cell at each resolution (``cell_column``)."""
+    rows = index.filter(
+        (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
+    )
+    rows = _licensed(rows).unique(KEYS)
+    cells = {cell_column(r): _cells(rows["lat"], rows["lon"], r) for r in resolutions}
+    return rows.select(KEYS).with_columns(**cells)
+
+
+def _means(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
+    files = _files(api, args)
+    tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, args.workers, args.revision)
+    means = CellMeans(
+        photo_cells(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), dims=CAPTION_DIMS
+    )
+    for path in _under(files, "caption_embeddings/"):
+        means.add(read(fs, path, [*KEYS, "embedding"], args.revision))
+    _write(means.frame(), args.out / "means.parquet")
+
+
+def _counts(
+    api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    tables = hub.read_each(
+        fs, _under(_files(api, args), "index/"), INDEX_COLUMNS, args.workers, args.revision
+    )
+    _write(
+        cell_counts(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), args.out / "counts.parquet"
+    )
+
+
 def _plan(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
     sample = build_plan(
         fs,
         _files(api, args),
         args.revision,
-        args.per_cell,
+        args.target,
         wikimedia_sources(LANDMARKS_ATTRIBUTION),
         args.workers,
     )
@@ -396,16 +566,35 @@ def _assemble(
     thumbs = pl.read_parquet(args.out / "thumbs" / "*.parquet")
     parts = sorted((args.out / "captions").glob("part-*.parquet"))
     captions = merge_captions([pl.read_parquet(p) for p in parts])
-    print(json.dumps(assemble(plan_frame, thumbs, captions, args.revision, args.out / "space")), flush=True)
+    counts = pl.read_parquet(args.out / "counts.parquet")
+    print(
+        json.dumps(assemble(plan_frame, thumbs, captions, counts, args.revision, args.out / "space")),
+        flush=True,
+    )
 
 
 def _publish(
     api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
 ) -> None:  # pragma: no cover
-    publish(api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision)
+    publish(
+        api,
+        SPACE_CODE,
+        None if args.code_only else args.out / "space",
+        args.space,
+        args.revision,
+        args.sample_repo,
+    )
 
 
-STEPS = {"plan": _plan, "thumbs": _thumbs, "captions": _captions, "assemble": _assemble, "publish": _publish}
+STEPS = {
+    "counts": _counts,
+    "means": _means,
+    "plan": _plan,
+    "thumbs": _thumbs,
+    "captions": _captions,
+    "assemble": _assemble,
+    "publish": _publish,
+}
 
 
 def _step(args: argparse.Namespace, step: str, part: tuple[int, int] = (0, 1)) -> None:  # pragma: no cover

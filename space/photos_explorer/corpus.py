@@ -3,8 +3,8 @@
 A ``Corpus`` answers what is in a cell, which photos match a query vector, where the matches fall on the map,
 which places read alike, which of two queries a place leans to, and a random place. A photo counts once in a
 search, with the better score of its two captions (Gemma's and LFM's), as a corpus sentence counts once.
-Map layers and filters use the same shape as the corpus: the cell's count, a PCA colour, its most frequent
-licence and its most frequent platform.
+Map layers use the same shape as the corpus: the cell's count, a PCA colour and its most frequent platform.
+The only filter is the platform.
 """
 
 from __future__ import annotations
@@ -20,9 +20,13 @@ import polars as pl
 
 from photos_explorer.catalog import MODELS, Catalog
 
-RESOLUTIONS = (2, 3)  # the sample is drawn at H3 resolution 3; resolution 2 cells are its parents
+RESOLUTIONS = (2, 3, 4, 5, 6)  # the Detail sizes: the sample is drawn at H3 4 and has a cell column for each
+RESOLUTION = 4  # the sample's own cells, and the map's default
+MIN_CELL_PHOTOS = 5  # cells with fewer photos are left off the map: too sparse to read
 CANDIDATES = 2_000  # vector scores kept per search, before the best per photo
-REDUCED_DIMS = 64  # principal axes each photo's caption vector is kept on, for the PCA of any filter
+ZOOM_TO_RESOLUTION = ((2.5, 2), (3.5, 3), (4.5, 4), (5.5, 5))  # map zoom below which each Detail size shows
+SHOWN_PER_CELL = 24  # photos listed for a cell, drawn at random when it has more
+_SIMILAR = {"cell": pl.String, "similarity": pl.Float32}  # the columns of ``Corpus.similar``
 PLATFORMS = (
     "flickr",
     "inaturalist",
@@ -35,14 +39,20 @@ PLATFORMS = (
 )
 
 
-def _filter(
-    frame: pl.DataFrame, platforms: Sequence[str] | None, licences: Sequence[str] | None
-) -> pl.DataFrame:
-    """``frame`` restricted to the platforms and licences given; an empty or missing list keeps everything."""
+def resolution_for_zoom(zoom: float) -> int:
+    """The Detail size for a map zoom: coarser when zoomed out, finer when zoomed in."""
+    return next((r for limit, r in ZOOM_TO_RESOLUTION if zoom < limit), max(RESOLUTIONS))
+
+
+def _no_places() -> pl.DataFrame:
+    """No similar places: a cell without a mean, or too sparse to have one."""
+    return pl.DataFrame(schema=_SIMILAR)
+
+
+def _filter(frame: pl.DataFrame, platforms: Sequence[str] | None) -> pl.DataFrame:
+    """``frame`` restricted to the platforms given; an empty or missing list keeps everything."""
     if platforms:
         frame = frame.filter(pl.col("platform").is_in(list(platforms)))
-    if licences:
-        frame = frame.filter(pl.col("license_name").is_in(list(licences)))
     return frame
 
 
@@ -51,19 +61,7 @@ def _unit(vectors: np.ndarray) -> np.ndarray:
     return vectors / np.maximum(norms, 1e-12)
 
 
-def _reduced(vectors: np.ndarray) -> np.ndarray:
-    """``vectors``, centred and projected on their first ``REDUCED_DIMS`` principal axes.
-
-    The scatter matrix is taken around the mean without a centred copy of every vector.
-    """
-    mean = vectors.mean(axis=0)
-    scatter = vectors.T @ vectors - len(vectors) * np.outer(mean, mean)
-    _, axes = np.linalg.eigh(scatter)  # ascending: the main axes are the last ones
-    kept = axes[:, ::-1][:, :REDUCED_DIMS]
-    return vectors @ kept - mean @ kept
-
-
-def pca_colours(means: np.ndarray) -> list[str]:
+def _pca_colours(means: np.ndarray) -> list[str]:
     """Each row's first three principal components as a hex colour.
 
     Each channel is stretched between its 2nd and 98th percentile. An axis points to where its largest loading
@@ -79,20 +77,23 @@ def pca_colours(means: np.ndarray) -> list[str]:
     return [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in channels.round().astype(int)]
 
 
-def _cell_means(mean: np.ndarray, cells: list[str]) -> dict[str, np.ndarray]:
-    """The unit mean of the photos' mean caption vectors (``mean``) in each cell."""
-    groups: dict[str, list[int]] = {}
-    for row, cell in enumerate(cells):
-        groups.setdefault(cell, []).append(row)
-    return {cell: _unit(mean[rows].mean(axis=0, keepdims=True))[0] for cell, rows in groups.items()}
+def _places(means: pl.DataFrame, platforms: Sequence[str], resolution: int) -> dict[str, np.ndarray]:
+    """The unit mean caption vector of each place at ``resolution`` over the photos of ``platforms``.
 
-
-_SIMILAR = {"cell": pl.String, "similarity": pl.Float32}
-
-
-def _no_places() -> pl.DataFrame:
-    """No place is alike: an empty table of the similar places' columns."""
-    return pl.DataFrame(schema=_SIMILAR)
+    It pools the full-data means per platform, weighted by their photos; no filter keeps every platform.
+    Places with fewer than ``MIN_CELL_PHOTOS`` such photos are left out.
+    """
+    rows = _filter(means.filter(pl.col("resolution") == resolution), platforms)
+    if rows.is_empty():
+        return {}
+    cells, place = np.unique(rows["cell"].to_numpy(), return_inverse=True)
+    photos = rows["photos"].to_numpy()
+    vectors = np.array(rows["vector"].to_list(), dtype=np.float64)
+    sums = np.zeros((len(cells), vectors.shape[1]))
+    np.add.at(sums, place, vectors * photos[:, None])
+    totals = np.bincount(place, weights=photos, minlength=len(cells))
+    kept = totals >= MIN_CELL_PHOTOS
+    return dict(zip(cells[kept].tolist(), _unit(sums[kept]).astype(np.float32), strict=True))
 
 
 class Corpus:
@@ -100,13 +101,14 @@ class Corpus:
 
     def __init__(self, folder: Path, catalog: Catalog | None = None) -> None:
         self.catalog = catalog or Catalog(folder)
-        self.resolution = max(RESOLUTIONS)
+        self.resolution = RESOLUTION
         self.resolutions: list[int] = list(RESOLUTIONS)
-        photos = self.catalog.photos.with_row_index("row")
-        cells = photos["cell"].to_list()
-        coarse = [h3.cell_to_parent(cell, min(RESOLUTIONS)) for cell in cells]
-        self.sentences = photos.with_columns(cell_r2=pl.Series(coarse, dtype=pl.String))
+        self.sentences = self.catalog.photos.with_row_index("row")
         self.relevant = self.sentences.height
+        self.counts = pl.read_parquet(folder / "counts.parquet")  # every open photo, per cell and platform
+        self.means = pl.read_parquet(
+            folder / "means.parquet"
+        )  # the full-data mean caption vector per platform
         self.areas = {str(r): f"{h3.average_hexagon_area(r, unit='km^2'):,.0f}" for r in self.resolutions}
         self.manifest: dict[str, Any] = {
             "model": "microsoft/harrier-oss-v1-0.6b",
@@ -116,20 +118,12 @@ class Corpus:
             "revision": self.catalog.revision,
             "photos": self.relevant,
         }
-        self.languages: list[str] = (
-            self.sentences.group_by("license_name")
-            .len()
-            .sort(["len", "license_name"], descending=[True, False])
-        )["license_name"].to_list()
         # Caption vectors: row 2*i is photo i's Gemma caption, row 2*i+1 its LFM caption.
         stacked = np.stack([self.catalog.vectors[m] for m in MODELS], axis=1).reshape(
             -1, self.catalog.vectors["gemma"].shape[1]
         )
         self.index = _unit(stacked).astype(np.float32)
-        both = (self.catalog.vectors["gemma"].astype(np.float32) + self.catalog.vectors["lfm"]) / 2
-        self._places = _cell_means(both, self.sentences["cell"].to_list())
-        self._places_cells = sorted(self._places)
-        self.reduced = _reduced(both).astype(np.float32)  # each photo's mean caption vector on the main axes
+        self.places = functools.lru_cache(maxsize=64)(functools.partial(_places, self.means))
         self.pca = functools.lru_cache(maxsize=64)(self._pca)
 
     def column(self, resolution: int | None = None) -> str:
@@ -137,75 +131,66 @@ class Corpus:
         resolution = self.resolution if resolution is None else resolution
         return "cell" if resolution == self.resolution else f"cell_r{resolution}"
 
-    def _pca(self, platforms: tuple[str, ...], licences: tuple[str, ...], resolution: int) -> pl.DataFrame:
-        """The PCA colour (``pca``) of each ``cell`` at ``resolution`` for the photos the filters keep.
+    def _pca(self, platforms: tuple[str, ...], resolution: int) -> dict[str, str]:
+        """The PCA colour of each place at ``resolution`` for the photos of ``platforms`` (all when empty).
 
-        It is the PCA of each place's mean reduced vector; there is no colour without two places.
+        It is the PCA of the places' full-data mean caption vectors over those platforms, at any Detail size.
+        No colour without two places.
         """
-        column = self.column(resolution)
-        kept = _filter(self.sentences, platforms, licences).select("row", cell=column).sort("cell", "row")
-        groups = kept.group_by("cell", maintain_order=True).agg(n=pl.len())
-        if groups.height < 2:
-            return pl.DataFrame(schema={"cell": pl.String, "pca": pl.String})
-        counts = groups["n"].to_numpy()
-        starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
-        means = np.add.reduceat(self.reduced[kept["row"].to_numpy()], starts, axis=0) / counts[:, None]
-        return pl.DataFrame({"cell": groups["cell"], "pca": pca_colours(means)})
+        places = self.places(platforms, resolution)
+        cells = sorted(places)
+        if len(cells) < 2:
+            return {}
+        return dict(zip(cells, _pca_colours(np.array([places[c] for c in cells])), strict=True))
 
-    def layers(
-        self, platforms: Sequence[str] = (), licences: Sequence[str] = (), resolution: int | None = None
-    ) -> list[tuple]:
-        """The map's layers for the photos the filters keep.
+    def layers(self, platforms: Sequence[str] = (), resolution: int | None = None) -> list[tuple]:
+        """The map's layers for the photos the platforms keep, at ``resolution``.
 
-        One row per cell: ``(cell, photos, PCA colour or None, most frequent licence, most frequent
-        platform)``, most photos first.
+        One row per cell: ``(cell, photos, PCA colour or None, most frequent platform)``, most photos first.
+        Counts are over every open photo; cells with fewer than ``MIN_CELL_PHOTOS`` are left off.
         """
         resolution = self.resolution if resolution is None else resolution
-        rows = _filter(self.sentences, platforms, licences)
-        column = self.column(resolution)
-        totals = rows.group_by(column).agg(relevant=pl.len()).rename({column: "cell"})
-        top = {
-            name: rows.group_by(column, name)
-            .agg(n=pl.len())
-            .sort(["n", name], descending=[True, False])
-            .unique(column, keep="first", maintain_order=True)
-            .select(pl.col(column).alias("cell"), name)
-            for name in ("license_name", "platform")
-        }
-        out = totals.join(top["license_name"], on="cell").join(top["platform"], on="cell")
-        pca = self.pca(tuple(sorted(platforms)), tuple(sorted(licences)), resolution)
-        out = out.join(pca, on="cell", how="left")
-        return (
-            out.sort("relevant", descending=True)
-            .select("cell", "relevant", "pca", "license_name", "platform")
-            .rows()
+        rows = self.counts.filter(pl.col("resolution") == resolution)
+        if platforms:
+            rows = rows.filter(pl.col("platform").is_in(list(platforms)))
+        totals = rows.group_by("cell").agg(relevant=pl.col("photos").sum())
+        totals = totals.filter(pl.col("relevant") >= MIN_CELL_PHOTOS)
+        top = (
+            rows.group_by("cell", "platform")
+            .agg(n=pl.col("photos").sum())
+            .sort(["n", "platform"], descending=[True, False])
+            .unique("cell", keep="first", maintain_order=True)
+            .select("cell", "platform")
         )
+        pca = self.pca(tuple(sorted(platforms)), resolution)
+        out = totals.join(top, on="cell").with_columns(
+            pca=pl.col("cell").replace_strict(pca, default=None, return_dtype=pl.String)
+        )
+        return out.sort("relevant", descending=True).select("cell", "relevant", "pca", "platform").rows()
 
     def similar(
-        self, cell: str, platforms: Sequence[str] = (), licences: Sequence[str] = (), k: int = 40
+        self, cell: str, platforms: Sequence[str] = (), k: int = 40, resolution: int | None = None
     ) -> pl.DataFrame:
-        """The ``k`` places the filters keep whose photos read most like ``cell``'s.
+        """The ``k`` places at ``resolution`` the platforms keep whose photos read most like ``cell``'s.
 
+        Both sides are the places' full-data mean caption vectors over the photos of those platforms.
         Returns ``cell`` and ``similarity``, closest first.
         """
-        if cell not in self._places:
+        resolution = self.resolution if resolution is None else resolution
+        platforms = tuple(sorted(platforms))
+        places = self.places(platforms, resolution)
+        if cell not in places:
             return _no_places()
-        cells = self._kept_places(cell, platforms, licences)
-        scores = np.array([self._places[c] @ self._places[cell] for c in cells], dtype=np.float32)
+        cells = sorted(places.keys() - {cell})
+        scores = np.array([places[c] @ places[cell] for c in cells], dtype=np.float32)
         order = np.argsort(-scores, kind="stable")[:k]
         return pl.DataFrame({"cell": [cells[i] for i in order], "similarity": scores[order]}, schema=_SIMILAR)
-
-    def _kept_places(self, cell: str, platforms: Sequence[str], licences: Sequence[str]) -> list[str]:
-        """The places the filters keep, other than ``cell``, in sorted order."""
-        kept = {row[0] for row in self.layers(platforms, licences)}
-        return [c for c in self._places_cells if c in kept and c != cell]
 
     def search(
         self,
         vector: np.ndarray,
         k: int = 50,
         platforms: Sequence[str] | None = None,
-        licences: Sequence[str] | None = None,
     ) -> pl.DataFrame:
         """The ``k`` photos closest to ``vector`` (unit length), best first, each photo once.
 
@@ -216,7 +201,7 @@ class Corpus:
         found = pl.DataFrame({"row": top // 2, "score": scores[top]})
         best = found.group_by("row").agg(pl.col("score").max())
         hits = self.sentences.join(best, on="row").sort(["score", "row"], descending=[True, False])
-        return _filter(hits, platforms, licences).head(k)
+        return _filter(hits, platforms).head(k)
 
     def compare(
         self,
@@ -224,7 +209,6 @@ class Corpus:
         second: np.ndarray,
         k: int = 500,
         platforms: Sequence[str] | None = None,
-        licences: Sequence[str] | None = None,
     ) -> pl.DataFrame:
         """Per cell among the ``k`` best matches of either query.
 
@@ -232,7 +216,7 @@ class Corpus:
         """
 
         def best(vector: np.ndarray, name: str) -> tuple[pl.DataFrame, float]:
-            hits = self.search(vector, k, platforms, licences)
+            hits = self.search(vector, k, platforms)
             floor = float(hits["score"].to_numpy().min()) if hits.height else 0.0
             return self.per_cell(hits).select("cell", pl.col("best").alias(name)), floor
 
@@ -252,26 +236,37 @@ class Corpus:
         self,
         cell: str,
         platforms: Sequence[str] = (),
-        licences: Sequence[str] = (),
         resolution: int | None = None,
     ) -> dict | None:
         """A cell's photos the filters keep, in total (``relevant``) and per platform; ``None`` when none."""
-        rows = _filter(self.sentences.filter(pl.col(self.column(resolution)) == cell), platforms, licences)
+        rows = _filter(self.sentences.filter(pl.col(self.column(resolution)) == cell), platforms)
         if rows.height == 0:
             return None
         info = {"relevant": rows.height}
         info.update({p: rows.filter(pl.col("platform") == p).height for p in PLATFORMS})
         return info
 
+    def sample_in_cell(
+        self,
+        cell: str,
+        rng: np.random.Generator,
+        platforms: Sequence[str] = (),
+        resolution: int | None = None,
+    ) -> pl.DataFrame:
+        """Up to ``SHOWN_PER_CELL`` photos of ``cell``, drawn at random: a coarse cell has many."""
+        rows = self.in_cell(cell, platforms, resolution)
+        if rows.height <= SHOWN_PER_CELL:
+            return rows
+        return rows[np.sort(rng.choice(rows.height, size=SHOWN_PER_CELL, replace=False)).tolist()]
+
     def in_cell(
         self,
         cell: str,
         platforms: Sequence[str] | None = None,
-        licences: Sequence[str] | None = None,
         resolution: int | None = None,
     ) -> pl.DataFrame:
         """The photos inside ``cell`` at ``resolution``, in sample order."""
-        return _filter(self.sentences.filter(pl.col(self.column(resolution)) == cell), platforms, licences)
+        return _filter(self.sentences.filter(pl.col(self.column(resolution)) == cell), platforms)
 
     def per_cell(self, hits: pl.DataFrame, resolution: int | None = None) -> pl.DataFrame:
         """``cell``, matches ``n`` and ``best`` score per cell of ``hits``, most matches first.
@@ -286,7 +281,6 @@ class Corpus:
         self,
         rng: np.random.Generator,
         platforms: Sequence[str] = (),
-        licences: Sequence[str] = (),
         resolution: int | None = None,
     ) -> str | None:
         """A random cell with a photo the filters keep, every such cell as likely.
@@ -294,7 +288,7 @@ class Corpus:
         ``None`` when there is none.
         """
         column = self.column(resolution)
-        cells = _filter(self.sentences, platforms, licences)[column].unique().sort()
+        cells = _filter(self.sentences, platforms)[column].unique().sort()
         if cells.len() == 0:
             return None
         return str(cells[int(rng.integers(cells.len()))])

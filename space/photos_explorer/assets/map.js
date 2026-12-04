@@ -1,15 +1,16 @@
 // Adapted from the GeoReSeT Corpus Explorer's assets/map.js (GeoReSeT-Corpus main, 4851216): the same map,
 // layers, search, comparison and similar places, for photos. The shared package is the planned next step.
 // The world map: a MapLibre dark basemap with deck.gl H3 hexagons on top. Runs as the `js_on_load` of a
-// gr.HTML component (`element`, `props`, `trigger` and `watch` come from Gradio). `props.names` gives the
-// languages with a colour of their own. `props.value` (JSON) carries the cells of the layers the filters keep,
-// one row per cell: [cell, sentences, PCA colour or null, most frequent language, main source]; the PCA
+// gr.HTML component (`element`, `props`, `trigger` and `watch` come from Gradio). `props.value` (JSON) carries the
+// `props.value` (JSON) carries the cells of the layers the platform filter keeps,
+// one row per cell: [cell, photos, PCA colour or null, main platform]; the PCA
 // label; and the search, selection and comparison.
 //
 // The layer buttons colour the cells by sentence density (log scale, additive blending: dense places glow),
-// by PCA, by language or by source. On top, from `props.value` (JSON): a search's matches, the places that
+// by PCA or by platform. On top, from `props.value` (JSON): a search's matches, the places that
 // read like the selected one, or a comparison of two queries, each with a dot per cell so they show at world
-// zoom; and the selected cell. Clicking a cell triggers `pick`; "Places like this" triggers `similar`.
+// zoom; and the selected cell. Clicking a cell triggers `pick`; "Places like this" triggers `similar`; a zoom
+// triggers `zoom`, from which the server picks the Detail size.
 const { MapboxOverlay, H3HexagonLayer, ScatterplotLayer } = deck;
 const RAMP = [[42, 10, 74], [106, 27, 154], [194, 24, 91], [255, 90, 54], [255, 176, 0], [255, 243, 176]];
 const MATCH = [255, 61, 139];
@@ -26,11 +27,6 @@ const SOURCES = {
   iwildcam: ["iWildCam", [241, 91, 181]],
   wildlife_insights: ["Wildlife Insights", [160, 196, 255]],
 };
-const PALETTE = [
-  [255, 107, 107], [255, 217, 61], [107, 203, 119], [77, 150, 255], [199, 125, 255],
-  [255, 159, 28], [46, 196, 182], [241, 91, 181], [160, 196, 255], [230, 230, 230],
-];
-const OTHER = [90, 98, 114];
 const GLOW = { blend: true, blendColorOperation: "add", blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one" };
 
 const map = new maplibregl.Map({
@@ -43,8 +39,6 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom
 const overlay = new MapboxOverlay({ interleaved: true, layers: [] });
 map.addControl(overlay);
 
-const names = props.names || {};
-const languages = Object.keys(names);
 let layer = "density";
 let labels;
 let top = 1;
@@ -63,8 +57,7 @@ function ramp(n) {
 function colour(d) {
   const alpha = Math.round(110 + 145 * share(d[1]));
   if (layer === "pca") return d[2] ? [...rgb(d[2]), 235] : [0, 0, 0, 0];
-  if (layer === "language") return [...(PALETTE[languages.indexOf(d[3])] || OTHER), alpha];
-  if (layer === "source") return [...SOURCES[d[4]][1], alpha];
+  if (layer === "source") return [...SOURCES[d[3]][1], alpha];
   return [...ramp(d[1]), alpha];
 }
 
@@ -83,8 +76,7 @@ function tooltip({ object, layer: shown }) {
   if (!object || !shown) return null;
   const n = (v, unit) => `${v.toLocaleString()} ${unit}${v === 1 ? "" : "s"}`;
   if (shown.id === "cells") {
-    const extra = layer === "language" ? ` · ${object[3]}`
-      : layer === "source" ? ` · mostly ${SOURCES[object[4]][0]}` : "";
+    const extra = layer === "source" ? ` · mostly ${SOURCES[object[3]][0]}` : "";
     return { text: n(object[1], "photo") + extra, className: "gx-tooltip" };
   }
   if (shown.id.startsWith("matches")) return { text: n(object[1], "match"), className: "gx-tooltip" };
@@ -106,12 +98,12 @@ function overlayLayers(id, data, fill, radius) {
   ];
 }
 
-// PCA is offered when the filters keep two places to colour; otherwise its button is off and the map shows density.
+// PCA is offered when the filter keeps two places to colour; otherwise its button is off and the map shows density.
 function offerPca() {
   const off = !state().cells.some((d) => d[2]);
   const button = element.querySelector('.gx-layers button[data-layer="pca"]');
   button.disabled = off;
-  button.title = off ? "Too few places for a PCA of these filters" : "";
+  button.title = off ? "Too few places for a PCA of these platforms" : "";
   if (off && layer === "pca") switchLayer("density");
 }
 
@@ -160,7 +152,6 @@ function legend(matches, similar, compare, pcaLabel) {
   const parts = {
     density: '<span class="gx-ramp"></span><span>fewer → more photos</span>',
     pca: `<span>PCA of each place's mean caption vector, for ${pcaLabel}: similar colours, similar photos</span>`,
-    language: languages.map((code, i) => swatch(PALETTE[i], names[code] || code)).join("") + swatch(OTHER, "other"),
     source: Object.values(SOURCES).map(([text, colour]) => swatch(colour, text)).join(""),
   };
   let html = parts[layer];
@@ -183,6 +174,7 @@ element.querySelectorAll(".gx-layers button").forEach((button) => {
   });
 });
 element.querySelector(".gx-alike").addEventListener("click", () => trigger("similar", { cell: state().selected }));
+map.on("zoomend", () => trigger("zoom", { zoom: map.getZoom() }));
 
 map.on("load", () => {
   labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
