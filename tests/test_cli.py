@@ -3,6 +3,7 @@ import importlib
 import importlib.util
 import runpy
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -83,3 +84,10 @@ def test_every_command_names_a_function_of_its_module(name):
         tree = ast.parse(source.read())
     functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
     assert command.attr in functions
+
+
+def test_the_readme_lists_every_command_and_no_other():
+    readme = (Path(__file__).parents[1] / "README.md").read_text()
+    block = readme.split("## Pipeline", 1)[1].split("```", 2)[1]
+    named = [line.split()[0] for line in block.splitlines() if line and not line.startswith((" ", "#"))]
+    assert sorted(named) == sorted(cli.COMMANDS)
