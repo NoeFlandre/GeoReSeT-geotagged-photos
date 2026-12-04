@@ -15,4 +15,4 @@ Published on the Hub as [`NoeFlandre/GeoReSeT-geotagged-photos`](https://hugging
 
 ## Next
 
-1. Remove the one-off modules, or document why each stays ([#9](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/issues/9)).
+1. Tag the dataset v1.0 on the Hub: the layout, the card and the code are final.

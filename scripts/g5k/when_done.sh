@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Waits until the OAR jobs listed in $1 (space-separated ids) have all ended, then runs the rest of the command
 # line. Every id must be running or waiting when this starts, so a mistyped id stops it instead of running early.
-#   bash georeset/scripts/g5k/when_done.sh "7000001 7000002" bash georeset/scripts/g5k/cpu_job.sh index-recovered
+#   bash georeset/scripts/g5k/when_done.sh "7000001 7000002" bash georeset/scripts/g5k/cpu_job.sh card
 set -uo pipefail
 IDS="${1:?usage: when_done.sh \"JOB IDS\" COMMAND...}"
 shift

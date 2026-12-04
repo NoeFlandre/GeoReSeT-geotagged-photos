@@ -6,7 +6,7 @@
 #       -E georeset-work/logs/%jobid%.err "bash georeset/scripts/g5k/cpu_job.sh card"
 # The repository it runs is the one this script sits in (georeset/ or any other copy of it).
 # Commands run this way: card, verify, landscape-score, landscape-mosaic preview|publish, mapillary-fetch,
-# index-recovered, maps, origin, reshard, shape (python -m georeset_photos lists them all).
+# maps, origin, reshard, shape (python -m georeset_photos lists them all).
 set -euo pipefail
 [ $# -ge 1 ] || { echo "usage: cpu_job.sh COMMAND [OPTIONS]" >&2; exit 2; }
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
