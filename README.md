@@ -4,6 +4,8 @@
 [![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-geotagged-photos?color=blue)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--geotagged--photos-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos)
+[![Docs](https://img.shields.io/badge/docs-online-blue)](https://noeflandre.github.io/GeoReSeT-geotagged-photos/)
+[![Coverage 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos/actions/workflows/ci.yml?query=branch%3Amain)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 ![How the dataset is made](dataset/assets/pipeline.png)
@@ -15,7 +17,7 @@ caption by Gemma 4 E4B. All the heavy work runs on [Grid'5000](https://www.grid5
 - Dataset: [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos)
 - Source photo table and cluster viewer data (read only): the `NoeFlandre/ananthu-data` bucket on the Hub
 
-**Work in progress and what is left: [STATUS.md](STATUS.md).** Read it first.
+**Work in progress and what is left: [docs/status.md](docs/status.md).** Read it first.
 
 ## Pipeline
 

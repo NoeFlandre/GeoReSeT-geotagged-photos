@@ -12,3 +12,5 @@ data/
 
 # macOS folder metadata
 .DS_Store
+site/
+dist/

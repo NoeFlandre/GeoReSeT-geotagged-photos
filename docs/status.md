@@ -2,7 +2,7 @@
 
 Where the work stands and what is next, for whoever picks it up. Last update: 2026-12-03.
 
-This repository is one of three in [GeoReSeT](README.md). The data flow between them is in the Corpus README. Every open item is a GitHub issue labelled `pending`: start there.
+This repository is one of three in [GeoReSeT](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos#part-of-georeset). The data flow between them is in the Corpus README. Every open item is a GitHub issue labelled `pending`: start there.
 
 ## Ground rules
 

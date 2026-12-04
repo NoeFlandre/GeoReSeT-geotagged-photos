@@ -1,0 +1,3 @@
+# Reference
+
+::: georeset_photos
