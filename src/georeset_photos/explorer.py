@@ -78,9 +78,14 @@ def photo_id(platform: str, photo_id: str) -> str:
 
 
 def finest(frame: pl.DataFrame, resolution: int = FINEST) -> pl.DataFrame:
-    """One photo per occupied cell at ``resolution``: the smallest hash id. Every coarser cell is covered too."""
+    """One photo per occupied cell at ``resolution``, the smallest hash id; coarser cells are covered too."""
     cells = _cells(frame["lat"], frame["lon"], resolution)
-    return frame.with_columns(_finest=cells).sort("id").unique("_finest", keep="first", maintain_order=True).drop("_finest")
+    return (
+        frame.with_columns(_finest=cells)
+        .sort("id")
+        .unique("_finest", keep="first", maintain_order=True)
+        .drop("_finest")
+    )
 
 
 def solved(frame: pl.DataFrame, target: int) -> pl.DataFrame:
@@ -121,8 +126,10 @@ def wikimedia_sources(csv: Path | str) -> pl.DataFrame:
 
 
 def plan(index: pl.DataFrame, target: int = SAMPLE, sources: pl.DataFrame | None = None) -> pl.DataFrame:
-    """The photos of the sample: stored, openly licensed and located, at most a cap per (H3 4 cell, platform),
-    the cap solved to ``target``; sorted by cell.
+    """The photos of the sample, sorted by cell.
+
+    They are stored, openly licensed and located, at most a cap per (H3 4 cell, platform), the cap solved to
+    ``target``.
 
     `sources` gives the author and page of photos the index lacks: platform, photo_id, author, page.
     """
@@ -137,19 +144,19 @@ def plan(index: pl.DataFrame, target: int = SAMPLE, sources: pl.DataFrame | None
         **{f"cell_r{r}": _cells(sample["lat"], sample["lon"], r) for r in CELL_RESOLUTIONS if r != RESOLUTION}
     )
     known = pl.DataFrame(schema=SOURCES_SCHEMA) if sources is None else sources
-    sample = sample.join(known, on=KEYS, how="left")
+    return _credited(sample.join(known, on=KEYS, how="left")).sort("cell", "platform", "photo_id")
+
+
+def _credited(sample: pl.DataFrame) -> pl.DataFrame:
+    """``sample`` with each photo's credit line and, where ``page`` is missing, its source page."""
     keys = zip(sample["platform"], sample["photo_id"], sample["author"], strict=True)
     lines, pages = zip(
         *((attribution.credit(p, a), attribution.source_page(p, i)) for p, i, a in keys), strict=True
     )
-    return (
-        sample.with_columns(
-            credit=pl.Series(lines, dtype=pl.String),
-            page=pl.col("page").fill_null(pl.Series(pages, dtype=pl.String)),
-        )
-        .drop("license", "status", "author")
-        .sort("cell", "platform", "photo_id")
-    )
+    return sample.with_columns(
+        credit=pl.Series(lines, dtype=pl.String),
+        page=pl.col("page").fill_null(pl.Series(pages, dtype=pl.String)),
+    ).drop("license", "status", "author")
 
 
 def thumbnail(data: bytes) -> bytes | None:
@@ -238,12 +245,16 @@ def cell_counts(index: pl.DataFrame, resolutions: Sequence[int] = COUNT_RESOLUTI
 
     Columns: ``resolution``, ``cell``, ``platform``, ``photos``.
     """
-    rows = index.filter((pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null())
+    rows = index.filter(
+        (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
+    )
     rows = _licensed(rows).select("platform", "lat", "lon")
     lat, lon = rows["lat"].to_list(), rows["lon"].to_list()
     frames = []
     for resolution in resolutions:
-        cells = pl.Series([h3.latlng_to_cell(a, b, resolution) for a, b in zip(lat, lon, strict=True)], dtype=pl.String)
+        cells = pl.Series(
+            [h3.latlng_to_cell(a, b, resolution) for a, b in zip(lat, lon, strict=True)], dtype=pl.String
+        )
         frames.append(
             rows.select("platform")
             .with_columns(cell=cells, resolution=pl.lit(resolution, pl.UInt8))
@@ -355,11 +366,11 @@ def assemble(
         )
     embeddings = [f"embedding_{short}" for short in MODELS]
     _write(photos.drop("thumb", "shard", *embeddings), out / "photos.parquet")
-    counts = {"planned": plan_frame.height, "photos": photos.height}
+    totals = {"planned": plan_frame.height, "photos": photos.height}
     platforms = dict(photos.group_by("platform").len().sort("platform").iter_rows())
-    meta = {"dataset": hub.REPO, "revision": revision, **counts, "platforms": platforms}
+    meta = {"dataset": hub.REPO, "revision": revision, **totals, "platforms": platforms}
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
-    return counts
+    return totals
 
 
 SPACE = "NoeFlandre/GeoReSeT-Photos-Explorer"
@@ -422,52 +433,63 @@ def _files(api: Any, args: argparse.Namespace) -> list[str]:  # pragma: no cover
 
 
 class CellMeans:
-    """Per resolution and cell, the sum of the unit caption vectors of the photos there, added file by file.
+    """Per resolution, cell and platform, the sum of its photos' unit caption vectors, added file by file.
 
     ``photo_cells`` has KEYS and a column per resolution (``cell_column``), one row per photo. Each vector
-    adds to its photo's cell at every resolution, so the means cover every photo of the dataset.
+    adds to its photo's (cell, platform) at every resolution, so the means cover every photo of the dataset.
     """
 
     def __init__(self, photo_cells: pl.DataFrame, dims: int, resolutions: Sequence[int] = CELL_RESOLUTIONS):
         self.resolutions = list(resolutions)
-        self.cells: dict[int, np.ndarray] = {}
-        index_columns = []
+        self.groups: dict[int, pl.DataFrame] = {}
+        photos = photo_cells.select(KEYS)
         for resolution in self.resolutions:
             column = cell_column(resolution)
-            cells = np.unique(photo_cells[column].to_numpy())
-            self.cells[resolution] = cells
-            index_columns.append(
-                pl.Series(np.searchsorted(cells, photo_cells[column].to_numpy())).alias(f"i{resolution}")
+            groups = photo_cells.select(cell=column, platform="platform").unique().sort("cell", "platform")
+            self.groups[resolution] = groups
+            index = photo_cells.select(cell=column, platform="platform").join(
+                groups.with_row_index(f"i{resolution}"),
+                on=["cell", "platform"],
+                how="left",
+                maintain_order="left",
             )
-        self.photos = photo_cells.select(KEYS).with_columns(index_columns)
-        self.sums = {r: np.zeros((len(self.cells[r]), dims)) for r in self.resolutions}
-        self.counts = {r: np.zeros(len(self.cells[r]), dtype=np.int64) for r in self.resolutions}
+            photos = photos.with_columns(index[f"i{resolution}"])
+        self.photos = photos
+        self.sums = {r: np.zeros((g.height, dims)) for r, g in self.groups.items()}
+        self.counts = {r: np.zeros(g.height, dtype=np.int64) for r, g in self.groups.items()}
 
     def add(self, embeddings: pl.DataFrame) -> None:
-        """Add one batch of caption vectors (KEYS and ``embedding``); a photo outside the photo table is ignored."""
+        """Add a batch of caption vectors (KEYS and ``embedding``), skipping photos not in the photo table."""
         joined = embeddings.join(self.photos, on=KEYS, how="inner")
-        vectors = np.asarray(joined["embedding"].to_list(), dtype=np.float64)
+        vectors = np.asarray(joined["embedding"].to_list(), dtype=np.float64).reshape(joined.height, -1)
         vectors /= np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
         for resolution in self.resolutions:
             index = joined[f"i{resolution}"].to_numpy()
             np.add.at(self.sums[resolution], index, vectors)
-            self.counts[resolution] += np.bincount(index, minlength=len(self.cells[resolution]))
+            self.counts[resolution] += np.bincount(index, minlength=self.groups[resolution].height)
 
     def frame(self) -> pl.DataFrame:
-        """One row per resolution and cell with photos: ``resolution``, ``cell``, ``photos``, the unit mean."""
+        """One row per resolution, cell and platform with photos.
+
+        Columns: ``resolution``, ``cell``, ``platform``, ``photos`` and ``vector``, the mean of their unit
+        caption vectors. The mean is not brought back to unit length, so the rows of a cell's platforms pool,
+        weighted by ``photos``, into the mean of any set of its platforms.
+        """
         frames = []
         for resolution in self.resolutions:
             keep = self.counts[resolution] > 0
-            sums = self.sums[resolution][keep]
-            means = sums / np.linalg.norm(sums, axis=1, keepdims=True)
+            counts = self.counts[resolution][keep]
+            means = self.sums[resolution][keep] / counts[:, None]
             frames.append(
-                pl.DataFrame(
-                    {
-                        "resolution": np.full(int(keep.sum()), resolution, dtype=np.uint8),
-                        "cell": self.cells[resolution][keep],
-                        "photos": self.counts[resolution][keep],
-                    }
-                ).with_columns(vector=pl.Series(means.astype(np.float32).tolist(), dtype=pl.List(pl.Float32)))
+                self.groups[resolution]
+                .filter(pl.Series(keep))
+                .select(
+                    resolution=pl.lit(resolution, pl.UInt8),
+                    cell="cell",
+                    platform="platform",
+                    photos=pl.Series(counts, dtype=pl.Int64),
+                    vector=pl.Series(means.astype(np.float32).tolist(), dtype=pl.List(pl.Float32)),
+                )
             )
         return pl.concat(frames)
 
@@ -479,7 +501,9 @@ def cell_column(resolution: int) -> str:
 
 def photo_cells(index: pl.DataFrame, resolutions: Sequence[int] = CELL_RESOLUTIONS) -> pl.DataFrame:
     """Every open, located, stored photo: its key and its cell at each resolution (``cell_column``)."""
-    rows = index.filter((pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null())
+    rows = index.filter(
+        (pl.col("status") == "ok") & pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
+    )
     rows = _licensed(rows).unique(KEYS)
     cells = {cell_column(r): _cells(rows["lat"], rows["lon"], r) for r in resolutions}
     return rows.select(KEYS).with_columns(**cells)
@@ -488,15 +512,23 @@ def photo_cells(index: pl.DataFrame, resolutions: Sequence[int] = CELL_RESOLUTIO
 def _means(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
     files = _files(api, args)
     tables = hub.read_each(fs, _under(files, "index/"), INDEX_COLUMNS, args.workers, args.revision)
-    means = CellMeans(photo_cells(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), dims=CAPTION_DIMS)
+    means = CellMeans(
+        photo_cells(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), dims=CAPTION_DIMS
+    )
     for path in _under(files, "caption_embeddings/"):
         means.add(read(fs, path, [*KEYS, "embedding"], args.revision))
     _write(means.frame(), args.out / "means.parquet")
 
 
-def _counts(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
-    tables = hub.read_each(fs, _under(_files(api, args), "index/"), INDEX_COLUMNS, args.workers, args.revision)
-    _write(cell_counts(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), args.out / "counts.parquet")
+def _counts(
+    api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
+) -> None:  # pragma: no cover
+    tables = hub.read_each(
+        fs, _under(_files(api, args), "index/"), INDEX_COLUMNS, args.workers, args.revision
+    )
+    _write(
+        cell_counts(pl.concat(map(pl.DataFrame, tables), how="vertical_relaxed")), args.out / "counts.parquet"
+    )
 
 
 def _plan(api: Any, fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]) -> None:  # pragma: no cover
@@ -535,14 +567,22 @@ def _assemble(
     parts = sorted((args.out / "captions").glob("part-*.parquet"))
     captions = merge_captions([pl.read_parquet(p) for p in parts])
     counts = pl.read_parquet(args.out / "counts.parquet")
-    print(json.dumps(assemble(plan_frame, thumbs, captions, counts, args.revision, args.out / "space")), flush=True)
+    print(
+        json.dumps(assemble(plan_frame, thumbs, captions, counts, args.revision, args.out / "space")),
+        flush=True,
+    )
 
 
 def _publish(
     api: Any, _fs: HubFs, args: argparse.Namespace, _part: tuple[int, int]
 ) -> None:  # pragma: no cover
     publish(
-        api, SPACE_CODE, None if args.code_only else args.out / "space", args.space, args.revision, args.sample_repo
+        api,
+        SPACE_CODE,
+        None if args.code_only else args.out / "space",
+        args.space,
+        args.revision,
+        args.sample_repo,
     )
 
 

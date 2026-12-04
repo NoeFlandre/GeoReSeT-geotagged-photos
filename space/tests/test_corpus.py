@@ -2,6 +2,7 @@ import h3
 import numpy as np
 import polars as pl
 import pytest
+from conftest import write_means
 
 from photos_explorer.corpus import PLATFORMS, Corpus
 
@@ -54,6 +55,34 @@ def test_a_filter_keeping_one_place_has_no_pca(corpus):
     assert set(rows) == {CELL_A}
     assert rows[CELL_A][1] == 10 and rows[CELL_A][2] is None
     assert corpus.layers(platforms=["wildobs"]) == []  # a platform with no photo: no place, no PCA
+
+
+def test_the_pca_of_a_filter_comes_from_the_full_data_means_of_its_platforms(sample):
+    # No photo of the sample is from WildObs, yet the dataset has some in two places: they get a PCA.
+    write_means(
+        sample,
+        [
+            (4, CELL_A, "flickr", 10, [1, 0, 0, 0]),
+            (4, CELL_B, "wildobs", 10, [0, 1, 0, 0]),
+            (4, CELL_C, "wildobs", 10, [0, 0, 1, 0]),
+        ],
+    )
+    assert set(_pca(Corpus(sample), ["wildobs"]).values()) == {"#ff0000", "#000000"}
+
+
+def test_a_place_pools_its_platforms_weighted_by_their_photos(sample):
+    write_means(
+        sample,
+        [
+            (4, CELL_A, "flickr", 10, [1, 0, 0, 0]),
+            (4, CELL_A, "mapillary", 30, [0, 1, 0, 0]),
+            (4, CELL_B, "flickr", 10, [1, 0, 0, 0]),
+        ],
+    )
+    corpus = Corpus(sample)
+    # CELL_A's mean is (1, 3) / 4: its cosine with CELL_B's (1, 0) is 1 / sqrt(10).
+    assert corpus.similar(CELL_A)["similarity"].to_list() == pytest.approx([1 / np.sqrt(10)])
+    assert corpus.similar(CELL_A, platforms=["flickr"])["similarity"].to_list() == pytest.approx([1.0])
 
 
 def test_the_map_layers_name_the_platform_of_each_cell(corpus):

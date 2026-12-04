@@ -73,29 +73,36 @@ def write_sample(folder: Path, n: int = 4) -> Path:
 
 
 def write_counts_and_means(folder: Path, photos: pl.DataFrame, vectors: np.ndarray) -> None:
-    """The fixture's counts and full-data means, per resolution and cell, scaled to stand for the dataset."""
+    """The fixture's counts and full-data means, per resolution, cell and platform, scaled to stand for the
+    dataset, as `explorer counts` and `explorer means` write them."""
+    unit = vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
     rows = []
     for r in RESOLUTIONS:
         column = "cell" if r == 4 else f"cell_r{r}"
-        for cell, platform, n in photos.group_by(column, "platform").len().iter_rows():
-            rows.append((r, cell, platform, n * SCALE))
-    pl.DataFrame(rows, schema=["resolution", "cell", "platform", "photos"], orient="row").write_parquet(
-        folder / "counts.parquet"
-    )
-    means = []
-    for r in RESOLUTIONS:
-        column = "cell" if r == 4 else f"cell_r{r}"
-        for cell, group in photos.with_row_index("row").group_by(column, maintain_order=True):
-            rows_of = group["row"].to_list()
-            mean = vectors[rows_of].mean(axis=0)
-            means.append(
-                (r, cell[0], len(rows_of) * SCALE, (mean / np.linalg.norm(mean)).astype(np.float32).tolist())
-            )
-    pl.DataFrame(
-        means,
-        schema={"resolution": pl.UInt8, "cell": pl.String, "photos": pl.Int64, "vector": pl.List(pl.Float32)},
+        groups = photos.with_row_index("row").group_by(column, "platform", maintain_order=True)
+        for (cell, platform), group in groups:
+            rows.append((r, cell, platform, group.height * SCALE, unit[group["row"].to_list()].mean(axis=0)))
+    write_means(folder, rows)
+
+
+def write_means(folder: Path, rows: list[tuple]) -> None:
+    """``counts.parquet`` and ``means.parquet`` from rows of (resolution, cell, platform, photos, vector)."""
+    means = pl.DataFrame(
+        [(r, c, p, n, np.asarray(v, dtype=np.float32).tolist()) for r, c, p, n, v in rows],
+        schema=MEANS_SCHEMA,
         orient="row",
-    ).write_parquet(folder / "means.parquet")
+    )
+    means.write_parquet(folder / "means.parquet")
+    means.drop("vector").write_parquet(folder / "counts.parquet")
+
+
+MEANS_SCHEMA = {
+    "resolution": pl.UInt8,
+    "cell": pl.String,
+    "platform": pl.String,
+    "photos": pl.Int64,
+    "vector": pl.List(pl.Float32),
+}
 
 
 @pytest.fixture

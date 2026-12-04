@@ -13,7 +13,6 @@ from PIL import Image
 
 from georeset_photos import explorer
 from georeset_photos.hub import REPO
-import h3
 
 
 def index_rows(**columns) -> pl.DataFrame:
@@ -380,21 +379,49 @@ def test_cell_counts_count_every_open_photo_at_each_resolution():
     )
 
 
-def test_cell_means_average_the_unit_vectors_of_each_cell_at_every_resolution():
+def test_cell_means_average_the_unit_vectors_of_each_cell_and_platform_at_every_resolution():
     cells = pl.DataFrame(
         {
-            "platform": ["a", "a", "b"],
-            "photo_id": ["1", "2", "3"],
-            "cell": ["c1", "c1", "c2"],
-            "cell_r2": ["d1", "d1", "d1"],
+            "platform": ["a", "a", "b", "b"],
+            "photo_id": ["1", "2", "3", "4"],
+            "cell": ["c1", "c1", "c1", "c2"],
+            "cell_r2": ["d1", "d1", "d1", "d1"],
         }
     )
     means = explorer.CellMeans(cells, dims=2, resolutions=(2, 4))
-    means.add(pl.DataFrame({"platform": ["a", "a"], "photo_id": ["1", "2"], "embedding": [[3.0, 0.0], [0.0, 2.0]]}))
-    frame = means.frame().sort("resolution", "cell")
-    assert frame.row(0, named=True)["cell"] == "d1" and frame.row(0, named=True)["photos"] == 2
-    assert frame.filter(pl.col("resolution") == 4).row(0, named=True)["cell"] == "c1"
-    assert frame.filter(pl.col("resolution") == 4).row(0, named=True)["vector"] == pytest.approx([0.7071, 0.7071], abs=1e-3)
+    means.add(
+        pl.DataFrame({"platform": ["a", "a"], "photo_id": ["1", "2"], "embedding": [[3.0, 0.0], [0.0, 2.0]]})
+    )
+    means.add(
+        pl.DataFrame({"platform": ["b", "x"], "photo_id": ["3", "9"], "embedding": [[0.0, 5.0], [1.0, 1.0]]})
+    )
+    frame = means.frame()
+    assert frame.schema == pl.Schema(
+        {
+            "resolution": pl.UInt8,
+            "cell": pl.String,
+            "platform": pl.String,
+            "photos": pl.Int64,
+            "vector": pl.List(pl.Float32),
+        }
+    )
+    rows = {(r, c, p): (n, v) for r, c, p, n, v in frame.rows()}
+    assert set(rows) == {(2, "d1", "a"), (2, "d1", "b"), (4, "c1", "a"), (4, "c1", "b")}  # c2 has no vector
+    # The mean of the unit vectors, not renormalised: weighted by photos, platforms pool into the cell's mean.
+    assert rows[(4, "c1", "a")][0] == 2 and rows[(4, "c1", "a")][1] == pytest.approx([0.5, 0.5])
+    assert rows[(2, "d1", "b")] == (1, pytest.approx([0.0, 1.0]))
+
+
+def test_photo_cells_give_each_open_located_stored_photo_its_cell_at_every_resolution():
+    index = index_rows(
+        photo_id=["1", "1", "2", "3", "4"],
+        license=["CC BY 2.0", "CC BY 2.0", "All Rights Reserved", "CC BY 2.0", "CC BY 2.0"],
+        status=["ok", "ok", "ok", "missing", "ok"],
+        lat=[1.0, 1.0, 1.0, 1.0, None],
+    )
+    cells = explorer.photo_cells(index, resolutions=(2, 4))
+    assert cells.rows() == [("flickr", "1", h3.latlng_to_cell(1.0, 2.35, 2), h3.latlng_to_cell(1.0, 2.35, 4))]
+    assert cells.columns == ["platform", "photo_id", "cell_r2", "cell"]
 
 
 def test_finest_takes_the_smallest_hash_of_each_occupied_cell():
