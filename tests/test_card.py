@@ -104,6 +104,14 @@ def test_render_with_an_empty_index_has_no_share():
     assert card.render(empty, TEMPLATE, date(2026, 1, 1)).startswith("2026-01-01 0 0 0 0.0%")
 
 
+def test_read_index_keeps_its_text_columns_as_categories(tmp_path):
+    """80 million index rows fit a 15 GB machine only with categories: plain strings take about 14 GB."""
+    INDEX.write_parquet(tmp_path / "part-00000.parquet")
+    index = card.read_index(card._local_each, [str(tmp_path / "part-00000.parquet")])
+    assert {name for name, dtype in index.schema.items() if dtype == pl.Categorical} == set(card.INDEX_TEXT)
+    assert index.cast(dict.fromkeys(card.INDEX_TEXT, pl.String)).equals(INDEX.select(card.INDEX_COLUMNS))
+
+
 def test_write_card_reads_every_index_part(tmp_path):
     folder = tmp_path / "hub" / "index"
     folder.mkdir(parents=True)

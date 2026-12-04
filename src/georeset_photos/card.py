@@ -44,6 +44,7 @@ NO_LENGTHS = pl.DataFrame(
 # A sentence ends with . ! or ? before a capital letter, a quote, or the end of the text ("e.g. snow" is one).
 SENTENCE_END = r"""[.!?]+(?:\s+["'A-Z]|\s*$)"""
 INDEX_COLUMNS = ["platform", "status", "bytes", "license", "embedded", "shard"]
+INDEX_TEXT = ["platform", "status", "license", "shard"]  # read as categories: few values, 80M rows
 SCORE_COLUMNS = ["platform", SCORE]
 # parse(bytes) of each file, in the order of the paths.
 Each = Callable[[list[str], Callable[[bytes], Any]], list[Any]]
@@ -300,8 +301,13 @@ def _local_each(paths: list[str], parse: Callable[[bytes], Any]) -> list[Any]:
 
 
 def read_index(each: Each, paths: list[str]) -> pl.DataFrame:
-    """The index parts, with the columns of INDEX_COLUMNS."""
-    frames = each(paths, lambda data: pl.read_parquet(io.BytesIO(data), columns=INDEX_COLUMNS))
+    """The index parts, with the columns of INDEX_COLUMNS; INDEX_TEXT as categories."""
+    frames = each(
+        paths,
+        lambda data: pl.read_parquet(io.BytesIO(data), columns=INDEX_COLUMNS).with_columns(
+            pl.col(INDEX_TEXT).cast(pl.Categorical)
+        ),
+    )
     return pl.concat(frames, rechunk=False)
 
 
