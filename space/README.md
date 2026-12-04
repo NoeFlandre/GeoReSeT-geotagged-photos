@@ -35,6 +35,7 @@ described each photo in a paragraph.
   Jump to the photos where the two models agree least, or most.
 - **PCA.** Colour each place by the first three principal components of its photos' mean caption vector: similar
   colours, similar photos. It is computed for the platforms you keep, at every zoom.
+- **Detail.** The size of the hexagons follows the zoom, or pick one under *Detail* to keep it.
 
 ## How it works
 
