@@ -1,3 +1,5 @@
+import json
+
 import h3
 import numpy as np
 import pytest
@@ -59,7 +61,7 @@ def test_places_like_this_lists_the_alike_places_with_a_photo_each(explorer):
 
 def test_places_like_this_is_only_at_the_maps_own_detail(explorer):
     _, panel = explorer.similar(CELL_A, [], resolution=2)
-    assert "pick it to use them" in panel
+    assert "zoom in to use them" in panel
 
 
 def test_surprise_flies_to_a_place_and_selects_it(explorer):
@@ -123,7 +125,14 @@ def test_the_about_text_states_the_counts_and_the_model(explorer):
 def test_the_filter_controls_offer_the_platforms_and_the_detail(explorer):
     sources, detail, k = ui._filters(explorer.corpus)
     assert [value for _, value in sources.choices] == list(ui.views.PLATFORMS)
-    assert detail.value == 4 and k.value == ui.K
+    assert [value for _, value in detail.choices] == [2, 3, 4, 5, 6] and k.value == ui.K
+
+
+def test_the_page_opens_at_the_detail_of_the_world_view(explorer):
+    _, detail, _ = ui._filters(explorer.corpus)
+    assert ui.START_ZOOM < 2.5 and detail.value == ui.START == 2
+    assert f'data-zoom="{ui.START_ZOOM}"' in ui.MAP
+    assert json.loads(ui.opening_map(explorer.corpus))["resolution"] == 2
 
 
 def test_a_search_at_the_coarse_detail_lists_its_cells(explorer):
@@ -144,8 +153,6 @@ def test_the_pca_is_named_for_its_platforms(platforms, label):
 
 
 def test_the_map_state_names_the_pca_of_the_filters(explorer):
-    import json
-
     state = json.loads(ui.map_value(explorer.corpus, ["flickr", "inaturalist"]))
     assert state["pca_label"] == "Flickr and iNaturalist photos"
     assert sorted(c[2] for c in state["cells"]) == ["#000000", "#ff0000"]

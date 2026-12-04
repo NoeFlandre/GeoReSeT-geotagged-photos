@@ -31,10 +31,12 @@ EXAMPLES = (
     "an open-pit mine",
 )
 K = 200  # matches shown by default
+START_ZOOM = 1.4  # the map's opening zoom: the whole world
+START = resolution_for_zoom(START_ZOOM)  # the Detail size the page opens at, the one of that zoom
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No photo here matches these filters.</p>'
 NOT_SIMILAR = (
-    '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
+    '<p class="gx-empty">Places like this are found at the map\'s own detail: zoom in to use them.</p>'
 )
 NO_SURPRISE = (
     '<p class="gx-empty">No photo matches these filters, so there is nothing to surprise you with.</p>'
@@ -83,6 +85,11 @@ def map_value(
     resolution = corpus.resolution if resolution is None else resolution
     state = _state(corpus, platforms, scores, selected, focus, similar, resolution)
     return json.dumps({**state, "compare": compare or []})
+
+
+def opening_map(corpus: Corpus) -> str:
+    """The map's state when the page opens: every cell at the Detail size of the opening zoom."""
+    return map_value(corpus, resolution=START)
 
 
 def _state(
@@ -295,7 +302,7 @@ def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
     """Platforms as pills, the size of the cells, and how many matches a search keeps."""
     detail = gr.Dropdown(
         [(f"{corpus.areas[str(r)]} km² per cell", r) for r in corpus.resolutions],
-        value=corpus.resolution,
+        value=START,
         label="Detail",
         info="Size of the hexagons: it follows the map's zoom.",
         interactive=False,
@@ -312,7 +319,7 @@ def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
     return sources, detail, k
 
 
-MAP = """<div class="gx-wrap"><div class="gx-map"></div>
+MAP = f"""<div class="gx-wrap"><div class="gx-map" data-zoom="{START_ZOOM}"></div>
 <div class="gx-layers" role="group" aria-label="Map colours">
 <button data-layer="density" class="on">Density</button><button data-layer="pca">PCA</button>
 <button data-layer="source">Platform</button></div>
@@ -354,7 +361,7 @@ def blocks(explorer: Explorer) -> gr.Blocks:  # pragma: no cover - page wiring; 
             sources, detail, k = _filters(corpus)
         with gr.Row(equal_height=True):
             world = gr.HTML(
-                map_value(corpus),
+                opening_map(corpus),
                 html_template=MAP,
                 js_on_load=ASSETS.joinpath("map.js").read_text(),
                 head=LIBRARIES,
