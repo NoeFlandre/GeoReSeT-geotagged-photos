@@ -10,7 +10,7 @@ revision of the dataset, on Grid'5000 CPU jobs:
     captions  both captions and both caption embeddings of the planned photos
               -> <out>/captions/part-NNNNN.parquet, one part per job
     assemble  the files the Space reads                                     -> <out>/space/
-    publish   the code of space/ to the Space, and the sample into its data/ folder
+    publish   the code of space/ to the Space, and the sample, with its card, to SAMPLE_REPO
 
 `assemble` writes `photos.parquet` (one row per photo, in H3 cell order, with its captions and credit),
 `thumbs.parquet` (the thumbnails, same order), `vectors-<model>.npy` (the caption embeddings, float16, same
@@ -379,14 +379,37 @@ SPACE_HARDWARE = "zero-a10g"  # ZeroGPU
 SPACE_CODE = Path(__file__).resolve().parents[2] / "space"
 # The files of the Space that come from space/ in this repository (its tests and tooling stay here).
 SPACE_FILES = ["README.md", "app.py", "requirements.txt", "photos_explorer/**"]
+BYTECODE = ["**/__pycache__/**", "*.pyc"]
+SAMPLE_CARD = """---
+license: other
+pretty_name: GeoReSeT Photos Explorer data
+tags: [geospatial, image-captioning, landscape, photos]
+---
+
+# GeoReSeT Photos Explorer data
+
+What the [GeoReSeT Photos Explorer](https://huggingface.co/spaces/{space}) Space reads: {photos:,} photos
+spread evenly over the Earth, sampled from [GeoReSeT geotagged photos](https://huggingface.co/datasets/{dataset})
+at revision
+`{revision}`:
+
+* `photos.parquet`: one row per photo, in H3 cell order, with its place, captions, landscape score and credit.
+* `thumbs.parquet`: a small WebP thumbnail of each photo, in the same order.
+* `vectors-lfm.npy` and `vectors-gemma.npy`: the embeddings of each photo's two captions, float16, same order.
+* `counts.parquet`: photos per H3 cell and platform, over the whole dataset.
+* `means.parquet`: the mean caption embedding per H3 cell and platform, over the whole dataset.
+* `meta.json`: the dataset revision and the counts.
+
+Each photo keeps the license and credit of its source; see the dataset card.
+"""
 
 
 def publish(
     api: Any, code: Path, sample: Path | None, space: str, revision: str, sample_repo: str = SAMPLE_REPO
 ) -> None:
-    """Send the Space its code (replacing the old one) and, if given, the sample to a dataset repo.
+    """Send the Space its code (replacing the old one) and, if given, the sample with its card to SAMPLE_REPO.
 
-    The sample is too big for a Space (1 GB), so it goes to SAMPLE_REPO and the Space downloads it at startup.
+    The sample is too big for a Space (1 GB), so it goes to a dataset and the Space downloads it at startup.
     The Space is created on the first run, public, with the Gradio SDK, and asked to run on ZeroGPU.
     """
     api.create_repo(space, repo_type="space", space_sdk="gradio", exist_ok=True)
@@ -397,9 +420,16 @@ def publish(
         folder_path=code,
         allow_patterns=SPACE_FILES,
         delete_patterns=SPACE_FILES,
+        ignore_patterns=BYTECODE,
         commit_message="Code from GeoReSeT-geotagged-photos/space",
     )
     if sample is not None:
+        meta = json.loads((sample / "meta.json").read_text())
+        (sample / "README.md").write_text(
+            SAMPLE_CARD.format(
+                space=space, dataset=hub.REPO, revision=meta["revision"][:7], photos=meta["photos"]
+            )
+        )
         api.create_repo(sample_repo, repo_type="dataset", exist_ok=True)
         api.upload_folder(
             repo_id=sample_repo,
