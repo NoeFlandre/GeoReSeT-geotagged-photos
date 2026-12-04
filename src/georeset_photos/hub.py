@@ -255,19 +255,6 @@ def list_files(api: HubApi, prefix: str) -> list[str]:
     return sorted(e.path for e in _entries(api, prefix) if e.path.endswith(".parquet"))
 
 
-def list_blobs(api: HubApi, prefix: str) -> dict[str, str]:
-    """Parquet files of the dataset repo whose path starts with `prefix`, with their blob ids.
-
-    A blob id changes whenever the content of its file does, so a cache can tell whether a file is still the
-    one it was built from.
-    """
-    return {
-        e.path: e.blob_id
-        for e in _entries(api, prefix)
-        if getattr(e, "blob_id", None) and e.path.endswith(".parquet")
-    }
-
-
 def list_shards(api: HubApi, source: str | None = None) -> list[str]:
     """Repo paths of the shards of one source, or of every source when source is None."""
     return list_files(api, "data/" if source is None else f"data/{source}/")

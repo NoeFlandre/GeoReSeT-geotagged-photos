@@ -1,5 +1,4 @@
 from datetime import date
-from pathlib import Path
 
 import polars as pl
 import yaml
@@ -8,7 +7,6 @@ from tables import card_index
 
 from georeset_photos import card
 from georeset_photos import hub as hub_module
-from georeset_photos.hub import parse_each
 
 INDEX = pl.DataFrame(
     {
@@ -107,50 +105,51 @@ def test_render_with_an_empty_index_has_no_share():
 
 
 def test_write_card_reads_every_index_part(tmp_path):
-    folder = tmp_path / "index"
-    folder.mkdir()
+    folder = tmp_path / "hub" / "index"
+    folder.mkdir(parents=True)
     INDEX.head(2).write_parquet(folder / "part-00000.parquet")
     INDEX.tail(3).write_parquet(folder / "part-00001.parquet")
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text(TEMPLATE, encoding="utf-8")
-    target = card.write_card(folder, dataset)
+    target = card.write_card(tmp_path / "hub", dataset)
     assert "5 2 5 40.0%" in target.read_text(encoding="utf-8")
 
 
-def test_main_reads_the_hub_and_uploads_the_card(tmp_path, monkeypatch, hub_root):
-    part = tmp_path / "part-00000.parquet"
-    INDEX.write_parquet(part)
+def _main(tmp_path, monkeypatch, hub_root, argv):
+    """Run `card.main` on a fake Hub whose card folders hold one index part; returns the fake Hub."""
     dataset = tmp_path / "dataset"
-    dataset.mkdir()
+    (dataset / "assets").mkdir(parents=True)
     (dataset / "TEMPLATE.md").write_text(TEMPLATE, encoding="utf-8")
-    (dataset / "assets").mkdir()
     (dataset / card.HERO).write_bytes(b"png")
-    hub = FakeHub(hub_root, {"index/part-00000.parquet": part})
+    hub = FakeHub(hub_root, {})
+    downloads = []
+
+    def download_folders(folders, local_dir, revision):
+        downloads.append((tuple(folders), revision))
+        (local_dir / "index").mkdir(parents=True)
+        INDEX.write_parquet(local_dir / "index" / "part-00000.parquet")
+        return local_dir
+
     monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setenv("RECOVERY_ROOT", str(tmp_path / "work"))
     monkeypatch.setattr(card, "CARD_DIR", dataset)
     monkeypatch.setattr(hub_module, "HfApi", lambda token: hub)
     monkeypatch.setattr(hub_module, "HfFileSystem", lambda token: hub)
-    monkeypatch.setattr(hub_module, "fetch_bytes", lambda path, token=None: hub_module.read_bytes(hub, path))
-    card.main([])
+    monkeypatch.setattr(hub_module, "download_folders", download_folders)
+    card.main(argv)
+    assert downloads == [(card.CARD_FOLDERS, "main")]
     assert "5 2 5 40.0%" in (dataset / "README.md").read_text(encoding="utf-8")
+    return hub
+
+
+def test_main_downloads_the_card_folders_once_and_uploads_the_card(tmp_path, monkeypatch, hub_root):
+    hub = _main(tmp_path, monkeypatch, hub_root, [])
     assert hub.uploads == [("README.md", "Update the dataset card"), (card.HERO, "Update the dataset card")]
 
 
 def test_main_without_upload_writes_the_card_only(tmp_path, monkeypatch, hub_root):
-    part = tmp_path / "part-00000.parquet"
-    INDEX.write_parquet(part)
-    dataset = tmp_path / "dataset"
-    dataset.mkdir()
-    (dataset / "TEMPLATE.md").write_text(TEMPLATE, encoding="utf-8")
-    hub = FakeHub(hub_root, {"index/part-00000.parquet": part})
-    monkeypatch.setattr(card, "CARD_DIR", dataset)
-    monkeypatch.setattr(hub_module, "HfApi", lambda token: hub)
-    monkeypatch.setattr(hub_module, "HfFileSystem", lambda token: hub)
-    monkeypatch.setattr(hub_module, "fetch_bytes", lambda path, token=None: hub_module.read_bytes(hub, path))
-    card.main(["--no-upload"])
-    assert (dataset / "README.md").is_file()
-    assert hub.uploads == []
+    assert _main(tmp_path, monkeypatch, hub_root, ["--no-upload"]).uploads == []
 
 
 SHAPE = pl.DataFrame(
@@ -180,13 +179,14 @@ def test_render_fills_the_shape_placeholders():
 def test_write_card_reads_the_shape_flags_beside_the_index(tmp_path):
     work = tmp_path / "work"
     (work / "index").mkdir(parents=True)
-    (work / "shape360").mkdir()
+    (work / "meta" / "shape360_flags").mkdir(parents=True)
     INDEX.write_parquet(work / "index" / "part-00000.parquet")
-    SHAPE.write_parquet(work / "shape360" / "flags.parquet")
+    SHAPE.head(1).write_parquet(work / "meta" / "shape360_flags" / "part-00000.parquet")
+    SHAPE.tail(2).write_parquet(work / "meta" / "shape360_flags" / "part-00001.parquet")
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{shape_checked} {shape_flagged}", encoding="utf-8")
-    assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 1"
+    assert card.write_card(work, dataset).read_text(encoding="utf-8") == "3 1"
 
 
 def test_flag_table_without_candidates_has_no_candidate_column():
@@ -211,15 +211,17 @@ def test_render_fills_the_caption_placeholders():
     assert text.startswith("1 of 2, 1 shards")
 
 
-def test_write_card_counts_the_captioned_shards(tmp_path):
-    folder = tmp_path / "index"
-    folder.mkdir()
-    INDEX.write_parquet(folder / "part-00000.parquet")
+def test_write_card_counts_the_shards_its_gemma_caption_files_cover(tmp_path):
+    (tmp_path / "index").mkdir()
+    INDEX.write_parquet(tmp_path / "index" / "part-00000.parquet")
+    files = {"gemma-4-E4B-it": "flickr/shards-00000-00001.parquet", "LFM3-VL-2B": "kartaview/shard-1.parquet"}
+    for model, packed in files.items():
+        (tmp_path / "captions" / model / packed).parent.mkdir(parents=True)
+        CAPTIONS.write_parquet(tmp_path / "captions" / model / packed)
     dataset = tmp_path / "dataset"
     dataset.mkdir()
-    (dataset / "TEMPLATE.md").write_text("{captioned_photos}", encoding="utf-8")
-    target = card.write_card(folder, dataset, captioned={"flickr/shard-00000.parquet"})
-    assert target.read_text(encoding="utf-8") == "1"
+    (dataset / "TEMPLATE.md").write_text("{captioned_photos} {captioned_shards}", encoding="utf-8")
+    assert card.write_card(tmp_path, dataset).read_text(encoding="utf-8") == "1 2"
 
 
 CAPTIONS = pl.DataFrame(
@@ -271,7 +273,7 @@ def test_write_card_reads_the_caption_files_beside_the_index(tmp_path):
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{caption_count} {caption_words_total}", encoding="utf-8")
-    assert card.write_card(work / "index", dataset).read_text(encoding="utf-8") == "3 13"
+    assert card.write_card(work, dataset).read_text(encoding="utf-8") == "3 13"
 
 
 def test_the_card_fills_the_lfm_caption_statistics_from_its_own_captions():
@@ -279,75 +281,6 @@ def test_the_card_fills_the_lfm_caption_statistics_from_its_own_captions():
     index = card_index(license=["x"], origin=["raw"], lat=[0.0], lon=[0.0])
     text = card.render(index, "{lfm_caption_count} LFM captions", date(2026, 1, 1), lfm_lengths=lfm)
     assert text.startswith("3 LFM captions")
-
-
-def test_cached_lengths_measure_only_the_shards_whose_blob_changed(tmp_path, hub_root):
-    shard = "captions/gemma-4-E4B-it/flickr/shard-00000.parquet"
-    cache = "meta/card_cache/caption_lengths/gemma-4-E4B-it/flickr/part-00000.parquet"
-    local = tmp_path / "shard.parquet"
-    CAPTIONS.write_parquet(local)
-    hub = FakeHub(hub_root, {shard: local})
-    work = tmp_path / "work"
-
-    def each(paths, parse):
-        return parse_each(hub, paths, parse)
-
-    deletes: list[str] = []
-
-    def lengths(commits):
-        shards = hub_module.list_blobs(hub, "captions/gemma-4-E4B-it/")
-        return card.cached_lengths(hub, hub, "gemma-4-E4B-it", shards, each, work, commits, deletes)
-
-    commits: list[tuple[Path, str]] = []
-    first = lengths(commits)
-    assert first.equals(card.caption_lengths(CAPTIONS.lazy()).collect())
-    assert [path for _, path in commits] == [cache]
-    hub_module.commit(hub, commits, [], "Cache the caption lengths")
-
-    unchanged: list[tuple[Path, str]] = []
-    assert lengths(unchanged).equals(first)
-    assert unchanged == []
-
-    CAPTIONS.head(1).write_parquet(local)
-    hub_module.commit(hub, [(local, shard)], [], "Change the shard")
-    changed: list[tuple[Path, str]] = []
-    assert lengths(changed).height == 1
-    assert [path for _, path in changed] == [cache]
-
-
-def test_cached_scores_read_only_the_score_shards_whose_blob_changed(tmp_path, hub_root):
-    shard = "scores/flickr/shard-00000.parquet"
-    cache = "meta/card_cache/scores/flickr/part-00000.parquet"
-    local = tmp_path / "shard.parquet"
-    frame = pl.DataFrame({"platform": ["flickr", "flickr"], "photo_id": ["1", "2"], card.SCORE: [0.1, 0.2]})
-    frame.write_parquet(local)
-    hub = FakeHub(hub_root, {shard: local})
-    work = tmp_path / "work"
-
-    def each(paths, parse):
-        return parse_each(hub, paths, parse)
-
-    deletes: list[str] = []
-
-    def scores(commits):
-        shards = hub_module.list_blobs(hub, "scores/")
-        return card.cached_scores(hub, hub, shards, each, work, commits, deletes)
-
-    commits: list[tuple[Path, str]] = []
-    first = scores(commits)
-    assert first.equals(frame.select("platform", card.SCORE))
-    assert [path for _, path in commits] == [cache]
-    hub_module.commit(hub, commits, [], "Cache the scores")
-
-    unchanged: list[tuple[Path, str]] = []
-    assert scores(unchanged).equals(first)
-    assert unchanged == []
-
-    frame.head(1).write_parquet(local)
-    hub_module.commit(hub, [(local, shard)], [], "Change the score shard")
-    changed: list[tuple[Path, str]] = []
-    assert scores(changed).height == 1
-    assert [path for _, path in changed] == [cache]
 
 
 def test_the_card_opens_with_the_pipeline_drawing_and_the_explorer_space():

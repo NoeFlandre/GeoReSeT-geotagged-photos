@@ -18,14 +18,14 @@ from typing import Any
 import polars as pl
 
 from georeset_photos import hub, layout, packs
-from georeset_photos.config import hf_token, work_root
-from georeset_photos.hub import HubApi, HubFs
+from georeset_photos.config import work_root
 from georeset_photos.landscape_score import SCORE, load_thresholds
 from georeset_photos.schema import LANDSCAPE, SHAPE_FLAGS_DIR
 from georeset_photos.shape import in_band
 
 CARD_DIR = Path("dataset")
 HERO = "assets/pipeline.png"  # drawn by tools/hero, uploaded with the card
+CARD_FOLDERS = ("index", SHAPE_FLAGS_DIR, "scores", "captions")  # what the card is built from
 TOP_LICENSES = 8
 NO_SHAPE = pl.DataFrame(schema={"platform": pl.String, "candidate": pl.Boolean, "score": pl.Float64})
 NO_SCORES = pl.DataFrame(schema={"platform": pl.String, "photo_id": pl.String, SCORE: pl.Float64})
@@ -45,8 +45,7 @@ NO_LENGTHS = pl.DataFrame(
 SENTENCE_END = r"""[.!?]+(?:\s+["'A-Z]|\s*$)"""
 INDEX_COLUMNS = ["platform", "status", "bytes", "license", "embedded", "shard"]
 SCORE_COLUMNS = ["platform", SCORE]
-CARD_WORKERS = 32  # each Hub read mostly waits for the network, so many run at once
-# parse(bytes) of each file, in the order of the paths: the Hub's (hub.parse_each) or the local files'.
+# parse(bytes) of each file, in the order of the paths.
 Each = Callable[[list[str], Callable[[bytes], Any]], list[Any]]
 
 
@@ -337,170 +336,6 @@ def _measure_bytes(data: bytes) -> pl.DataFrame:
     return caption_lengths(captions.lazy()).collect()
 
 
-CACHE_FOLDER = "meta/card_cache"  # caption lengths and scores, one folder each
-SCORE_ROWS = pl.DataFrame(schema={"platform": pl.String, SCORE: pl.Float64})
-
-
-def _score_bytes(data: bytes) -> pl.DataFrame:
-    """The platform and the landscape score of the photos in the bytes of one score file."""
-    return pl.read_parquet(io.BytesIO(data), columns=SCORE_COLUMNS)
-
-
-def _source(shard: str) -> str:
-    """The source of a shard: captions/<model>/<source>/<shard>.parquet, scores/<source>/<shard>.parquet."""
-    return shard.split("/")[-2]
-
-
-def _keyed(rows: pl.DataFrame) -> pl.DataFrame:
-    """No rows, with the columns of `rows` and the two keys of a cached row: its shard path and blob id."""
-    return pl.DataFrame(schema={**rows.schema, "shard": pl.String, "blob": pl.String})
-
-
-def _measure_shards(
-    each: Each, parse: Callable[[bytes], Any], paths: list[str], blobs: dict[str, str], keyed: pl.DataFrame
-) -> pl.DataFrame:
-    """The rows of `parse` for each shard in `paths`, with the shard path and its blob id."""
-    if not paths:
-        return keyed
-    frames = each(paths, parse)
-    return pl.concat(
-        [
-            frame.with_columns(shard=pl.lit(path), blob=pl.lit(blobs[path]))
-            for path, frame in zip(paths, frames, strict=True)
-        ],
-        rechunk=False,
-    )
-
-
-def _with_measured(kept: pl.DataFrame, measured: pl.DataFrame, keyed: pl.DataFrame) -> pl.DataFrame:
-    """The cached rows that still match, with the rows measured for the others (empty when both are)."""
-    parts = [frame for frame in (kept, measured) if frame.height]
-    return pl.concat(parts, rechunk=False) if parts else keyed
-
-
-def _refresh_source(
-    fs: HubFs,
-    target_dir: str,
-    cached_files: set[str],
-    keyed: pl.DataFrame,
-    mine: dict[str, str],
-    each: Each,
-    parse: Callable[[bytes], Any],
-) -> tuple[pl.DataFrame, bool]:
-    """The cache of one source made current for its shards (path -> blob id).
-
-    Returns the table and whether it changed: a shard is measured again only when its blob id is not in
-    the cache.
-    """
-    cached = _read_cache(fs, target_dir, cached_files, keyed)
-    current = pl.DataFrame(
-        {"shard": list(mine), "blob": list(mine.values())}, schema=keyed.select("shard", "blob").schema
-    )
-    kept = cached.join(current, on=["shard", "blob"], how="semi")
-    kept_shards = set(kept["shard"].to_list())
-    measured_paths = [path for path in sorted(mine) if path not in kept_shards]
-    measured = _measure_shards(each, parse, measured_paths, mine, keyed)
-    changed = bool(measured_paths) or kept.height != cached.height
-    return _with_measured(kept, measured, keyed), changed
-
-
-def _read_cache(fs: HubFs, target_dir: str, cached_files: set[str], keyed: pl.DataFrame) -> pl.DataFrame:
-    """The rows of one source's cache folder: its parts read and joined, or no rows when there are none."""
-    parts = sorted(path for path in cached_files if path.startswith(f"{target_dir}/"))
-    if not parts:
-        return keyed
-    return pl.concat([pl.DataFrame(table) for table in hub.read_each(fs, parts)], rechunk=False)
-
-
-def _by_source(shards: dict[str, str]) -> dict[str, dict[str, str]]:
-    """The shards (path -> blob id) grouped by source, sources in order."""
-    grouped: dict[str, dict[str, str]] = {}
-    for path in sorted(shards):
-        grouped.setdefault(_source(path), {})[path] = shards[path]
-    return grouped
-
-
-def _stage_cache(
-    work: Path,
-    target_dir: str,
-    table: pl.DataFrame,
-    commits: list[tuple[Path, str]],
-    deletes: list[str],
-    cached_files: set[str],
-) -> None:
-    """Write a changed cache as parts under `target_dir` and queue them.
-
-    Parts left over from a longer cache are queued for deletion.
-    """
-    parts = hub.table_parts(table.to_arrow(), target_dir, work)
-    kept = {repo for _, repo in parts}
-    deletes += [path for path in cached_files if path.startswith(f"{target_dir}/") and path not in kept]
-    commits.extend(parts)
-
-
-def cached_shards(
-    api: HubApi,
-    fs: HubFs,
-    root: str,
-    shards: dict[str, str],
-    each: Each,
-    parse: Callable[[bytes], Any],
-    rows: pl.DataFrame,
-    work: Path,
-    commits: list[tuple[Path, str]],
-    deletes: list[str],
-) -> pl.DataFrame:
-    """The rows of `parse` for the shards (path -> blob id), with a cache on the Hub.
-
-    The cache has one folder per source, `root`/<source>/, of parts holding a row per cached row with its
-    shard and blob id.
-
-    A shard is parsed only when the cache holds no rows for its blob id: a blob id changes with the content of
-    its file, so a cached row is never stale. Each cache that changes is written under `work` and appended to
-    `commits` as (local file, Hub path). Returns the rows of every shard, without the keys.
-    """
-    keyed = _keyed(rows)
-    cached_files = set(hub.list_files(api, f"{root}/"))
-    frames = []
-    for source, mine in _by_source(shards).items():
-        target_dir = f"{root}/{source}"
-        table, changed = _refresh_source(fs, target_dir, cached_files, keyed, mine, each, parse)
-        if changed:
-            _stage_cache(work, target_dir, table, commits, deletes, cached_files)
-        frames.append(table.drop("shard", "blob"))
-    return pl.concat(frames, rechunk=False) if frames else rows
-
-
-def cached_lengths(
-    api: HubApi,
-    fs: HubFs,
-    model: str,
-    shards: dict[str, str],
-    each: Each,
-    work: Path,
-    commits: list[tuple[Path, str]],
-    deletes: list[str],
-) -> pl.DataFrame:
-    """The caption lengths of the shards of one caption model (path -> blob id), cached; see cached_shards."""
-    root = f"{CACHE_FOLDER}/caption_lengths/{model}"
-    return cached_shards(api, fs, root, shards, each, _measure_bytes, NO_LENGTHS, work, commits, deletes)
-
-
-def cached_scores(
-    api: HubApi,
-    fs: HubFs,
-    shards: dict[str, str],
-    each: Each,
-    work: Path,
-    commits: list[tuple[Path, str]],
-    deletes: list[str],
-) -> pl.DataFrame:
-    """The landscape scores of the score shards (path -> blob id), cached; see cached_shards."""
-    return cached_shards(
-        api, fs, f"{CACHE_FOLDER}/scores", shards, each, _score_bytes, SCORE_ROWS, work, commits, deletes
-    )
-
-
 def _write(
     card_dir: Path,
     index: pl.DataFrame,
@@ -525,73 +360,33 @@ def _paths(folder: Path, pattern: str) -> list[str]:
     return [str(path) for path in sorted(folder.glob(pattern))]
 
 
-def write_card(
-    index_folder: Path, card_dir: Path, captioned: set[str] | frozenset[str] = frozenset()
-) -> Path:
-    """Write dataset/README.md from local files laid out as on the Hub.
+def write_card(root: Path, card_dir: Path) -> Path:
+    """Write dataset/README.md from `root`, a local copy of the CARD_FOLDERS laid out as on the Hub.
 
-    The index parts are in `index_folder`, and the shape flags, scores and captions beside it (in the
-    parent folder). `captioned` lists the captioned shards (`<source>/<shard>`).
+    The captioned shards are the ones the Gemma caption files cover (a pack covers a range of shards).
     """
-    work = index_folder.parent
+    gemma = root / "captions" / layout.GEMMA
+    captioned = packs.expand(str(Path(path).relative_to(gemma)) for path in _paths(gemma, "*/*.parquet"))
     return _write(
         card_dir,
-        read_index(_local_each, _paths(index_folder, "part-*.parquet")),
-        read_shape(_local_each, _paths(work / "shape360", "flags.parquet")),
-        read_scores(_local_each, _paths(work / "scores", "*/*.parquet")),
+        read_index(_local_each, _paths(root / "index", "*.parquet")),
+        read_shape(_local_each, _paths(root / SHAPE_FLAGS_DIR, "*.parquet")),
+        read_scores(_local_each, _paths(root / "scores", "*/*.parquet")),
         captioned,
-        read_lengths(_local_each, _paths(work / "captions" / layout.GEMMA, "*/*.parquet")),
-        read_lengths(_local_each, _paths(work / "captions" / layout.LFM, "*/*.parquet")),
+        read_lengths(_local_each, _paths(gemma, "*/*.parquet")),
+        read_lengths(_local_each, _paths(root / "captions" / layout.LFM, "*/*.parquet")),
     )
 
 
-def _at_depth_blobs(blobs: dict[str, str], slashes: int) -> dict[str, str]:
-    """The entries of `blobs` whose path has `slashes` slashes."""
-    return {path: blob for path, blob in blobs.items() if path.count("/") == slashes}
-
-
-def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
+def main(argv: Sequence[str] | None = None) -> None:
     """Command line: write the dataset card and upload it, unless `--no-upload`."""
     parser = argparse.ArgumentParser(prog="python -m georeset_photos card", description=__doc__)
     parser.add_argument("--no-upload", action="store_true", help="write dataset/README.md only")
     args = parser.parse_args(argv)
-    api, fs = hub.connect()
-    token = hf_token()
-
-    def each(paths: list[str], parse: Callable[[bytes], Any]) -> list[Any]:
-        return hub.parse_each(fs, paths, parse, CARD_WORKERS, read=lambda path: hub.fetch_bytes(path, token))
-
-    gemma = f"captions/{layout.GEMMA}/"
-    gemma_blobs = hub.list_blobs(api, gemma)
-    lfm_blobs = hub.list_blobs(api, f"captions/{layout.LFM}/")
-    caches: list[tuple[Path, str]] = []
-    deletes: list[str] = []
-    work = work_root() / "card"
-    gemma_lengths = cached_lengths(
-        api, fs, layout.GEMMA, _at_depth_blobs(gemma_blobs, 3), each, work, caches, deletes
-    )
-    lfm_lengths = cached_lengths(
-        api, fs, layout.LFM, _at_depth_blobs(lfm_blobs, 3), each, work, caches, deletes
-    )
-    scores = cached_scores(
-        api, fs, _at_depth_blobs(hub.list_blobs(api, "scores/"), 2), each, work, caches, deletes
-    )
-    shape_files = hub.list_files(api, f"{SHAPE_FLAGS_DIR}/")
-    card = _write(
-        CARD_DIR,
-        read_index(each, hub.list_files(api, "index/")),
-        read_shape(each, shape_files),
-        scores,
-        {path.removeprefix(gemma) for path in packs.expand(gemma_blobs)},
-        gemma_lengths,
-        lfm_lengths,
-    )
+    api, _ = hub.connect()
+    root = hub.download_folders(CARD_FOLDERS, work_root() / "card", "main")
+    card = write_card(root, CARD_DIR)
     if not args.no_upload:
-        buffer = hub.CommitBuffer(api, "Cache the caption lengths of the card")
-        for local, repo_path in caches:
-            buffer.add(local, repo_path)
-        buffer.flush()
-        hub.commit(api, [], deletes, "Remove the stale parts of the card caches")
         hub.commit(api, [(card, "README.md"), (CARD_DIR / HERO, HERO)], [], "Update the dataset card")
 
 

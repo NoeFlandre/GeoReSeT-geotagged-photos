@@ -63,19 +63,18 @@ def test_write_card_reads_the_scores_and_the_thresholds_beside_the_index(tmp_pat
     (dataset / "landscape_thresholds.json").write_text(
         '{"thresholds": {"flickr": [0.05, 0.1, 0.2, 0.3, 0.4, 0.5]}}', encoding="utf-8"
     )
-    text = card.write_card(work / "index", dataset).read_text(encoding="utf-8")
+    text = card.write_card(work, dataset).read_text(encoding="utf-8")
     assert text.startswith("3|")
     assert "| flickr | 3 | 0.05 / 0.1 / 0.2 / 0.3 / 0.4 / 0.5 | 3 | 2 | 2 | 1 | 1 | 0 |" in text
 
 
 def test_write_card_without_scores_or_thresholds_leaves_the_table_empty(tmp_path):
-    folder = tmp_path / "index"
-    folder.mkdir()
-    card_index().write_parquet(folder / "part-00000.parquet")
+    (tmp_path / "index").mkdir()
+    card_index().write_parquet(tmp_path / "index" / "part-00000.parquet")
     dataset = tmp_path / "dataset"
     dataset.mkdir()
     (dataset / "TEMPLATE.md").write_text("{landscape_scored}", encoding="utf-8")
-    assert card.write_card(folder, dataset).read_text(encoding="utf-8") == "0"
+    assert card.write_card(tmp_path, dataset).read_text(encoding="utf-8") == "0"
 
 
 def test_the_hub_readers_give_the_same_tables_as_the_local_ones(tmp_path, hub_root):
